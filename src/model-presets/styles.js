@@ -293,6 +293,31 @@ const MP_CSS = `
     gap: 2px;
     flex: 0 0 auto;
   }
+  .dmp-grip {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 14px;
+    height: 22px;
+    flex: 0 0 auto;
+    color: var(--dsw-alias-label-tertiary);
+    font-size: 10px;
+    letter-spacing: -2px;
+    line-height: 1;
+    cursor: grab;
+    user-select: none;
+  }
+  .dmp-grip:active {
+    cursor: grabbing;
+  }
+  .dmp-cfg-item-dragging {
+    opacity: 0.45;
+  }
+  .dmp-cfg-item-dragover {
+    border-radius: 8px;
+    outline: 2px dashed var(--dsw-alias-brand-primary);
+    outline-offset: 2px;
+  }
   .dmp-error {
     margin: 0;
     padding: 2px 2px 0;

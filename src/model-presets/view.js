@@ -167,6 +167,8 @@ function createPresetSettingsBlock(React, controller, t) {
     const [adding, setAdding] = React.useState(false);
     const [addRoute, setAddRoute] = React.useState('');
     const [addEffort, setAddEffort] = React.useState('');
+    const [dragSource, setDragSource] = React.useState(null);
+    const [dragOver, setDragOver] = React.useState(null);
     const sessionId = controller.currentSessionId();
     const catalogStore = sessionId ? controller.directoryStore(sessionId) : null;
     const [catalog, setCatalog] = React.useState(catalogStore ? catalogStore.getSnapshot() : null);
@@ -381,12 +383,69 @@ function createPresetSettingsBlock(React, controller, t) {
       }, '↓'),
     ]);
 
+    /* Drag reordering: a small grip starts the drag, the row is the drop target,
+     * and dropping exchanges the two slots (the same operation as the arrows). */
+    const dragHandlers = (slot) => ({
+      onDragOver: (event) => {
+        if (dragSource === null || dragSource === slot) return;
+        if (event && typeof event.preventDefault === 'function') event.preventDefault();
+        if (event && event.dataTransfer && typeof event.dataTransfer === 'object') {
+          try {
+            event.dataTransfer.dropEffect = 'move';
+          } catch (error) {
+            /* some synthetic events expose a read-only dataTransfer */
+          }
+        }
+        setDragOver(slot);
+      },
+      onDragLeave: (event) => {
+        const target = event && event.relatedTarget;
+        const row = event && event.currentTarget;
+        if (target && row && typeof row.contains === 'function' && row.contains(target)) return;
+        setDragOver((current) => (current === slot ? null : current));
+      },
+      onDrop: (event) => {
+        if (event && typeof event.preventDefault === 'function') event.preventDefault();
+        const from = dragSource;
+        setDragSource(null);
+        setDragOver(null);
+        if (from === null || from === slot) return;
+        controller.moveSlotTo(from, slot);
+      },
+    });
+
     const items = slots.map((slot, index) => {
       const preset = state.slots[String(slot)];
       const meta = preset.effort
         ? `${preset.model} · ${preset.effort}`
         : preset.model;
-      return h('div', { key: String(slot), className: 'dmp-cfg-item' }, [
+      const className = 'dmp-cfg-item'
+        + (dragSource === slot ? ' dmp-cfg-item-dragging' : '')
+        + (dragOver === slot ? ' dmp-cfg-item-dragover' : '');
+      return h('div', { key: String(slot), className, ...dragHandlers(slot) }, [
+        h('span', {
+          key: 'grip',
+          className: 'dmp-grip',
+          draggable: true,
+          role: 'button',
+          tabIndex: 0,
+          title: tr('config.dragHint'),
+          'aria-label': tr('config.dragHint'),
+          onDragStart: (event) => {
+            if (event && event.dataTransfer && typeof event.dataTransfer.setData === 'function') {
+              try {
+                event.dataTransfer.setData('text/plain', String(slot));
+              } catch (error) {
+                /* ignore a missing data store */
+              }
+            }
+            setDragSource(slot);
+          },
+          onDragEnd: () => {
+            setDragSource(null);
+            setDragOver(null);
+          },
+        }, '⠿'),
         h('span', { key: 'badge', className: 'dmp-badge' }, slotBadge(slot)),
         h('input', {
           key: 'label',

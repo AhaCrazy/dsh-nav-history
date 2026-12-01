@@ -3,12 +3,14 @@ import assert from 'node:assert/strict';
 
 import {
   clearPresets,
+  compactPresetSlots,
   decidePresetSync,
   firstEmptyPresetSlot,
   matchPresetSlot,
   normalizePreset,
   normalizePresetState,
   neighborSlot,
+  nextAppendSlot,
   nudgeEffort,
   orderedPresetSlots,
   swapPresetSlots,
@@ -255,4 +257,33 @@ test('swapPresetSlots swaps contents without mutating the input', () => {
   assert.equal(moved.slots['3'], undefined, 'moving into a gap shifts the preset');
   assert.equal(swapPresetSlots(state, 1, 1), state);
   assert.equal(swapPresetSlots(state, 0, 3), state);
+});
+test('compactPresetSlots renumbers holes away and keeps order', () => {
+  let state = normalizePresetState(null);
+  state = setPreset(state, 1, { provider: 'p', model: 'a' });
+  state = setPreset(state, 3, { provider: 'p', model: 'c' });
+  state = setPreset(state, 7, { provider: 'p', model: 'g' });
+  state = { ...state, memory: { 'p/x': 'high' }, rememberEffort: false };
+  const compacted = compactPresetSlots(state);
+  assert.deepEqual(orderedPresetSlots(compacted), [1, 2, 3]);
+  assert.equal(compacted.slots['1'].model, 'a');
+  assert.equal(compacted.slots['2'].model, 'c');
+  assert.equal(compacted.slots['3'].model, 'g');
+  assert.deepEqual(compacted.memory, { 'p/x': 'high' });
+  assert.equal(compacted.rememberEffort, false);
+  assert.equal(compactPresetSlots(compacted), compacted, 'a contiguous state is reused');
+});
+
+test('nextAppendSlot appends after the highest slot and never backfills a hole', () => {
+  let state = normalizePresetState(null);
+  assert.equal(nextAppendSlot(state), 1);
+  state = setPreset(state, 1, { provider: 'p', model: 'a' });
+  state = setPreset(state, 3, { provider: 'p', model: 'c' });
+  assert.equal(nextAppendSlot(state), 4, 'a legacy hole is not reused by an append');
+  state = setPreset(state, 9, { provider: 'p', model: 'z' });
+  assert.equal(nextAppendSlot(state), 2, 'a full tail falls back to the first free slot');
+  const full = normalizePresetState(null);
+  let filled = full;
+  for (let slot = 1; slot <= 9; slot += 1) filled = setPreset(filled, slot, { provider: 'p', model: `m${slot}` });
+  assert.equal(nextAppendSlot(filled), null);
 });

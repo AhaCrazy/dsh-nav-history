@@ -202,6 +202,11 @@ test('preset shortcuts are ordinary nav-history commands with default bindings',
   assert.match(up.label(), /^Nav History: /);
   assert.deepEqual(first.defaults['desktop:windows'], { code: 'Digit1', modifiers: ['alt', 'shift'] });
   assert.deepEqual(up.defaults['desktop:windows'], { code: 'ArrowUp', modifiers: ['alt', 'shift'] });
+  // The browser runtime admits a two-modifier chord only when it contains the
+  // platform primary, so slots get Ctrl/Cmd+Alt defaults instead of Alt+Shift.
+  assert.deepEqual(first.defaults['web:windows'], { code: 'Digit1', modifiers: ['primary', 'alt'] });
+  assert.deepEqual(ninth.defaults['web:macos'], { code: 'Digit9', modifiers: ['primary', 'alt'] });
+  assert.equal(up.defaults['web:windows'], undefined, 'effort keeps its desktop-only default');
   for (const command of [first, ninth, up, shortcut(harness, 'nav-history.effort.down')]) {
     assert.ok(command.defaults['desktop:macos']);
   }
@@ -373,6 +378,15 @@ test('the tool settings page renders reorder and shortcut controls', () => {
   const chips = findAll(panel, (node) => Array.isArray(node) && node[1] && String(node[1].className || '').includes('dmp-key'));
   assert.equal(chips.length, 2, 'every slot row renders a shortcut chip');
   assert.deepEqual(chips.map((node) => node[2]), ['Alt+Shift+1', 'Alt+Shift+2']);
+
+  const grips = findAll(panel, (node) => Array.isArray(node) && node[1] && node[1].className === 'dmp-grip');
+  assert.equal(grips.length, 2, 'each row exposes a drag handle');
+  assert.equal(grips[0][1].draggable, true, 'the handle is draggable');
+
+  const rows = findAll(panel, (node) => Array.isArray(node) && node[1] && node[1].className === 'dmp-cfg-item');
+  assert.equal(rows.length, 2, 'each slot is one drop target');
+  assert.equal(typeof rows[0][1].onDrop, 'function');
+  assert.equal(typeof rows[0][1].onDragOver, 'function');
 
   const moves = findAll(panel, (node) => Array.isArray(node) && node[1] && node[1].className === 'dmp-icon-btn'
     && (node[2] === '↑' || node[2] === '↓'));

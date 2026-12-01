@@ -45,25 +45,67 @@ function makeController(shortcuts) {
 
 test('moveSlot swaps a preset with its occupied neighbour and persists', () => {
   resetStorage();
-  seed({ 1: { provider: 'p', model: 'a' }, 3: { provider: 'p', model: 'c' } });
+  seed({ 1: { provider: 'p', model: 'a' }, 2: { provider: 'p', model: 'c' } });
   const controller = makeController(createShortcutsStub().shortcuts);
-  assert.equal(controller.moveSlot(3, -1), true);
+  assert.equal(controller.moveSlot(2, -1), true);
   const state = controller.getSnapshot();
-  assert.deepEqual(Object.keys(state.slots).sort(), ['1', '3']);
+  assert.deepEqual(Object.keys(state.slots).sort(), ['1', '2']);
   assert.equal(state.slots['1'].model, 'c');
-  assert.equal(state.slots['3'].model, 'a');
+  assert.equal(state.slots['2'].model, 'a');
   assert.equal(JSON.parse(storage.get(MP_STORE_KEY)).slots['1'].model, 'c');
   controller.dispose();
 });
 
 test('moveSlot ignores edges and unknown slots', () => {
   resetStorage();
-  seed({ 2: { provider: 'p', model: 'b' }, 4: { provider: 'p', model: 'd' } });
+  seed({ 1: { provider: 'p', model: 'b' }, 2: { provider: 'p', model: 'd' } });
   const controller = makeController(createShortcutsStub().shortcuts);
-  assert.equal(controller.moveSlot(2, -1), false);
-  assert.equal(controller.moveSlot(4, 1), false);
+  assert.equal(controller.moveSlot(1, -1), false);
+  assert.equal(controller.moveSlot(2, 1), false);
   assert.equal(controller.moveSlot(9, 1), false);
-  assert.equal(controller.getSnapshot().slots['2'].model, 'b');
+  assert.equal(controller.getSnapshot().slots['1'].model, 'b');
+  controller.dispose();
+});
+
+test('a legacy sparse document is compacted when it loads', () => {
+  resetStorage();
+  seed({ 1: { provider: 'p', model: 'a' }, 3: { provider: 'p', model: 'c' } });
+  const controller = makeController(createShortcutsStub().shortcuts);
+  assert.deepEqual(Object.keys(controller.getSnapshot().slots).sort(), ['1', '2']);
+  assert.equal(controller.getSnapshot().slots['2'].model, 'c');
+  controller.dispose();
+});
+
+test('deleteSlot keeps positions contiguous and the next add appends', () => {
+  resetStorage();
+  seed({
+    1: { provider: 'p', model: 'a' },
+    2: { provider: 'p', model: 'b' },
+    3: { provider: 'p', model: 'c' },
+  });
+  const controller = makeController(createShortcutsStub().shortcuts);
+  controller.deleteSlot(2);
+  assert.deepEqual(Object.keys(controller.getSnapshot().slots).sort(), ['1', '2']);
+  assert.equal(controller.getSnapshot().slots['1'].model, 'a');
+  assert.equal(controller.getSnapshot().slots['2'].model, 'c');
+  const added = controller.addSlot({ provider: 'p', model: 'd' });
+  assert.deepEqual(added, { ok: true, slot: 3 }, 'the add appends after the highest slot');
+  controller.dispose();
+});
+
+test('moveSlotTo exchanges two arbitrary slots', () => {
+  resetStorage();
+  seed({
+    1: { provider: 'p', model: 'a' },
+    2: { provider: 'p', model: 'b' },
+    3: { provider: 'p', model: 'c' },
+  });
+  const controller = makeController(createShortcutsStub().shortcuts);
+  assert.equal(controller.moveSlotTo(1, 3), true);
+  assert.equal(controller.getSnapshot().slots['1'].model, 'c');
+  assert.equal(controller.getSnapshot().slots['3'].model, 'a');
+  assert.equal(controller.moveSlotTo(1, 1), false);
+  assert.equal(controller.moveSlotTo(1, 9), false);
   controller.dispose();
 });
 
@@ -205,5 +247,18 @@ test('currentSessionId falls back to the retained main-view session', () => {
   };
   const controller = createPresetController({ ctx, t: (key) => key });
   assert.equal(controller.currentSessionId(), 's3');
+  controller.dispose();
+});
+
+test('addSlot restores the slot shortcut default', async () => {
+  resetStorage();
+  const stub = createShortcutsStub();
+  const controller = makeController(stub.shortcuts);
+  const result = controller.addSlot({ provider: 'p', model: 'a' });
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  assert.equal(result.ok, true);
+  const reset = stub.edits.find((entry) => entry.edit.type === 'reset');
+  assert.ok(reset, 'a fresh slot asks the host to drop any stored override');
+  assert.equal(reset.edit.id, presetCommandId(result.slot));
   controller.dispose();
 });

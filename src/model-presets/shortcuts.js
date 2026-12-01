@@ -24,18 +24,42 @@ function presetDefaultBinding(code) {
   };
 }
 
+/**
+ * Browser default for a slot: Ctrl+Alt+<code> (Command+Option on macOS). The
+ * host only admits a two-modifier browser chord that includes the platform
+ * primary (Ctrl/Cmd), and Alt+Shift alone is the OS input-language chord, so
+ * the desktop Alt+Shift default cannot be reused on the web runtime.
+ */
+function presetWebBinding(code) {
+  const binding = { code, modifiers: ['primary', 'alt'] };
+  /* The host resolves browser profiles for `windows` and `macos` only; a
+     `web:linux` default would fail validation and drop the whole command. */
+  return {
+    'web:windows': { ...binding, modifiers: binding.modifiers.slice() },
+    'web:macos': { ...binding, modifiers: binding.modifiers.slice() },
+  };
+}
+
+/** Slot commands carry both the desktop and the browser default. */
+function presetSlotBinding(code) {
+  return {
+    ...presetDefaultBinding(code),
+    ...presetWebBinding(code),
+  };
+}
+
 /** Register every preset command; returns one disposer for all of them. */
 function registerPresetShortcuts(shortcuts, controller, t) {
   if (!shortcuts || typeof shortcuts.register !== 'function') return () => {};
   const disposers = [];
 
-  const add = (id, label, aliases, code, run) => {
+  const add = (id, label, aliases, defaults, run) => {
     try {
       disposers.push(shortcuts.register({
         id,
         label,
         aliases,
-        defaults: presetDefaultBinding(code),
+        defaults,
         regions: MP_REGIONS,
         modals: [],
         resolve: () => ({ status: 'handled', run }),
@@ -63,7 +87,7 @@ function registerPresetShortcuts(shortcuts, controller, t) {
       `nav-history.preset.slot${slot}`,
       () => `${LABEL_PREFIX}${t('shortcut.preset').split('{slot}').join(slotBadge(slot))}`,
       ['model preset', 'switch model preset', 'preset', '常用配置', '模型常用配置', '常用模型配置', 'model presets', `preset ${slot}`],
-      `Digit${slot}`,
+      presetSlotBinding(`Digit${slot}`),
       () => runSlot(slot),
     );
   }
@@ -72,7 +96,7 @@ function registerPresetShortcuts(shortcuts, controller, t) {
     'nav-history.effort.up',
     () => `${LABEL_PREFIX}${t('shortcut.effortUp')}`,
     ['raise effort', 'effort up', 'thinking effort', '提高思考档位', '思考档位'],
-    'ArrowUp',
+    presetDefaultBinding('ArrowUp'),
     () => runEffort(1),
   );
 
@@ -80,7 +104,7 @@ function registerPresetShortcuts(shortcuts, controller, t) {
     'nav-history.effort.down',
     () => `${LABEL_PREFIX}${t('shortcut.effortDown')}`,
     ['lower effort', 'effort down', 'thinking effort', '降低思考档位', '思考档位'],
-    'ArrowDown',
+    presetDefaultBinding('ArrowDown'),
     () => runEffort(-1),
   );
 

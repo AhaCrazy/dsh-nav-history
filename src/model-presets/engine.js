@@ -75,6 +75,38 @@ function firstEmptyPresetSlot(state) {
   return null;
 }
 
+/**
+ * Renumber occupied slots to 1..N, keeping their order. Slot numbers are
+ * positions: deleting a middle slot shifts the following presets down, so the
+ * list never shows a hole. Remembered efforts are keyed by route and survive.
+ */
+function compactPresetSlots(state) {
+  const slots = orderedPresetSlots(state);
+  if (slots.length === 0) return state;
+  if (slots.every((slot, index) => slot === index + 1)) return state;
+  const next = presetEmptyState();
+  next.memory = state.memory;
+  next.rememberEffort = state.rememberEffort;
+  next.showToast = state.showToast;
+  slots.forEach((slot, index) => {
+    next.slots[String(index + 1)] = state.slots[String(slot)];
+  });
+  return next;
+}
+
+/**
+ * The slot a new preset should occupy: one past the current highest slot, so a
+ * deleted slot is never backfilled by the next add. Falls back to the first
+ * free number only for a legacy sparse state whose tail is already at the cap.
+ */
+function nextAppendSlot(state) {
+  const slots = orderedPresetSlots(state);
+  if (slots.length >= MP_SLOT_MAX) return null;
+  const highest = slots.length > 0 ? slots[slots.length - 1] : MP_SLOT_MIN - 1;
+  if (highest < MP_SLOT_MAX && state.slots[String(highest + 1)] === undefined) return highest + 1;
+  return firstEmptyPresetSlot(state);
+}
+
 /** Occupied slots in ascending order. */
 function orderedPresetSlots(state) {
   return Object.keys(state.slots)
@@ -208,6 +240,8 @@ export {
   normalizePreset,
   normalizePresetState,
   firstEmptyPresetSlot,
+  nextAppendSlot,
+  compactPresetSlots,
   orderedPresetSlots,
   neighborSlot,
   swapPresetSlots,

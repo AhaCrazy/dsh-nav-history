@@ -3045,6 +3045,7 @@ window.__ModuleLoader__.load({
     'config.shortcutsHint': '每行可以单独录制快捷键（默认 Alt+Shift+槽位号），✕ 清除、↺ 恢复默认；也能在「设置 → 通用 → 快捷键」里搜索 Nav History 统一修改。',
     'config.moveUp': '上移',
     'config.moveDown': '下移',
+    'config.dragHint': '拖动排序',
     'config.shortcutRecord': '点击修改快捷键',
     'config.recording': '按下快捷键…',
     'config.recordingHint': '按 Esc 取消',
@@ -3116,6 +3117,7 @@ window.__ModuleLoader__.load({
     'config.shortcutsHint': 'Record per-slot shortcuts right here (default Alt+Shift+slot number); ✕ clears one, ↺ restores the default. Search "Nav History" in Settings → General → Shortcuts to edit them all in one place.',
     'config.moveUp': 'Move up',
     'config.moveDown': 'Move down',
+    'config.dragHint': 'Drag to reorder',
     'config.shortcutRecord': 'Change shortcut',
     'config.recording': 'Press a shortcut…',
     'config.recordingHint': 'Press Esc to cancel',
@@ -3460,6 +3462,31 @@ window.__ModuleLoader__.load({
       gap: 2px;
       flex: 0 0 auto;
     }
+    .dmp-grip {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 14px;
+      height: 22px;
+      flex: 0 0 auto;
+      color: var(--dsw-alias-label-tertiary);
+      font-size: 10px;
+      letter-spacing: -2px;
+      line-height: 1;
+      cursor: grab;
+      user-select: none;
+    }
+    .dmp-grip:active {
+      cursor: grabbing;
+    }
+    .dmp-cfg-item-dragging {
+      opacity: 0.45;
+    }
+    .dmp-cfg-item-dragover {
+      border-radius: 8px;
+      outline: 2px dashed var(--dsw-alias-brand-primary);
+      outline-offset: 2px;
+    }
     .dmp-error {
       margin: 0;
       padding: 2px 2px 0;
@@ -3648,6 +3675,38 @@ window.__ModuleLoader__.load({
     return null;
   }
 
+  /**
+   * Renumber occupied slots to 1..N, keeping their order. Slot numbers are
+   * positions: deleting a middle slot shifts the following presets down, so the
+   * list never shows a hole. Remembered efforts are keyed by route and survive.
+   */
+  function compactPresetSlots(state) {
+    const slots = orderedPresetSlots(state);
+    if (slots.length === 0) return state;
+    if (slots.every((slot, index) => slot === index + 1)) return state;
+    const next = presetEmptyState();
+    next.memory = state.memory;
+    next.rememberEffort = state.rememberEffort;
+    next.showToast = state.showToast;
+    slots.forEach((slot, index) => {
+      next.slots[String(index + 1)] = state.slots[String(slot)];
+    });
+    return next;
+  }
+
+  /**
+   * The slot a new preset should occupy: one past the current highest slot, so a
+   * deleted slot is never backfilled by the next add. Falls back to the first
+   * free number only for a legacy sparse state whose tail is already at the cap.
+   */
+  function nextAppendSlot(state) {
+    const slots = orderedPresetSlots(state);
+    if (slots.length >= MP_SLOT_MAX) return null;
+    const highest = slots.length > 0 ? slots[slots.length - 1] : MP_SLOT_MIN - 1;
+    if (highest < MP_SLOT_MAX && state.slots[String(highest + 1)] === undefined) return highest + 1;
+    return firstEmptyPresetSlot(state);
+  }
+
   /** Occupied slots in ascending order. */
   function orderedPresetSlots(state) {
     return Object.keys(state.slots)
@@ -3829,7 +3888,9 @@ window.__ModuleLoader__.load({
     /** Tool on/off switch owned by the toolset card; disabled means "hands off". */
     const isEnabled = typeof options.isEnabled === 'function' ? options.isEnabled : () => true;
 
-    let state = loadPresetState();
+    /* Compact a legacy stored document once: slot numbers are positions, so a
+       hole left by an older build must not show up as a gap in the list. */
+    let state = compactPresetSlots(loadPresetState());
     const listeners = new Set();
     let scope = null;
     let activeSession = null;
@@ -4331,7 +4392,7 @@ window.__ModuleLoader__.load({
         notify(format('toast.alreadySaved', { slot: slotBadge(Number(key)) }));
         return { ok: false, reason: 'exists', slot: Number(key) };
       }
-      const slot = firstEmptyPresetSlot(state);
+      const slot = nextAppendSlot(state);
       if (slot === null) {
         notify(format('toast.full'));
         return { ok: false, reason: 'full' };
@@ -4340,6 +4401,14 @@ window.__ModuleLoader__.load({
       persist();
       publish();
       notify(format('presets.savedAs', { slot: slotBadge(slot) }));
+      /* A fresh slot starts on its default shortcut even when an older explicit
+         unbind or custom binding is still stored for that number. */
+      try {
+        const task = resetSlotShortcut(slot);
+        if (task && typeof task.catch === 'function') task.catch(() => {});
+      } catch (error) {
+        /* the slot itself is saved; the shortcut keeps its stored state */
+      }
       return { ok: true, slot };
     }
 
@@ -4366,10 +4435,24 @@ window.__ModuleLoader__.load({
 
     function deleteSlot(slot) {
       if (!state.slots[String(slot)]) return;
-      state = removePresetSlot(state, slot);
+      /* Positions stay contiguous: the presets after the deleted one shift down,
+         and the freed tail number is what the next add will use. */
+      state = compactPresetSlots(removePresetSlot(state, slot));
       persist();
       publish();
       notify(format('toast.removed', { slot: slotBadge(slot) }));
+    }
+
+    /** Exchange two occupied slots (drag reorder); returns whether it moved. */
+    function moveSlotTo(from, to) {
+      const left = Number(from);
+      const right = Number(to);
+      if (!Number.isInteger(left) || !Number.isInteger(right) || left === right) return false;
+      if (!state.slots[String(left)] || !state.slots[String(right)]) return false;
+      state = swapPresetSlots(state, left, right);
+      persist();
+      publish();
+      return true;
     }
 
     function clearAll() {
@@ -4542,6 +4625,7 @@ window.__ModuleLoader__.load({
       deleteSlot,
       clearAll,
       moveSlot,
+      moveSlotTo,
       setRemember,
       setShowToast,
       slotShortcut,
@@ -4580,18 +4664,42 @@ window.__ModuleLoader__.load({
     };
   }
 
+  /**
+   * Browser default for a slot: Ctrl+Alt+<code> (Command+Option on macOS). The
+   * host only admits a two-modifier browser chord that includes the platform
+   * primary (Ctrl/Cmd), and Alt+Shift alone is the OS input-language chord, so
+   * the desktop Alt+Shift default cannot be reused on the web runtime.
+   */
+  function presetWebBinding(code) {
+    const binding = { code, modifiers: ['primary', 'alt'] };
+    /* The host resolves browser profiles for `windows` and `macos` only; a
+       `web:linux` default would fail validation and drop the whole command. */
+    return {
+      'web:windows': { ...binding, modifiers: binding.modifiers.slice() },
+      'web:macos': { ...binding, modifiers: binding.modifiers.slice() },
+    };
+  }
+
+  /** Slot commands carry both the desktop and the browser default. */
+  function presetSlotBinding(code) {
+    return {
+      ...presetDefaultBinding(code),
+      ...presetWebBinding(code),
+    };
+  }
+
   /** Register every preset command; returns one disposer for all of them. */
   function registerPresetShortcuts(shortcuts, controller, t) {
     if (!shortcuts || typeof shortcuts.register !== 'function') return () => {};
     const disposers = [];
 
-    const add = (id, label, aliases, code, run) => {
+    const add = (id, label, aliases, defaults, run) => {
       try {
         disposers.push(shortcuts.register({
           id,
           label,
           aliases,
-          defaults: presetDefaultBinding(code),
+          defaults,
           regions: MP_REGIONS,
           modals: [],
           resolve: () => ({ status: 'handled', run }),
@@ -4619,7 +4727,7 @@ window.__ModuleLoader__.load({
         `nav-history.preset.slot${slot}`,
         () => `${LABEL_PREFIX}${t('shortcut.preset').split('{slot}').join(slotBadge(slot))}`,
         ['model preset', 'switch model preset', 'preset', '常用配置', '模型常用配置', '常用模型配置', 'model presets', `preset ${slot}`],
-        `Digit${slot}`,
+        presetSlotBinding(`Digit${slot}`),
         () => runSlot(slot),
       );
     }
@@ -4628,7 +4736,7 @@ window.__ModuleLoader__.load({
       'nav-history.effort.up',
       () => `${LABEL_PREFIX}${t('shortcut.effortUp')}`,
       ['raise effort', 'effort up', 'thinking effort', '提高思考档位', '思考档位'],
-      'ArrowUp',
+      presetDefaultBinding('ArrowUp'),
       () => runEffort(1),
     );
 
@@ -4636,7 +4744,7 @@ window.__ModuleLoader__.load({
       'nav-history.effort.down',
       () => `${LABEL_PREFIX}${t('shortcut.effortDown')}`,
       ['lower effort', 'effort down', 'thinking effort', '降低思考档位', '思考档位'],
-      'ArrowDown',
+      presetDefaultBinding('ArrowDown'),
       () => runEffort(-1),
     );
 
@@ -4814,6 +4922,8 @@ window.__ModuleLoader__.load({
       const [adding, setAdding] = React.useState(false);
       const [addRoute, setAddRoute] = React.useState('');
       const [addEffort, setAddEffort] = React.useState('');
+      const [dragSource, setDragSource] = React.useState(null);
+      const [dragOver, setDragOver] = React.useState(null);
       const sessionId = controller.currentSessionId();
       const catalogStore = sessionId ? controller.directoryStore(sessionId) : null;
       const [catalog, setCatalog] = React.useState(catalogStore ? catalogStore.getSnapshot() : null);
@@ -5028,12 +5138,69 @@ window.__ModuleLoader__.load({
         }, '↓'),
       ]);
 
+      /* Drag reordering: a small grip starts the drag, the row is the drop target,
+       * and dropping exchanges the two slots (the same operation as the arrows). */
+      const dragHandlers = (slot) => ({
+        onDragOver: (event) => {
+          if (dragSource === null || dragSource === slot) return;
+          if (event && typeof event.preventDefault === 'function') event.preventDefault();
+          if (event && event.dataTransfer && typeof event.dataTransfer === 'object') {
+            try {
+              event.dataTransfer.dropEffect = 'move';
+            } catch (error) {
+              /* some synthetic events expose a read-only dataTransfer */
+            }
+          }
+          setDragOver(slot);
+        },
+        onDragLeave: (event) => {
+          const target = event && event.relatedTarget;
+          const row = event && event.currentTarget;
+          if (target && row && typeof row.contains === 'function' && row.contains(target)) return;
+          setDragOver((current) => (current === slot ? null : current));
+        },
+        onDrop: (event) => {
+          if (event && typeof event.preventDefault === 'function') event.preventDefault();
+          const from = dragSource;
+          setDragSource(null);
+          setDragOver(null);
+          if (from === null || from === slot) return;
+          controller.moveSlotTo(from, slot);
+        },
+      });
+
       const items = slots.map((slot, index) => {
         const preset = state.slots[String(slot)];
         const meta = preset.effort
           ? `${preset.model} · ${preset.effort}`
           : preset.model;
-        return h('div', { key: String(slot), className: 'dmp-cfg-item' }, [
+        const className = 'dmp-cfg-item'
+          + (dragSource === slot ? ' dmp-cfg-item-dragging' : '')
+          + (dragOver === slot ? ' dmp-cfg-item-dragover' : '');
+        return h('div', { key: String(slot), className, ...dragHandlers(slot) }, [
+          h('span', {
+            key: 'grip',
+            className: 'dmp-grip',
+            draggable: true,
+            role: 'button',
+            tabIndex: 0,
+            title: tr('config.dragHint'),
+            'aria-label': tr('config.dragHint'),
+            onDragStart: (event) => {
+              if (event && event.dataTransfer && typeof event.dataTransfer.setData === 'function') {
+                try {
+                  event.dataTransfer.setData('text/plain', String(slot));
+                } catch (error) {
+                  /* ignore a missing data store */
+                }
+              }
+              setDragSource(slot);
+            },
+            onDragEnd: () => {
+              setDragSource(null);
+              setDragOver(null);
+            },
+          }, '⠿'),
           h('span', { key: 'badge', className: 'dmp-badge' }, slotBadge(slot)),
           h('input', {
             key: 'label',

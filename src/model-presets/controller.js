@@ -8,9 +8,10 @@ import { MP_TOAST_MS, presetCommandId } from './constants.js';
 import { loadPresetState, savePresetState } from './storage.js';
 import {
   clearPresets,
+  compactPresetSlots,
   decidePresetSync,
-  firstEmptyPresetSlot,
   neighborSlot,
+  nextAppendSlot,
   nudgeEffort,
   removePresetSlot,
   setPreset,
@@ -33,7 +34,9 @@ function createPresetController(options) {
   /** Tool on/off switch owned by the toolset card; disabled means "hands off". */
   const isEnabled = typeof options.isEnabled === 'function' ? options.isEnabled : () => true;
 
-  let state = loadPresetState();
+  /* Compact a legacy stored document once: slot numbers are positions, so a
+     hole left by an older build must not show up as a gap in the list. */
+  let state = compactPresetSlots(loadPresetState());
   const listeners = new Set();
   let scope = null;
   let activeSession = null;
@@ -535,7 +538,7 @@ function createPresetController(options) {
       notify(format('toast.alreadySaved', { slot: slotBadge(Number(key)) }));
       return { ok: false, reason: 'exists', slot: Number(key) };
     }
-    const slot = firstEmptyPresetSlot(state);
+    const slot = nextAppendSlot(state);
     if (slot === null) {
       notify(format('toast.full'));
       return { ok: false, reason: 'full' };
@@ -544,6 +547,14 @@ function createPresetController(options) {
     persist();
     publish();
     notify(format('presets.savedAs', { slot: slotBadge(slot) }));
+    /* A fresh slot starts on its default shortcut even when an older explicit
+       unbind or custom binding is still stored for that number. */
+    try {
+      const task = resetSlotShortcut(slot);
+      if (task && typeof task.catch === 'function') task.catch(() => {});
+    } catch (error) {
+      /* the slot itself is saved; the shortcut keeps its stored state */
+    }
     return { ok: true, slot };
   }
 
@@ -570,10 +581,24 @@ function createPresetController(options) {
 
   function deleteSlot(slot) {
     if (!state.slots[String(slot)]) return;
-    state = removePresetSlot(state, slot);
+    /* Positions stay contiguous: the presets after the deleted one shift down,
+       and the freed tail number is what the next add will use. */
+    state = compactPresetSlots(removePresetSlot(state, slot));
     persist();
     publish();
     notify(format('toast.removed', { slot: slotBadge(slot) }));
+  }
+
+  /** Exchange two occupied slots (drag reorder); returns whether it moved. */
+  function moveSlotTo(from, to) {
+    const left = Number(from);
+    const right = Number(to);
+    if (!Number.isInteger(left) || !Number.isInteger(right) || left === right) return false;
+    if (!state.slots[String(left)] || !state.slots[String(right)]) return false;
+    state = swapPresetSlots(state, left, right);
+    persist();
+    publish();
+    return true;
   }
 
   function clearAll() {
@@ -746,6 +771,7 @@ function createPresetController(options) {
     deleteSlot,
     clearAll,
     moveSlot,
+    moveSlotTo,
     setRemember,
     setShowToast,
     slotShortcut,

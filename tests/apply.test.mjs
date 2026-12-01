@@ -171,10 +171,15 @@ test('apply registers the bottom bar, shortcuts and tracking subscriptions', () 
   for (const shortcut of registeredShortcuts) {
     assert.ok(shortcut.defaults['desktop:windows']);
     assert.ok(shortcut.defaults['desktop:macos']);
-    // Web/Linux defaults are omitted on purpose: the arrow keys are reserved
-    // there and would make the whole registration throw.
-    assert.equal(shortcut.defaults['web:windows'], undefined);
     assert.equal(shortcut.defaults['desktop:linux'], undefined);
+    // Arrow-key commands stay desktop-only (those keys are reserved in the
+    // browser), while preset slots add the browser-safe Ctrl/Cmd+Alt default.
+    if (/^nav-history\.preset\.slot[1-9]$/u.test(shortcut.id)) {
+      assert.ok(shortcut.defaults['web:windows']);
+      assert.ok(shortcut.defaults['web:macos']);
+    } else {
+      assert.equal(shortcut.defaults['web:windows'], undefined);
+    }
   }
   const prevMessage = registeredShortcuts.find((item) => item.id === 'nav-history.prev-message');
   const nextMessage = registeredShortcuts.find((item) => item.id === 'nav-history.next-message');
