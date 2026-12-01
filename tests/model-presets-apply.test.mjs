@@ -385,6 +385,10 @@ test('the tool settings page renders reorder and shortcut controls', () => {
   assert.equal(moved.slots['1'].model, 'm2');
   assert.equal(moved.slots['2'].model, 'm');
 
+  const addButtons = findAll(panel, (node) => Array.isArray(node) && node[1] && node[1].className === 'dmp-primary');
+  assert.equal(addButtons.length, 1, 'the settings page offers an add-slot control');
+  assert.equal(addButtons[0][2], 'config.addSlot');
+  assert.equal(addButtons[0][1].disabled, false);
   const clears = findAll(panel, (node) => Array.isArray(node) && node[1] && node[1].className === 'dmp-icon-btn' && node[2] === '✕');
   assert.ok(clears.length >= 1, 'a bound slot offers a clear control');
   clears[0][1].onClick();

@@ -164,9 +164,22 @@ function createPresetSettingsBlock(React, controller, t) {
     const [confirming, setConfirming] = React.useState(false);
     const [recording, setRecording] = React.useState(null);
     const [recordError, setRecordError] = React.useState('');
+    const [adding, setAdding] = React.useState(false);
+    const [addRoute, setAddRoute] = React.useState('');
+    const [addEffort, setAddEffort] = React.useState('');
+    const sessionId = controller.currentSessionId();
+    const catalogStore = sessionId ? controller.directoryStore(sessionId) : null;
+    const [catalog, setCatalog] = React.useState(catalogStore ? catalogStore.getSnapshot() : null);
 
     React.useEffect(() => controller.subscribe(() => bump((value) => value + 1)), []);
     React.useEffect(() => controller.subscribeShortcuts(() => bump((value) => value + 1)), []);
+
+    /* The add-slot picker reads the same live catalog the composer uses. */
+    React.useEffect(() => {
+      if (!catalogStore || typeof catalogStore.subscribe !== 'function') return undefined;
+      setCatalog(catalogStore.getSnapshot());
+      return catalogStore.subscribe(() => setCatalog(catalogStore.getSnapshot()));
+    }, [catalogStore]);
 
     React.useEffect(() => {
       if (!confirming) return undefined;
@@ -243,6 +256,54 @@ function createPresetSettingsBlock(React, controller, t) {
 
     const state = controller.getSnapshot();
     const slots = orderedPresetSlots(state);
+
+    /* Add-slot picker data: provider-grouped models plus the picked model's
+     * declared reasoning levels, so the slot can be created without switching
+     * the session's current model first. */
+    const groups = catalog && Array.isArray(catalog.groups) ? catalog.groups : [];
+    const currentSelection = catalog && catalog.current ? catalog.current : null;
+    const routeOf = (selection) => (selection
+      && typeof selection.provider === 'string' && selection.provider !== ''
+      && typeof selection.model === 'string' && selection.model !== ''
+      ? `${selection.provider}/${selection.model}`
+      : '');
+    const fallbackRoute = () => {
+      if (routeOf(currentSelection) !== '') return routeOf(currentSelection);
+      for (const group of groups) {
+        if (group && Array.isArray(group.models) && group.models.length > 0) return `${group.id}/${group.models[0].id}`;
+      }
+      return '';
+    };
+    const pickedRoute = addRoute !== '' ? addRoute : fallbackRoute();
+    const pickedCut = pickedRoute.indexOf('/');
+    const pickedModel = pickedCut > 0
+      ? findModel(groups, pickedRoute.slice(0, pickedCut), pickedRoute.slice(pickedCut + 1))
+      : null;
+    const pickedLevels = effortLevels(pickedModel);
+    const slotsFull = slots.length >= 9;
+
+    const openAdd = () => {
+      controller.loadCatalog();
+      setAddRoute('');
+      setAddEffort('');
+      setAdding(true);
+    };
+    const submitAdd = () => {
+      if (pickedCut <= 0) {
+        controller.notify(tr('config.addNoModel'));
+        return;
+      }
+      const result = controller.addSlot({
+        provider: pickedRoute.slice(0, pickedCut),
+        model: pickedRoute.slice(pickedCut + 1),
+        effort: addEffort === '' ? undefined : addEffort,
+      });
+      if (result && result.ok) {
+        setAdding(false);
+        setAddRoute('');
+        setAddEffort('');
+      }
+    };
 
     /** The slot's current binding as the host reports it (keys, default state). */
     const shortcutValue = (slot) => {
@@ -383,6 +444,79 @@ function createPresetSettingsBlock(React, controller, t) {
         recordError === ''
           ? null
           : h('p', { key: 'recordError', className: 'dmp-error', role: 'status' }, recordError),
+        adding
+          ? (groups.length === 0
+            ? h('div', { key: 'add', className: 'dmp-add' }, [
+              h('span', { key: 'hint', className: 'dmp-add-hint' }, tr('config.addNoSession')),
+              h('button', {
+                key: 'current',
+                type: 'button',
+                className: 'dmp-primary',
+                onClick: () => {
+                  const slot = controller.saveCurrent();
+                  if (slot !== null) setAdding(false);
+                },
+              }, tr('config.addCurrent')),
+              h('button', {
+                key: 'cancel',
+                type: 'button',
+                className: 'dmp-link',
+                onClick: () => setAdding(false),
+              }, tr('config.addCancel')),
+            ])
+            : h('div', { key: 'add', className: 'dmp-add' }, [
+              h('select', {
+                key: 'model',
+                className: 'dmp-select',
+                'aria-label': tr('config.addModel'),
+                value: pickedRoute,
+                onChange: (event) => {
+                  setAddRoute(event.currentTarget.value);
+                  setAddEffort('');
+                },
+              }, groups.map((group) => h('optgroup', {
+                key: group.id,
+                label: group.name || group.id,
+              }, (Array.isArray(group.models) ? group.models : []).map((model) => h('option', {
+                key: `${group.id}/${model.id}`,
+                value: `${group.id}/${model.id}`,
+              }, model.name || model.id))))),
+              h('select', {
+                key: 'effort',
+                className: 'dmp-select',
+                'aria-label': tr('config.addEffort'),
+                value: addEffort,
+                onChange: (event) => setAddEffort(event.currentTarget.value),
+              }, [
+                h('option', { key: 'default', value: '' }, tr('presets.defaultEffort')),
+                ...pickedLevels.map((level) => h('option', { key: level.id, value: level.id }, level.name || level.id)),
+              ]),
+              h('button', {
+                key: 'confirm',
+                type: 'button',
+                className: 'dmp-primary',
+                onClick: submitAdd,
+              }, tr('config.addConfirm')),
+              h('button', {
+                key: 'cancel',
+                type: 'button',
+                className: 'dmp-link',
+                onClick: () => {
+                  setAdding(false);
+                  setAddEffort('');
+                },
+              }, tr('config.addCancel')),
+            ]))
+          : h('div', { key: 'add', className: 'dmp-add' }, [
+            h('button', {
+              key: 'open',
+              type: 'button',
+              className: 'dmp-primary',
+              disabled: slotsFull,
+              onClick: openAdd,
+            }, slotsFull ? tr('config.addFull') : tr('config.addSlot')),
+            slotsFull ? null : h('span', { key: 'hint', className: 'dmp-add-hint' }, tr('config.addHint')),
+          ]),
       ]),
       h('div', { key: 'behavior', className: 'dnt-group' }, [
         h('h4', { key: 'title', className: 'dnt-group-title' }, tr('config.groupBehavior')),

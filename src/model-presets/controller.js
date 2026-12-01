@@ -10,7 +10,6 @@ import {
   clearPresets,
   decidePresetSync,
   firstEmptyPresetSlot,
-  matchPresetSlot,
   neighborSlot,
   nudgeEffort,
   removePresetSlot,
@@ -115,10 +114,26 @@ function createPresetController(options) {
       const selection = workspace && workspace.selection;
       const snapshot = selection && typeof selection.getSnapshot === 'function' ? selection.getSnapshot() : null;
       const id = snapshot && snapshot.sessionId;
-      return typeof id === 'string' && id !== '' ? id : null;
+      if (typeof id === 'string' && id !== '') return id;
     } catch (error) {
-      return null;
+      /* fall through to the retained main-view session */
     }
+    /* The settings page can be opened from a whole-page panel, where the
+       workspace selection carries no session; fall back to the session the
+       main view still retains so the picker keeps working there. */
+    const sessions = service('sessions');
+    try {
+      const list = sessions && sessions.list && typeof sessions.list.getSnapshot === 'function'
+        ? sessions.list.getSnapshot()
+        : null;
+      const rows = list && list.byId ? Object.values(list.byId) : [];
+      const retained = rows.filter((row) => row && row.retainedBy && (row.retainedBy.mainView || 0) > 0);
+      const last = retained.length > 0 ? retained[retained.length - 1] : null;
+      if (last && typeof last.id === 'string' && last.id !== '') return last.id;
+    } catch (error) {
+      /* no retained session */
+    }
+    return null;
   }
 
   function isSubagent(id) {
@@ -488,26 +503,61 @@ function createPresetController(options) {
       notify(format('toast.noSelection'));
       return null;
     }
-    const model = findModel(snapshot.groups, current.provider, current.model);
-    const existing = matchPresetSlot(state, current, model);
-    if (existing !== null) {
-      notify(format('toast.alreadySaved', { slot: slotBadge(existing) }));
-      return existing;
-    }
-    const slot = firstEmptyPresetSlot(state);
-    if (slot === null) {
-      notify(format('toast.full'));
-      return null;
-    }
-    state = setPreset(state, slot, {
+    const result = addSlot({
       provider: current.provider,
       model: current.model,
       effort: current.reasoningEffort,
     });
+    if (result.ok) return result.slot;
+    return typeof result.slot === 'number' ? result.slot : null;
+  }
+
+  /**
+   * Add one provider/model/effort combination to the first free slot. The
+   * settings page calls this with the picker's choice; the model menu calls it
+   * through {@link saveCurrent}.
+   * @returns `{ ok, slot?, reason? }`; the confirmation toast is emitted here.
+   */
+  function addSlot(selection) {
+    if (!selection
+      || typeof selection.provider !== 'string' || selection.provider === ''
+      || typeof selection.model !== 'string' || selection.model === '') {
+      notify(format('toast.noSelection'));
+      return { ok: false, reason: 'invalid' };
+    }
+    const effort = typeof selection.effort === 'string' && selection.effort !== '' ? selection.effort : undefined;
+    const route = routeKey({ provider: selection.provider, model: selection.model });
+    for (const key of Object.keys(state.slots)) {
+      const preset = state.slots[key];
+      if (routeKey(preset) !== route) continue;
+      const presetEffort = typeof preset.effort === 'string' && preset.effort !== '' ? preset.effort : undefined;
+      if (presetEffort !== effort) continue;
+      notify(format('toast.alreadySaved', { slot: slotBadge(Number(key)) }));
+      return { ok: false, reason: 'exists', slot: Number(key) };
+    }
+    const slot = firstEmptyPresetSlot(state);
+    if (slot === null) {
+      notify(format('toast.full'));
+      return { ok: false, reason: 'full' };
+    }
+    state = setPreset(state, slot, { provider: selection.provider, model: selection.model, effort });
     persist();
     publish();
     notify(format('presets.savedAs', { slot: slotBadge(slot) }));
-    return slot;
+    return { ok: true, slot };
+  }
+
+  /** Ensure the active session's model catalog is loaded for the picker. */
+  function loadCatalog() {
+    const directory = directoryFor(currentSessionId());
+    if (!directory || typeof directory.load !== 'function') return Promise.resolve(null);
+    try {
+      const task = directory.load();
+      if (task && typeof task.catch === 'function') task.catch(() => {});
+      return task;
+    } catch (error) {
+      return Promise.resolve(null);
+    }
   }
 
   function setLabel(slot, label) {
@@ -690,6 +740,8 @@ function createPresetController(options) {
     applySlot,
     stepEffort,
     saveCurrent,
+    addSlot,
+    loadCatalog,
     setLabel,
     deleteSlot,
     clearAll,

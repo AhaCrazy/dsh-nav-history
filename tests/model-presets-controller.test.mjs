@@ -137,3 +137,73 @@ test('the API degrades quietly without a shortcut service', async () => {
   assert.equal(controller.describeShortcut({ code: 'KeyX', modifiers: ['alt'] }), null);
   controller.dispose();
 });
+
+test('addSlot appends to the first free slot and persists', () => {
+  resetStorage();
+  seed({ 1: { provider: 'p', model: 'a' } });
+  const controller = makeController(createShortcutsStub().shortcuts);
+  const result = controller.addSlot({ provider: 'p', model: 'b', effort: 'high' });
+  assert.deepEqual(result, { ok: true, slot: 2 });
+  assert.equal(controller.getSnapshot().slots['2'].model, 'b');
+  assert.equal(controller.getSnapshot().slots['2'].effort, 'high');
+  assert.equal(JSON.parse(storage.get(MP_STORE_KEY)).slots['2'].model, 'b');
+  controller.dispose();
+});
+
+test('addSlot rejects duplicates, invalid input and a full rack', () => {
+  resetStorage();
+  const slots = {};
+  for (let slot = 1; slot <= 9; slot += 1) slots[String(slot)] = { provider: 'p', model: `m${slot}` };
+  seed(slots);
+  const controller = makeController(createShortcutsStub().shortcuts);
+  assert.deepEqual(controller.addSlot({ provider: 'p', model: 'm1' }), { ok: false, reason: 'exists', slot: 1 });
+  assert.deepEqual(controller.addSlot({ provider: 'p', model: 'x' }), { ok: false, reason: 'full' });
+  assert.deepEqual(controller.addSlot({ provider: '', model: 'x' }), { ok: false, reason: 'invalid' });
+  assert.deepEqual(controller.addSlot(null), { ok: false, reason: 'invalid' });
+  controller.dispose();
+});
+
+test('loadCatalog asks the active session directory to load', async () => {
+  resetStorage();
+  const calls = [];
+  const directory = {
+    store: { getSnapshot: () => ({ current: null, groups: [], status: 'idle' }), subscribe: () => () => {} },
+    load: async () => { calls.push('load'); return {}; },
+  };
+  const ctx = {
+    get: (name) => {
+      if (name === 'uiWorkspace') return { selection: { getSnapshot: () => ({ sessionId: 's1' }) } };
+      if (name === 'modelDirectories') return { directoryFor: () => directory };
+      return undefined;
+    },
+  };
+  const controller = createPresetController({ ctx, t: (key) => key });
+  await controller.loadCatalog();
+  assert.deepEqual(calls, ['load']);
+  controller.dispose();
+});
+
+test('currentSessionId falls back to the retained main-view session', () => {
+  resetStorage();
+  const ctx = {
+    get: (name) => {
+      if (name === 'uiWorkspace') return { selection: { getSnapshot: () => ({ sessionId: null }) } };
+      if (name === 'sessions') {
+        return {
+          list: {
+            getSnapshot: () => ({
+              byId: {
+                s2: { id: 's2', retainedBy: { mainView: 0 } },
+                s3: { id: 's3', retainedBy: { mainView: 2 } },
+              },
+            }),
+          },
+        };
+      }
+      return undefined;
+    },
+  };
+  const controller = createPresetController({ ctx, t: (key) => key });
+  assert.equal(controller.currentSessionId(), 's3');
+  controller.dispose();
+});

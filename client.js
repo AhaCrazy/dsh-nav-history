@@ -3059,6 +3059,17 @@ window.__ModuleLoader__.load({
     'config.issue.unsupported-browser': '浏览器不支持这个组合',
     'config.issue.modifier-required': '需要至少一个修饰键',
     'config.issue.unsupported-key': '这个键不支持组合',
+    'config.addSlot': '添加槽位',
+    'config.addFull': '槽位已满（最多 9 个）',
+    'config.addHint': '从模型目录里选一个模型和思考档位',
+    'config.addModel': '模型',
+    'config.addEffort': '思考档位',
+    'config.addConfirm': '添加',
+    'config.addCancel': '取消',
+    'config.addNoSession': '读不到模型目录：先打开一个会话，或直接用当前模型添加',
+    'config.addCurrent': '用当前模型添加',
+    'config.addEmpty': '模型目录加载中…',
+    'config.addNoModel': '请先选择一个模型',
 
     'shortcut.preset': '切换到常用模型配置 {slot}',
     'shortcut.effortUp': '提高思考档位',
@@ -3119,6 +3130,17 @@ window.__ModuleLoader__.load({
     'config.issue.unsupported-browser': 'The browser does not deliver that combination',
     'config.issue.modifier-required': 'At least one modifier is required',
     'config.issue.unsupported-key': 'That key cannot be combined',
+    'config.addSlot': 'Add slot',
+    'config.addFull': 'All nine slots are full',
+    'config.addHint': 'Pick a model and thinking effort from the catalog',
+    'config.addModel': 'Model',
+    'config.addEffort': 'Thinking effort',
+    'config.addConfirm': 'Add',
+    'config.addCancel': 'Cancel',
+    'config.addNoSession': 'The model catalog is unavailable — open a session first, or add the current model',
+    'config.addCurrent': 'Add current model',
+    'config.addEmpty': 'Loading the model catalog…',
+    'config.addNoModel': 'Pick a model first',
 
     'shortcut.preset': 'Switch to model preset {slot}',
     'shortcut.effortUp': 'Raise thinking effort',
@@ -3444,6 +3466,58 @@ window.__ModuleLoader__.load({
       font-size: 11.5px;
       line-height: 1.5;
       color: var(--dsw-alias-label-error, #d9534f);
+    }
+    /* Inline add-slot form on the tool settings page. */
+    .dmp-add {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+      padding-top: 8px;
+    }
+    .dmp-add-hint {
+      font-size: 11.5px;
+      line-height: 1.5;
+      color: var(--dsw-alias-label-tertiary);
+    }
+    .dmp-select {
+      flex: 0 1 190px;
+      min-width: 130px;
+      max-width: 240px;
+      padding: 4px 8px;
+      border: 1px solid var(--dsw-alias-border-l1);
+      border-radius: 6px;
+      background: var(--dsw-alias-bg-base);
+      color: var(--dsw-alias-label-primary);
+      font: inherit;
+      font-size: 12.5px;
+    }
+    .dmp-select:focus-visible {
+      outline: 2px solid var(--dsw-alias-brand-primary);
+      outline-offset: 1px;
+    }
+    .dmp-primary {
+      appearance: none;
+      padding: 4px 10px;
+      border: 1px solid var(--dsw-alias-border-l1);
+      border-radius: 6px;
+      background: var(--dsw-alias-bg-layer-2);
+      color: var(--dsw-alias-label-primary);
+      font: inherit;
+      font-size: 12px;
+      line-height: 1.4;
+      cursor: pointer;
+    }
+    .dmp-primary:hover:not(:disabled) {
+      background: var(--dsw-alias-bg-layer-3, var(--dsw-alias-bg-layer-2));
+    }
+    .dmp-primary:disabled {
+      opacity: 0.45;
+      cursor: default;
+    }
+    .dmp-primary:focus-visible {
+      outline: 2px solid var(--dsw-alias-brand-primary);
+      outline-offset: 1px;
     }
   `;
 
@@ -3836,10 +3910,26 @@ window.__ModuleLoader__.load({
         const selection = workspace && workspace.selection;
         const snapshot = selection && typeof selection.getSnapshot === 'function' ? selection.getSnapshot() : null;
         const id = snapshot && snapshot.sessionId;
-        return typeof id === 'string' && id !== '' ? id : null;
+        if (typeof id === 'string' && id !== '') return id;
       } catch (error) {
-        return null;
+        /* fall through to the retained main-view session */
       }
+      /* The settings page can be opened from a whole-page panel, where the
+         workspace selection carries no session; fall back to the session the
+         main view still retains so the picker keeps working there. */
+      const sessions = service('sessions');
+      try {
+        const list = sessions && sessions.list && typeof sessions.list.getSnapshot === 'function'
+          ? sessions.list.getSnapshot()
+          : null;
+        const rows = list && list.byId ? Object.values(list.byId) : [];
+        const retained = rows.filter((row) => row && row.retainedBy && (row.retainedBy.mainView || 0) > 0);
+        const last = retained.length > 0 ? retained[retained.length - 1] : null;
+        if (last && typeof last.id === 'string' && last.id !== '') return last.id;
+      } catch (error) {
+        /* no retained session */
+      }
+      return null;
     }
 
     function isSubagent(id) {
@@ -4209,26 +4299,61 @@ window.__ModuleLoader__.load({
         notify(format('toast.noSelection'));
         return null;
       }
-      const model = findModel(snapshot.groups, current.provider, current.model);
-      const existing = matchPresetSlot(state, current, model);
-      if (existing !== null) {
-        notify(format('toast.alreadySaved', { slot: slotBadge(existing) }));
-        return existing;
-      }
-      const slot = firstEmptyPresetSlot(state);
-      if (slot === null) {
-        notify(format('toast.full'));
-        return null;
-      }
-      state = setPreset(state, slot, {
+      const result = addSlot({
         provider: current.provider,
         model: current.model,
         effort: current.reasoningEffort,
       });
+      if (result.ok) return result.slot;
+      return typeof result.slot === 'number' ? result.slot : null;
+    }
+
+    /**
+     * Add one provider/model/effort combination to the first free slot. The
+     * settings page calls this with the picker's choice; the model menu calls it
+     * through {@link saveCurrent}.
+     * @returns `{ ok, slot?, reason? }`; the confirmation toast is emitted here.
+     */
+    function addSlot(selection) {
+      if (!selection
+        || typeof selection.provider !== 'string' || selection.provider === ''
+        || typeof selection.model !== 'string' || selection.model === '') {
+        notify(format('toast.noSelection'));
+        return { ok: false, reason: 'invalid' };
+      }
+      const effort = typeof selection.effort === 'string' && selection.effort !== '' ? selection.effort : undefined;
+      const route = routeKey({ provider: selection.provider, model: selection.model });
+      for (const key of Object.keys(state.slots)) {
+        const preset = state.slots[key];
+        if (routeKey(preset) !== route) continue;
+        const presetEffort = typeof preset.effort === 'string' && preset.effort !== '' ? preset.effort : undefined;
+        if (presetEffort !== effort) continue;
+        notify(format('toast.alreadySaved', { slot: slotBadge(Number(key)) }));
+        return { ok: false, reason: 'exists', slot: Number(key) };
+      }
+      const slot = firstEmptyPresetSlot(state);
+      if (slot === null) {
+        notify(format('toast.full'));
+        return { ok: false, reason: 'full' };
+      }
+      state = setPreset(state, slot, { provider: selection.provider, model: selection.model, effort });
       persist();
       publish();
       notify(format('presets.savedAs', { slot: slotBadge(slot) }));
-      return slot;
+      return { ok: true, slot };
+    }
+
+    /** Ensure the active session's model catalog is loaded for the picker. */
+    function loadCatalog() {
+      const directory = directoryFor(currentSessionId());
+      if (!directory || typeof directory.load !== 'function') return Promise.resolve(null);
+      try {
+        const task = directory.load();
+        if (task && typeof task.catch === 'function') task.catch(() => {});
+        return task;
+      } catch (error) {
+        return Promise.resolve(null);
+      }
     }
 
     function setLabel(slot, label) {
@@ -4411,6 +4536,8 @@ window.__ModuleLoader__.load({
       applySlot,
       stepEffort,
       saveCurrent,
+      addSlot,
+      loadCatalog,
       setLabel,
       deleteSlot,
       clearAll,
@@ -4684,9 +4811,22 @@ window.__ModuleLoader__.load({
       const [confirming, setConfirming] = React.useState(false);
       const [recording, setRecording] = React.useState(null);
       const [recordError, setRecordError] = React.useState('');
+      const [adding, setAdding] = React.useState(false);
+      const [addRoute, setAddRoute] = React.useState('');
+      const [addEffort, setAddEffort] = React.useState('');
+      const sessionId = controller.currentSessionId();
+      const catalogStore = sessionId ? controller.directoryStore(sessionId) : null;
+      const [catalog, setCatalog] = React.useState(catalogStore ? catalogStore.getSnapshot() : null);
 
       React.useEffect(() => controller.subscribe(() => bump((value) => value + 1)), []);
       React.useEffect(() => controller.subscribeShortcuts(() => bump((value) => value + 1)), []);
+
+      /* The add-slot picker reads the same live catalog the composer uses. */
+      React.useEffect(() => {
+        if (!catalogStore || typeof catalogStore.subscribe !== 'function') return undefined;
+        setCatalog(catalogStore.getSnapshot());
+        return catalogStore.subscribe(() => setCatalog(catalogStore.getSnapshot()));
+      }, [catalogStore]);
 
       React.useEffect(() => {
         if (!confirming) return undefined;
@@ -4763,6 +4903,54 @@ window.__ModuleLoader__.load({
 
       const state = controller.getSnapshot();
       const slots = orderedPresetSlots(state);
+
+      /* Add-slot picker data: provider-grouped models plus the picked model's
+       * declared reasoning levels, so the slot can be created without switching
+       * the session's current model first. */
+      const groups = catalog && Array.isArray(catalog.groups) ? catalog.groups : [];
+      const currentSelection = catalog && catalog.current ? catalog.current : null;
+      const routeOf = (selection) => (selection
+        && typeof selection.provider === 'string' && selection.provider !== ''
+        && typeof selection.model === 'string' && selection.model !== ''
+        ? `${selection.provider}/${selection.model}`
+        : '');
+      const fallbackRoute = () => {
+        if (routeOf(currentSelection) !== '') return routeOf(currentSelection);
+        for (const group of groups) {
+          if (group && Array.isArray(group.models) && group.models.length > 0) return `${group.id}/${group.models[0].id}`;
+        }
+        return '';
+      };
+      const pickedRoute = addRoute !== '' ? addRoute : fallbackRoute();
+      const pickedCut = pickedRoute.indexOf('/');
+      const pickedModel = pickedCut > 0
+        ? findModel(groups, pickedRoute.slice(0, pickedCut), pickedRoute.slice(pickedCut + 1))
+        : null;
+      const pickedLevels = effortLevels(pickedModel);
+      const slotsFull = slots.length >= 9;
+
+      const openAdd = () => {
+        controller.loadCatalog();
+        setAddRoute('');
+        setAddEffort('');
+        setAdding(true);
+      };
+      const submitAdd = () => {
+        if (pickedCut <= 0) {
+          controller.notify(tr('config.addNoModel'));
+          return;
+        }
+        const result = controller.addSlot({
+          provider: pickedRoute.slice(0, pickedCut),
+          model: pickedRoute.slice(pickedCut + 1),
+          effort: addEffort === '' ? undefined : addEffort,
+        });
+        if (result && result.ok) {
+          setAdding(false);
+          setAddRoute('');
+          setAddEffort('');
+        }
+      };
 
       /** The slot's current binding as the host reports it (keys, default state). */
       const shortcutValue = (slot) => {
@@ -4903,6 +5091,79 @@ window.__ModuleLoader__.load({
           recordError === ''
             ? null
             : h('p', { key: 'recordError', className: 'dmp-error', role: 'status' }, recordError),
+          adding
+            ? (groups.length === 0
+              ? h('div', { key: 'add', className: 'dmp-add' }, [
+                h('span', { key: 'hint', className: 'dmp-add-hint' }, tr('config.addNoSession')),
+                h('button', {
+                  key: 'current',
+                  type: 'button',
+                  className: 'dmp-primary',
+                  onClick: () => {
+                    const slot = controller.saveCurrent();
+                    if (slot !== null) setAdding(false);
+                  },
+                }, tr('config.addCurrent')),
+                h('button', {
+                  key: 'cancel',
+                  type: 'button',
+                  className: 'dmp-link',
+                  onClick: () => setAdding(false),
+                }, tr('config.addCancel')),
+              ])
+              : h('div', { key: 'add', className: 'dmp-add' }, [
+                h('select', {
+                  key: 'model',
+                  className: 'dmp-select',
+                  'aria-label': tr('config.addModel'),
+                  value: pickedRoute,
+                  onChange: (event) => {
+                    setAddRoute(event.currentTarget.value);
+                    setAddEffort('');
+                  },
+                }, groups.map((group) => h('optgroup', {
+                  key: group.id,
+                  label: group.name || group.id,
+                }, (Array.isArray(group.models) ? group.models : []).map((model) => h('option', {
+                  key: `${group.id}/${model.id}`,
+                  value: `${group.id}/${model.id}`,
+                }, model.name || model.id))))),
+                h('select', {
+                  key: 'effort',
+                  className: 'dmp-select',
+                  'aria-label': tr('config.addEffort'),
+                  value: addEffort,
+                  onChange: (event) => setAddEffort(event.currentTarget.value),
+                }, [
+                  h('option', { key: 'default', value: '' }, tr('presets.defaultEffort')),
+                  ...pickedLevels.map((level) => h('option', { key: level.id, value: level.id }, level.name || level.id)),
+                ]),
+                h('button', {
+                  key: 'confirm',
+                  type: 'button',
+                  className: 'dmp-primary',
+                  onClick: submitAdd,
+                }, tr('config.addConfirm')),
+                h('button', {
+                  key: 'cancel',
+                  type: 'button',
+                  className: 'dmp-link',
+                  onClick: () => {
+                    setAdding(false);
+                    setAddEffort('');
+                  },
+                }, tr('config.addCancel')),
+              ]))
+            : h('div', { key: 'add', className: 'dmp-add' }, [
+              h('button', {
+                key: 'open',
+                type: 'button',
+                className: 'dmp-primary',
+                disabled: slotsFull,
+                onClick: openAdd,
+              }, slotsFull ? tr('config.addFull') : tr('config.addSlot')),
+              slotsFull ? null : h('span', { key: 'hint', className: 'dmp-add-hint' }, tr('config.addHint')),
+            ]),
         ]),
         h('div', { key: 'behavior', className: 'dnt-group' }, [
           h('h4', { key: 'title', className: 'dnt-group-title' }, tr('config.groupBehavior')),
