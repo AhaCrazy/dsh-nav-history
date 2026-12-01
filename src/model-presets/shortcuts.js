@@ -1,0 +1,89 @@
+/**
+ * Model-preset shortcut commands. Every command is an ordinary editable DSH
+ * shortcut, so it appears in Settings → Shortcuts, can be rebound or cleared
+ * there, and follows the device's binding file like the rest of the app.
+ */
+import { LABEL_PREFIX } from '../constants.js';
+import { MP_MODIFIERS, MP_REGIONS } from './constants.js';
+import { slotBadge } from './utils.js';
+
+/** Physical default for one command: Alt+Shift+<code> on both desktop systems. */
+function presetDefaultBinding(code) {
+  return {
+    'desktop:windows': { code, modifiers: MP_MODIFIERS.slice() },
+    'desktop:macos': { code, modifiers: MP_MODIFIERS.slice() },
+  };
+}
+
+/** Register every preset command; returns one disposer for all of them. */
+function registerPresetShortcuts(shortcuts, controller, t) {
+  if (!shortcuts || typeof shortcuts.register !== 'function') return () => {};
+  const disposers = [];
+
+  const add = (id, label, aliases, code, run) => {
+    try {
+      disposers.push(shortcuts.register({
+        id,
+        label,
+        aliases,
+        defaults: presetDefaultBinding(code),
+        regions: MP_REGIONS,
+        modals: [],
+        resolve: () => ({ status: 'handled', run }),
+      }));
+    } catch (error) {
+      console.warn(`[nav-history] preset shortcut ${id} registration failed:`, error);
+    }
+  };
+
+  const runSlot = (slot) => {
+    const task = controller.applySlot(slot, { fromShortcut: true });
+    if (task && typeof task.catch === 'function') {
+      task.catch((error) => console.warn('[nav-history] preset switch failed:', error));
+    }
+  };
+  const runEffort = (delta) => {
+    const task = controller.stepEffort(delta);
+    if (task && typeof task.catch === 'function') {
+      task.catch((error) => console.warn('[nav-history] effort switch failed:', error));
+    }
+  };
+
+  for (let slot = 1; slot <= 9; slot += 1) {
+    add(
+      `nav-history.preset.${slot}`,
+      () => `${LABEL_PREFIX}${t('shortcut.preset').split('{slot}').join(slotBadge(slot))}`,
+      ['model preset', 'switch model preset', 'preset', '常用配置', '模型常用配置', `preset ${slot}`],
+      `Digit${slot}`,
+      () => runSlot(slot),
+    );
+  }
+
+  add(
+    'nav-history.effort.up',
+    () => `${LABEL_PREFIX}${t('shortcut.effortUp')}`,
+    ['raise effort', 'effort up', 'thinking effort', '提高思考档位', '思考档位'],
+    'ArrowUp',
+    () => runEffort(1),
+  );
+
+  add(
+    'nav-history.effort.down',
+    () => `${LABEL_PREFIX}${t('shortcut.effortDown')}`,
+    ['lower effort', 'effort down', 'thinking effort', '降低思考档位', '思考档位'],
+    'ArrowDown',
+    () => runEffort(-1),
+  );
+
+  return () => {
+    for (const dispose of disposers) {
+      try {
+        dispose();
+      } catch (error) {
+        /* ignore */
+      }
+    }
+  };
+}
+
+export { registerPresetShortcuts };

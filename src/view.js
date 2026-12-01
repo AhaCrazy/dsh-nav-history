@@ -4,9 +4,14 @@ import { installBarInsets } from './insets.js';
 /**
  * Plugin-detail configuration card. `React` is injected by the caller so this
  * module stays free of bundler globals and is directly unit-testable.
+ *
+ * `extraSections` are feature blocks owned by other capabilities in this
+ * bundle: one bundle gets one card (the config slot is keyed by package), so
+ * each capability contributes a block instead of registering its own card.
  */
-function createConfigSection(React, controller, fallbackT) {
+function createConfigSection(React, controller, fallbackT, extraSections) {
   const h = React.createElement;
+  const extras = Array.isArray(extraSections) ? extraSections.filter((item) => typeof item === 'function') : [];
   return function NavHistorySettings(props) {
     const t = props && typeof props.t === 'function' ? props.t : fallbackT;
     const [maxVisible, setMaxVisible] = React.useState(controller.getMaxVisible());
@@ -89,6 +94,7 @@ function createConfigSection(React, controller, fallbackT) {
       ),
       h('p', { className: 'dnh-cfg-hint' }, t('config.widthHint')),
       h('p', { className: 'dnh-cfg-hint' }, t('config.shortcuts')),
+      ...extras.map((Extra, index) => h(Extra, { key: `extra-${index}` })),
     );
   };
 }

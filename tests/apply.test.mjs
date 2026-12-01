@@ -86,13 +86,45 @@ test('apply registers the bottom bar, shortcuts and tracking subscriptions', () 
         },
       },
     },
+    get(name) {
+      return this[name];
+    },
+    inject(deps, callback) {
+      const scope = Object.create(this);
+      scope.effect = this.effect;
+      for (const dep of deps) {
+        if (this[dep] !== undefined) scope[dep] = this[dep];
+      }
+      callback(scope);
+      return () => {};
+    },
+    modelDirectories: {
+      directoryFor: () => ({
+        store: {
+          getSnapshot: () => ({
+            current: { provider: 'p', model: 'm', reasoningEffort: 'low' },
+            groups: [],
+            status: 'ready',
+            pending: null,
+            error: null,
+            failures: [],
+            routable: true,
+          }),
+          subscribe: () => () => {},
+        },
+        load: async () => {},
+        select: async () => ({ ok: true, value: undefined }),
+      }),
+    },
   };
 
   plugin.apply(ctx);
 
   assert.ok(ctx.slots.injected.includes('shell.bottom'));
   assert.ok(ctx.slots.injected.includes('plugins.bundle.config'));
-  assert.equal(registeredSlots.length, 2);
+  assert.ok(ctx.slots.injected.includes('conversation.input.model.options'));
+  assert.ok(ctx.slots.injected.includes('shell.overlay'));
+  assert.equal(registeredSlots.length, 4);
   const barSlot = registeredSlots.find((item) => item.options.name === 'shell.bottom');
   const configSlot = registeredSlots.find((item) => item.options.name === 'plugins.bundle.config');
   assert.ok(barSlot);
@@ -102,15 +134,30 @@ test('apply registers the bottom bar, shortcuts and tracking subscriptions', () 
   assert.equal(configSlot.options.key, 'dsh-nav-history');
   assert.equal(typeof configSlot.component, 'function');
 
-  assert.deepEqual(
-    registeredShortcuts.map((item) => item.id).sort(),
-    ['nav-history.back', 'nav-history.forward', 'nav-history.next-message', 'nav-history.prev-message'],
-  );
+  assert.deepEqual(registeredShortcuts.map((item) => item.id).sort(), [
+    'nav-history.back',
+    'nav-history.effort.down',
+    'nav-history.effort.up',
+    'nav-history.forward',
+    'nav-history.next-message',
+    'nav-history.preset.1',
+    'nav-history.preset.2',
+    'nav-history.preset.3',
+    'nav-history.preset.4',
+    'nav-history.preset.5',
+    'nav-history.preset.6',
+    'nav-history.preset.7',
+    'nav-history.preset.8',
+    'nav-history.preset.9',
+    'nav-history.prev-message',
+  ]);
   const shortcutLabels = Object.fromEntries(registeredShortcuts.map((item) => [item.id, item.label()]));
   assert.equal(shortcutLabels['nav-history.back'], 'Nav History: back');
   assert.equal(shortcutLabels['nav-history.forward'], 'Nav History: forward');
   assert.equal(shortcutLabels['nav-history.prev-message'], 'Nav History: prevMessage');
   assert.equal(shortcutLabels['nav-history.next-message'], 'Nav History: nextMessage');
+  assert.equal(shortcutLabels['nav-history.preset.1'], 'Nav History: shortcut.preset');
+  assert.equal(shortcutLabels['nav-history.effort.up'], 'Nav History: shortcut.effortUp');
   for (const shortcut of registeredShortcuts) {
     assert.ok(shortcut.defaults['desktop:windows']);
     assert.ok(shortcut.defaults['desktop:macos']);

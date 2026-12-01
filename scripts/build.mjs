@@ -27,6 +27,15 @@ const MODULES = [
   'src/shortcuts.js',
   'src/insets.js',
   'src/view.js',
+  'src/model-presets/constants.js',
+  'src/model-presets/locales.js',
+  'src/model-presets/styles.js',
+  'src/model-presets/utils.js',
+  'src/model-presets/engine.js',
+  'src/model-presets/storage.js',
+  'src/model-presets/controller.js',
+  'src/model-presets/shortcuts.js',
+  'src/model-presets/view.js',
   'src/apply.js',
 ];
 

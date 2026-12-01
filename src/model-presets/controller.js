@@ -1,0 +1,552 @@
+/**
+ * Runtime controller: owns the persisted state, the live session directory
+ * binding, the remembered-effort sync, and every operation the UI and the
+ * shortcuts invoke. Services are resolved lazily through `ctx.get`, so the
+ * plugin keeps working (in reduced form) when an optional service is absent.
+ */
+import { MP_TOAST_MS } from './constants.js';
+import { loadPresetState, savePresetState } from './storage.js';
+import {
+  clearPresets,
+  decidePresetSync,
+  firstEmptyPresetSlot,
+  matchPresetSlot,
+  nudgeEffort,
+  removePresetSlot,
+  setPreset,
+} from './engine.js';
+import {
+  defaultEffort,
+  effectiveEffort,
+  effortLabel,
+  effortLevels,
+  findModel,
+  routeKey,
+  slotBadge,
+} from './utils.js';
+
+/** Build the controller once per plugin instance. */
+function createPresetController(options) {
+  const ctx = options.ctx;
+  const t = options.t;
+
+  let state = loadPresetState();
+  const listeners = new Set();
+  let scope = null;
+  let activeSession = null;
+  let bound = null;
+  let lastRoute = null;
+  let lastEffort = null;
+  let priming = false;
+  let restoring = false;
+  let toast = null;
+  let toastTimer = null;
+
+  function subscribe(listener) {
+    if (typeof listener !== 'function') return () => {};
+    listeners.add(listener);
+    return () => {
+      listeners.delete(listener);
+    };
+  }
+
+  function publish() {
+    for (const listener of Array.from(listeners)) {
+      try {
+        listener();
+      } catch (error) {
+        /* one failing listener must not stop the others */
+      }
+    }
+  }
+
+  function getSnapshot() {
+    return state;
+  }
+
+  function getToast() {
+    return toast;
+  }
+
+  function notify(text) {
+    if (!text) return;
+    toast = { text: String(text), seq: toast ? toast.seq + 1 : 1 };
+    if (toastTimer !== null) clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => {
+      toastTimer = null;
+      toast = null;
+      publish();
+    }, MP_TOAST_MS);
+    publish();
+  }
+
+  /** Localized text with `{name}` placeholders replaced by hand. */
+  function format(key, vars) {
+    let text = t(key);
+    const values = vars || {};
+    for (const name of Object.keys(values)) {
+      text = text.split(`{${name}}`).join(String(values[name]));
+    }
+    return text;
+  }
+
+  function service(name) {
+    for (const source of [scope, ctx]) {
+      if (!source) continue;
+      try {
+        const value = typeof source.get === 'function' ? source.get(name) : source[name];
+        if (value !== undefined && value !== null) return value;
+      } catch (error) {
+        /* try the next source */
+      }
+    }
+    return undefined;
+  }
+
+  function currentSessionId() {
+    const workspace = service('uiWorkspace');
+    try {
+      const selection = workspace && workspace.selection;
+      const snapshot = selection && typeof selection.getSnapshot === 'function' ? selection.getSnapshot() : null;
+      const id = snapshot && snapshot.sessionId;
+      return typeof id === 'string' && id !== '' ? id : null;
+    } catch (error) {
+      return null;
+    }
+  }
+
+  function isSubagent(id) {
+    const sessions = service('sessions');
+    try {
+      return Boolean(sessions
+        && typeof sessions.subagentAddress === 'function'
+        && sessions.subagentAddress(id) !== undefined);
+    } catch (error) {
+      return false;
+    }
+  }
+
+  function directoryFor(id) {
+    const models = service('modelDirectories');
+    if (!models || typeof models.directoryFor !== 'function' || !id) return null;
+    try {
+      return models.directoryFor(id);
+    } catch (error) {
+      return null;
+    }
+  }
+
+  function directoryStore(id) {
+    const directory = directoryFor(id);
+    return directory ? directory.store : null;
+  }
+
+  function persist() {
+    savePresetState(state);
+  }
+
+  function setScope(next) {
+    scope = next || null;
+  }
+
+  function detach() {
+    unbind();
+    scope = null;
+    activeSession = null;
+  }
+
+  /** Follow the active session: rebind the directory subscription on change. */
+  function bind() {
+    const id = currentSessionId();
+    if (id === activeSession) {
+      /* The service may have appeared after the first bind; retry once. */
+      if (id !== null && bound === null) attach(id);
+      return;
+    }
+    unbind();
+    activeSession = id;
+    if (id === null) return;
+    attach(id);
+  }
+
+  function attach(id) {
+    const directory = directoryFor(id);
+    if (!directory) return;
+    let off = null;
+    try {
+      off = directory.store.subscribe(onStore);
+    } catch (error) {
+      off = null;
+    }
+    bound = { id, directory, off };
+    priming = true;
+    lastRoute = null;
+    lastEffort = null;
+    onStore();
+  }
+
+  function unbind() {
+    if (bound && typeof bound.off === 'function') {
+      try {
+        bound.off();
+      } catch (error) {
+        /* ignore */
+      }
+    }
+    bound = null;
+    priming = false;
+    lastRoute = null;
+    lastEffort = null;
+  }
+
+  /** The first snapshot of a binding only seeds bookkeeping; it never restores. */
+  function onStore() {
+    if (!bound || restoring) return;
+    let snapshot = null;
+    try {
+      snapshot = bound.directory.store.getSnapshot();
+    } catch (error) {
+      snapshot = null;
+    }
+    const selection = snapshot && snapshot.current;
+    if (!selection) return;
+
+    if (priming) {
+      priming = false;
+      lastRoute = routeKey(selection);
+      lastEffort = selection.reasoningEffort || null;
+      return;
+    }
+
+    const decision = decidePresetSync({
+      lastRoute,
+      lastEffort,
+      selection,
+      memory: state.memory,
+      enabled: state.rememberEffort,
+    });
+    if (decision.route === undefined) return;
+    lastRoute = decision.route;
+    lastEffort = decision.effort;
+
+    if (decision.action === 'remember') {
+      if (state.memory[decision.route] !== decision.effort) {
+        state = { ...state, memory: { ...state.memory, [decision.route]: decision.effort } };
+        persist();
+        publish();
+      }
+      return;
+    }
+
+    if (decision.action === 'restore') {
+      const model = findModel(snapshot.groups, selection.provider, selection.model);
+      if (!model) return;
+      const levels = effortLevels(model);
+      if (!levels.some((level) => level && level.id === decision.effort)) return;
+      /* The host already landed on the same effective level: nothing to do. */
+      if (effectiveEffort(model, selection) === decision.effort) return;
+      void restore(bound.directory, selection, decision.effort);
+    }
+  }
+
+  /** One corrective select per route change; failures stay silent. */
+  async function restore(directory, selection, effort) {
+    restoring = true;
+    try {
+      await directory.select({
+        provider: selection.provider,
+        model: selection.model,
+        reasoningEffort: effort,
+      });
+    } catch (error) {
+      /* ignore: the next route change retries */
+    } finally {
+      restoring = false;
+    }
+  }
+
+  async function ensureCatalog(directory) {
+    let snapshot = null;
+    try {
+      snapshot = directory.store.getSnapshot();
+    } catch (error) {
+      snapshot = null;
+    }
+    if (snapshot && snapshot.status === 'ready' && snapshot.groups.length > 0) return snapshot;
+    try {
+      await directory.load();
+    } catch (error) {
+      /* surfaced by the caller as an empty/unavailable catalog */
+    }
+    try {
+      return directory.store.getSnapshot();
+    } catch (error) {
+      return null;
+    }
+  }
+
+  /**
+   * Select one complete model route; `describe` builds the confirmation toast.
+   * @returns whether the host accepted the selection.
+   */
+  async function applySelection(selection, describe) {
+    const sessionId = currentSessionId();
+    if (!sessionId) {
+      notify(format('toast.noSession'));
+      return false;
+    }
+    if (isSubagent(sessionId)) {
+      notify(format('toast.subagent'));
+      return false;
+    }
+    const directory = directoryFor(sessionId);
+    if (!directory) {
+      notify(format('toast.noDir'));
+      return false;
+    }
+    const snapshot = await ensureCatalog(directory);
+    if (!snapshot) {
+      notify(format('toast.noDir'));
+      return false;
+    }
+    const model = findModel(snapshot.groups, selection.provider, selection.model);
+    if (!model) {
+      notify(format('toast.unavailable'));
+      return false;
+    }
+    const levels = effortLevels(model);
+    const effort = typeof selection.effort === 'string'
+      && levels.some((level) => level && level.id === selection.effort)
+      ? selection.effort
+      : undefined;
+    const route = routeKey({ provider: selection.provider, model: selection.model });
+
+    restoring = true;
+    let result = null;
+    try {
+      result = await directory.select(effort === undefined
+        ? { provider: selection.provider, model: selection.model }
+        : { provider: selection.provider, model: selection.model, reasoningEffort: effort });
+    } catch (error) {
+      result = { ok: false, error: { message: error instanceof Error ? error.message : String(error) } };
+    } finally {
+      restoring = false;
+    }
+
+    if (!result || result.ok !== true) {
+      const error = result && result.error;
+      const detail = error
+        ? `${error.code ? `${error.code}: ` : ''}${error.message || ''}`.trim()
+        : 'unknown error';
+      notify(error && error.code === 'session/writer-held'
+        ? format('toast.busy')
+        : format('toast.failed', { message: detail }));
+      return false;
+    }
+
+    lastRoute = route;
+    lastEffort = effort === undefined ? null : effort;
+    if (state.rememberEffort) {
+      const next = effort === undefined ? null : effort;
+      if (state.memory[route] !== next) {
+        state = { ...state, memory: { ...state.memory, [route]: next } };
+        persist();
+        publish();
+      }
+    }
+
+    if (typeof describe === 'function') {
+      const text = describe({
+        model,
+        effort,
+        effortName: effort === undefined
+          ? format('presets.defaultEffort')
+          : (effortLabel(levels, effort) || effort),
+      });
+      if (text) notify(text);
+    }
+    return true;
+  }
+
+  /** Apply slot `slot`; `fromShortcut` adds the keyboard confirmation toast. */
+  async function applySlot(slot, options) {
+    const opts = options || {};
+    const preset = state.slots[String(slot)];
+    if (!preset) {
+      if (opts.fromShortcut) notify(format('toast.emptySlot', { slot: slotBadge(slot) }));
+      return false;
+    }
+    const badge = slotBadge(slot);
+    const label = preset.label || preset.model;
+    const describe = opts.fromShortcut && state.showToast
+      ? (info) => format('toast.preset', { slot: badge, label, effort: info.effortName })
+      : null;
+    return applySelection(
+      { provider: preset.provider, model: preset.model, effort: preset.effort },
+      describe,
+    );
+  }
+
+  /** Raise (delta > 0) or lower the current model's effort one level. */
+  async function stepEffort(delta) {
+    const sessionId = currentSessionId();
+    if (!sessionId) {
+      notify(format('toast.noSession'));
+      return false;
+    }
+    if (isSubagent(sessionId)) {
+      notify(format('toast.subagent'));
+      return false;
+    }
+    const directory = directoryFor(sessionId);
+    if (!directory) {
+      notify(format('toast.noDir'));
+      return false;
+    }
+    const snapshot = await ensureCatalog(directory);
+    if (!snapshot || !snapshot.current) {
+      notify(format('toast.noSelection'));
+      return false;
+    }
+    const current = snapshot.current;
+    const model = findModel(snapshot.groups, current.provider, current.model);
+    if (!model) {
+      notify(format('toast.unavailable'));
+      return false;
+    }
+    const levels = effortLevels(model);
+    const step = nudgeEffort(levels, effectiveEffort(model, current), delta);
+    if (step.atEnd) {
+      const text = step.reason === 'edge'
+        ? format(delta > 0 ? 'toast.effortMax' : 'toast.effortMin')
+        : format('toast.noEfforts');
+      notify(text);
+      return false;
+    }
+    return applySelection(
+      { provider: current.provider, model: current.model, effort: step.id },
+      state.showToast ? (info) => format('toast.effort', { effort: info.effortName }) : null,
+    );
+  }
+
+  /** Save the active session's current selection into the first free slot. */
+  function saveCurrent() {
+    const sessionId = currentSessionId();
+    if (!sessionId) {
+      notify(format('toast.noSession'));
+      return null;
+    }
+    if (isSubagent(sessionId)) {
+      notify(format('toast.subagent'));
+      return null;
+    }
+    const directory = directoryFor(sessionId);
+    if (!directory) {
+      notify(format('toast.noDir'));
+      return null;
+    }
+    let snapshot = null;
+    try {
+      snapshot = directory.store.getSnapshot();
+    } catch (error) {
+      snapshot = null;
+    }
+    const current = snapshot && snapshot.current;
+    if (!current) {
+      notify(format('toast.noSelection'));
+      return null;
+    }
+    const model = findModel(snapshot.groups, current.provider, current.model);
+    const existing = matchPresetSlot(state, current, model);
+    if (existing !== null) {
+      notify(format('toast.alreadySaved', { slot: slotBadge(existing) }));
+      return existing;
+    }
+    const slot = firstEmptyPresetSlot(state);
+    if (slot === null) {
+      notify(format('toast.full'));
+      return null;
+    }
+    state = setPreset(state, slot, {
+      provider: current.provider,
+      model: current.model,
+      effort: current.reasoningEffort,
+    });
+    persist();
+    publish();
+    notify(format('presets.savedAs', { slot: slotBadge(slot) }));
+    return slot;
+  }
+
+  function setLabel(slot, label) {
+    const preset = state.slots[String(slot)];
+    if (!preset) return;
+    state = setPreset(state, slot, { ...preset, label });
+    persist();
+    publish();
+  }
+
+  function deleteSlot(slot) {
+    if (!state.slots[String(slot)]) return;
+    state = removePresetSlot(state, slot);
+    persist();
+    publish();
+    notify(format('toast.removed', { slot: slotBadge(slot) }));
+  }
+
+  function clearAll() {
+    if (Object.keys(state.slots).length === 0) return;
+    state = clearPresets(state);
+    persist();
+    publish();
+    notify(format('toast.cleared'));
+  }
+
+  function setRemember(value) {
+    state = { ...state, rememberEffort: Boolean(value) };
+    persist();
+    publish();
+  }
+
+  function setShowToast(value) {
+    state = { ...state, showToast: Boolean(value) };
+    persist();
+    publish();
+  }
+
+  function dispose() {
+    if (toastTimer !== null) {
+      clearTimeout(toastTimer);
+      toastTimer = null;
+    }
+    listeners.clear();
+    unbind();
+    scope = null;
+    activeSession = null;
+    toast = null;
+  }
+
+  return {
+    getSnapshot,
+    getToast,
+    notify,
+    subscribe,
+    bind,
+    setScope,
+    detach,
+    dispose,
+    directoryStore,
+    currentSessionId,
+    isSubagent,
+    applySlot,
+    stepEffort,
+    saveCurrent,
+    setLabel,
+    deleteSlot,
+    clearAll,
+    setRemember,
+    setShowToast,
+  };
+}
+
+export { createPresetController };

@@ -5,7 +5,7 @@ window.__ModuleLoader__.load({
     const React = require('react');
   const NS = 'nav-history';
   const PKG = 'dsh-nav-history';
-  const VERSION = '0.4.2';
+  const VERSION = '1.0.0';
   /** Prefix every shortcut title so the commands are easy to find in the shortcut list. */
   const LABEL_PREFIX = 'Nav History: ';
   const LIMIT = 100;
@@ -1779,9 +1779,14 @@ window.__ModuleLoader__.load({
   /**
    * Plugin-detail configuration card. `React` is injected by the caller so this
    * module stays free of bundler globals and is directly unit-testable.
+   *
+   * `extraSections` are feature blocks owned by other capabilities in this
+   * bundle: one bundle gets one card (the config slot is keyed by package), so
+   * each capability contributes a block instead of registering its own card.
    */
-  function createConfigSection(React, controller, fallbackT) {
+  function createConfigSection(React, controller, fallbackT, extraSections) {
     const h = React.createElement;
+    const extras = Array.isArray(extraSections) ? extraSections.filter((item) => typeof item === 'function') : [];
     return function NavHistorySettings(props) {
       const t = props && typeof props.t === 'function' ? props.t : fallbackT;
       const [maxVisible, setMaxVisible] = React.useState(controller.getMaxVisible());
@@ -1864,6 +1869,7 @@ window.__ModuleLoader__.load({
         ),
         h('p', { className: 'dnh-cfg-hint' }, t('config.widthHint')),
         h('p', { className: 'dnh-cfg-hint' }, t('config.shortcuts')),
+        ...extras.map((Extra, index) => h(Extra, { key: `extra-${index}` })),
       );
     };
   }
@@ -2039,6 +2045,1509 @@ window.__ModuleLoader__.load({
     };
   }
 
+  /** Shared identifiers of the model-presets capability inside this bundle. */
+  const MP_NS = 'model-presets';
+  /** localStorage key; bumped only when the stored shape changes incompatibly. */
+  const MP_STORE_KEY = 'dsh.model-presets.v1';
+  const MP_SLOT_MIN = 1;
+  const MP_SLOT_MAX = 9;
+  const MP_DEFAULT_REMEMBER = true;
+  const MP_DEFAULT_TOAST = true;
+  /** Rows in the composer model menu and in the settings card share these slots. */
+  const MP_SLOT_BADGES = ['①', '②', '③', '④', '⑤', '⑥', '⑦', '⑧', '⑨'];
+  /** How long a switch confirmation stays on screen. */
+  const MP_TOAST_MS = 1600;
+  /** Same two regions nav-history uses so shortcuts also fire from the composer. */
+  const MP_REGIONS = ['page', 'editable'];
+  /** Physical-key defaults; users can rebind every one of them in Settings → Shortcuts. */
+  const MP_MODIFIERS = ['alt', 'shift'];
+
+  /**
+   * Bilingual copy. Keys are read through `ctx.locale.bind('model-presets')`;
+   * `{slot}`, `{label}`, `{effort}` and `{message}` are replaced by the caller so
+   * the dictionary never depends on the locale service's interpolation rules.
+   */
+  const mpZh = {
+    'presets.title': '常用配置',
+    'presets.empty': '还没有常用配置',
+    'presets.save': '保存当前设置为常用配置',
+    'presets.savedAs': '已保存为 {slot}',
+    'presets.current': '当前',
+    'presets.defaultEffort': '默认',
+    'presets.remember': '切换模型时恢复各自档位',
+
+    'config.title': '模型常用配置',
+    'config.desc': '把常用的「模型 + 思考档位」保存成槽位，在输入框的模型菜单里点一下即可切换；槽位对应的快捷键可在「设置 → 快捷键」里修改。',
+    'config.namePlaceholder': '名称（可选）',
+    'config.none': '暂无配置。先选好模型和档位，再在输入框的模型菜单里点「保存当前设置为常用配置」。',
+    'config.clear': '清空全部配置',
+    'config.clearConfirm': '再点一次确认清空',
+    'config.delete': '删除',
+    'config.remember': '切换模型时恢复该模型上次的档位',
+    'config.rememberHint': '开启后，从一个模型切回来会恢复你上次为该模型显式选择的档位；关闭则一律使用模型的默认档位（DSH 原生行为）。',
+    'config.toast': '快捷键切换后显示提示',
+    'config.shortcutsHint': '快捷键默认 Alt+Shift+1…9 对应槽位 ①…⑨，Alt+Shift+↑/↓ 调整思考档位。全部可在「设置 → 快捷键」里搜索 Model Presets 重新绑定。',
+
+    'shortcut.preset': '切换到常用配置 {slot}',
+    'shortcut.effortUp': '提高思考档位',
+    'shortcut.effortDown': '降低思考档位',
+
+    'toast.preset': '已切换 · {slot} {label} · {effort}',
+    'toast.effort': '思考档位 · {effort}',
+    'toast.noSession': '请先打开一个会话',
+    'toast.subagent': '子会话不能切换模型',
+    'toast.unavailable': '该配置的模型当前不可用',
+    'toast.emptySlot': '槽位 {slot} 还没有配置',
+    'toast.full': '9 个槽位已满，请先在插件设置里删除一个',
+    'toast.noSelection': '当前会话还没有选择模型',
+    'toast.alreadySaved': '当前设置已经是常用配置 {slot}',
+    'toast.noEfforts': '该模型不支持调整思考档位',
+    'toast.effortMax': '已是最高档',
+    'toast.effortMin': '已是最低档',
+    'toast.removed': '已删除 {slot}',
+    'toast.cleared': '已清空全部配置',
+    'toast.busy': '会话正忙（另一个窗口正在写），稍后再试',
+    'toast.failed': '切换失败：{message}',
+    'toast.noDir': '读不到模型目录，请重试',
+  };
+
+  const mpEn = {
+    'presets.title': 'Model presets',
+    'presets.empty': 'No presets yet',
+    'presets.save': 'Save current settings as a preset',
+    'presets.savedAs': 'Saved as {slot}',
+    'presets.current': 'Current',
+    'presets.defaultEffort': 'Default',
+    'presets.remember': 'Restore each model\'s effort',
+
+    'config.title': 'Model presets',
+    'config.desc': 'Save frequent model + thinking-effort pairs as slots and switch them from the composer model menu. Every slot shortcut is rebindable in Settings → Shortcuts.',
+    'config.namePlaceholder': 'Name (optional)',
+    'config.none': 'No presets yet. Pick a model and effort, then choose "Save current settings as a preset" in the composer model menu.',
+    'config.clear': 'Clear all presets',
+    'config.clearConfirm': 'Click again to clear',
+    'config.delete': 'Delete',
+    'config.remember': 'Restore the last effort of each model when switching',
+    'config.rememberHint': 'When on, switching back to a model restores the effort you explicitly chose for it last time. When off, every switch uses the model default (native DSH behaviour).',
+    'config.toast': 'Show a toast after a shortcut switch',
+    'config.shortcutsHint': 'Defaults: Alt+Shift+1…9 for slots ①…⑨, Alt+Shift+↑/↓ for the thinking effort. Search "Model Presets" in Settings → Shortcuts to rebind any of them.',
+
+    'shortcut.preset': 'Switch to preset {slot}',
+    'shortcut.effortUp': 'Raise thinking effort',
+    'shortcut.effortDown': 'Lower thinking effort',
+
+    'toast.preset': 'Switched · {slot} {label} · {effort}',
+    'toast.effort': 'Thinking effort · {effort}',
+    'toast.noSession': 'Open a session first',
+    'toast.subagent': 'Subagent sessions cannot switch models',
+    'toast.unavailable': 'That preset\'s model is unavailable',
+    'toast.emptySlot': 'Slot {slot} is empty',
+    'toast.full': 'All nine slots are full — delete one in the plugin settings',
+    'toast.noSelection': 'This session has no model selected yet',
+    'toast.alreadySaved': 'These settings are already preset {slot}',
+    'toast.noEfforts': 'This model has no reasoning levels',
+    'toast.effortMax': 'Already at the highest effort',
+    'toast.effortMin': 'Already at the lowest effort',
+    'toast.removed': 'Removed {slot}',
+    'toast.cleared': 'All presets cleared',
+    'toast.busy': 'The session is busy in another window — try again',
+    'toast.failed': 'Switch failed: {message}',
+    'toast.noDir': 'The model catalog is unavailable — try again',
+  };
+
+  /**
+   * Stylesheet text for the model-presets capability. Classes are prefixed `dmp-`
+   * (distinct from nav-history's `dnh-`) and only reference `--dsw-*` theme
+   * tokens, so light/dark switching and future token renames degrade instead of
+   * breaking layout.
+   */
+  const MP_CSS = `
+    .dmp-section {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+      margin-top: 4px;
+      padding-top: 6px;
+      border-top: 1px solid var(--dsw-alias-border-l1);
+    }
+    .dmp-head {
+      padding: 4px 8px 2px;
+      font-size: 11px;
+      line-height: 16px;
+      color: var(--dsw-alias-label-tertiary);
+    }
+    .dmp-empty {
+      padding: 2px 8px 6px;
+      font-size: 12px;
+      line-height: 18px;
+      color: var(--dsw-alias-label-tertiary);
+    }
+    .dmp-row {
+      box-sizing: border-box;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      width: 100%;
+      min-height: 34px;
+      padding: 5px 7px;
+      border: 0;
+      border-radius: var(--dsw-radius-md);
+      background: transparent;
+      color: var(--dsw-alias-label-primary);
+      font: inherit;
+      font-size: 13px;
+      line-height: 20px;
+      text-align: left;
+      cursor: pointer;
+      outline: none;
+    }
+    .dmp-row:disabled {
+      color: var(--dsw-alias-label-dimmed);
+      cursor: default;
+    }
+    .dmp-row-static,
+    .dmp-row-switch {
+      cursor: default;
+    }
+    .dmp-row:focus-visible {
+      background: var(--dsw-alias-interactive-bg-hover);
+    }
+    @media (hover: hover) {
+      .dmp-row:not(:disabled):hover {
+        background: var(--dsw-alias-interactive-bg-hover);
+      }
+    }
+    .dmp-badge {
+      flex: 0 0 auto;
+      width: 16px;
+      text-align: center;
+      color: var(--dsw-alias-label-tertiary);
+      font-variant-numeric: tabular-nums;
+    }
+    .dmp-name {
+      flex: 1 1 auto;
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .dmp-effort {
+      flex: 0 0 auto;
+      font-size: 11px;
+      line-height: 16px;
+      color: var(--dsw-alias-label-tertiary);
+    }
+    .dmp-check {
+      flex: 0 0 14px;
+      text-align: center;
+      font-size: 12px;
+      color: var(--dsw-alias-label-primary);
+    }
+    .dmp-row-active .dmp-name {
+      font-weight: 600;
+    }
+    .dmp-plus {
+      flex: 0 0 auto;
+      width: 16px;
+      text-align: center;
+      color: var(--dsw-alias-label-tertiary);
+    }
+    .dmp-switch {
+      position: relative;
+      flex: 0 0 auto;
+      width: 28px;
+      height: 16px;
+      padding: 0;
+      border: 0;
+      border-radius: 999px;
+      background: var(--dsw-alias-border-l2);
+      cursor: pointer;
+      transition: background 0.15s ease;
+    }
+    .dmp-switch-on {
+      background: var(--dsw-alias-brand-primary);
+    }
+    .dmp-switch:disabled {
+      opacity: 0.5;
+      cursor: default;
+    }
+    .dmp-switch:focus-visible {
+      outline: 2px solid var(--dsw-alias-brand-primary);
+      outline-offset: 2px;
+    }
+    .dmp-knob {
+      position: absolute;
+      top: 2px;
+      left: 2px;
+      width: 12px;
+      height: 12px;
+      border-radius: 50%;
+      background: #fff;
+      transition: transform 0.15s ease;
+    }
+    .dmp-switch-on .dmp-knob {
+      transform: translateX(12px);
+    }
+    .dmp-toast {
+      position: fixed;
+      left: 50%;
+      bottom: 112px;
+      transform: translateX(-50%);
+      z-index: 2200;
+      max-width: min(420px, 80vw);
+      padding: 7px 14px;
+      border: 1px solid var(--dsw-alias-border-l1);
+      border-radius: 999px;
+      background: var(--dsw-alias-bg-layer-2);
+      box-shadow: var(--dsw-elevation-prominent);
+      color: var(--dsw-alias-label-primary);
+      font-size: 12.5px;
+      line-height: 18px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      pointer-events: none;
+    }
+    .dmp-settings {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      margin-top: 4px;
+      padding-top: 12px;
+      border-top: 1px solid var(--dsw-alias-border-l1);
+    }
+    .dmp-settings-title {
+      margin: 0;
+      font-size: 13px;
+      line-height: 1.35;
+      font-weight: 600;
+      color: var(--dsw-alias-label-primary);
+    }
+    .dmp-desc,
+    .dmp-hint {
+      margin: 0;
+      font-size: 12px;
+      line-height: 1.6;
+      color: var(--dsw-alias-label-secondary);
+    }
+    .dmp-hint {
+      opacity: 0.85;
+    }
+    .dmp-cfg-list {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+    .dmp-cfg-item {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 4px 2px;
+    }
+    .dmp-input {
+      flex: 0 1 160px;
+      min-width: 80px;
+      padding: 4px 8px;
+      border: 1px solid var(--dsw-alias-border-l1);
+      border-radius: 6px;
+      background: var(--dsw-alias-bg-base);
+      color: var(--dsw-alias-label-primary);
+      font: inherit;
+      font-size: 12.5px;
+    }
+    .dmp-input:focus-visible {
+      outline: 2px solid var(--dsw-alias-brand-primary);
+      outline-offset: 1px;
+    }
+    .dmp-cfg-meta {
+      flex: 1 1 auto;
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      font-size: 12px;
+      color: var(--dsw-alias-label-tertiary);
+    }
+    .dmp-link {
+      appearance: none;
+      padding: 2px 6px;
+      border: 0;
+      border-radius: 6px;
+      background: transparent;
+      color: var(--dsw-alias-label-secondary);
+      font: inherit;
+      font-size: 12px;
+      cursor: pointer;
+    }
+    .dmp-link:hover {
+      background: var(--dsw-alias-interactive-bg-hover);
+      color: var(--dsw-alias-label-primary);
+    }
+    .dmp-link:focus-visible {
+      outline: 2px solid var(--dsw-alias-brand-primary);
+      outline-offset: 1px;
+    }
+    .dmp-cfg-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+    .dmp-cfg-label {
+      font-size: 12.5px;
+      color: var(--dsw-alias-label-primary);
+    }
+  `;
+
+  /** `①`…`⑨` for a slot number, or the number itself outside the range. */
+  function slotBadge(slot) {
+    const index = Number(slot) - 1;
+    return Number.isInteger(index) && index >= 0 && index < MP_SLOT_BADGES.length ? MP_SLOT_BADGES[index] : String(slot);
+  }
+
+  /** Stable identity of a model route; empty when the selection is incomplete. */
+  function routeKey(selection) {
+    if (!selection || !isNonEmptyString(selection.provider) || !isNonEmptyString(selection.model)) return '';
+    return `${selection.provider}/${selection.model}`;
+  }
+
+  /** The catalog entry for one provider/model pair, or null. */
+  function findModel(groups, provider, model) {
+    const list = Array.isArray(groups) ? groups : [];
+    for (const group of list) {
+      if (!group || group.id !== provider) continue;
+      for (const entry of group.models || []) {
+        if (entry && entry.id === model) return entry;
+      }
+    }
+    return null;
+  }
+
+  /** Adapter-declared reasoning levels, in the provider's order (low → high). */
+  function effortLevels(model) {
+    const reasoning = model && model.reasoning;
+    return reasoning && Array.isArray(reasoning.efforts) ? reasoning.efforts : [];
+  }
+
+  /** The provider's default level, or undefined when it declares none. */
+  function defaultEffort(model) {
+    const reasoning = model && model.reasoning;
+    return reasoning && isNonEmptyString(reasoning.defaultEffort) ? reasoning.defaultEffort : undefined;
+  }
+
+  /** Localized label of one level id, falling back to the raw id. */
+  function effortLabel(levels, id) {
+    if (!isNonEmptyString(id)) return undefined;
+    for (const level of levels || []) {
+      if (level && level.id === id) return isNonEmptyString(level.name) ? level.name : id;
+    }
+    return id;
+  }
+
+  /** Effective effort of a selection: explicit value, else the model default. */
+  function effectiveEffort(model, selection) {
+    if (selection && isNonEmptyString(selection.reasoningEffort)) return selection.reasoningEffort;
+    return defaultEffort(model);
+  }
+
+  /**
+   * Pure logic for stored presets, remembered efforts and the directory-sync
+   * decision. Nothing here touches React, the DOM, localStorage or Cordis, so the
+   * whole table is directly unit-testable with `node --test`.
+   */
+
+
+  /** A fresh, empty plugin state. */
+  function presetEmptyState() {
+    return {
+      version: 1,
+      slots: {},
+      memory: {},
+      rememberEffort: MP_DEFAULT_REMEMBER,
+      showToast: MP_DEFAULT_TOAST,
+    };
+  }
+
+  /** `"3"` for 3 within 1..9, otherwise null. */
+  function presetSlotKey(slot) {
+    const value = Number(slot);
+    return Number.isInteger(value) && value >= MP_SLOT_MIN && value <= MP_SLOT_MAX ? String(value) : null;
+  }
+
+  /** Coerce one stored preset; invalid or incomplete entries are dropped. */
+  function normalizePreset(raw) {
+    if (!raw || !isNonEmptyString(raw.provider) || !isNonEmptyString(raw.model)) return null;
+    const preset = { provider: raw.provider, model: raw.model };
+    if (isNonEmptyString(raw.effort)) preset.effort = raw.effort;
+    if (isNonEmptyString(raw.label)) {
+      const label = raw.label.trim().slice(0, 40);
+      if (label !== '') preset.label = label;
+    }
+    return preset;
+  }
+
+  /** Coerce the whole stored document; unknown shapes fall back to defaults. */
+  function normalizePresetState(raw) {
+    const base = presetEmptyState();
+    if (!raw || typeof raw !== 'object') return base;
+
+    const slots = {};
+    const rawSlots = raw.slots && typeof raw.slots === 'object' ? raw.slots : {};
+    for (const key of Object.keys(rawSlots)) {
+      const slot = presetSlotKey(key);
+      if (slot === null) continue;
+      const preset = normalizePreset(rawSlots[key]);
+      if (preset !== null) slots[slot] = preset;
+    }
+
+    const memory = {};
+    const rawMemory = raw.memory && typeof raw.memory === 'object' ? raw.memory : {};
+    for (const key of Object.keys(rawMemory)) {
+      if (!isNonEmptyString(key)) continue;
+      const value = rawMemory[key];
+      if (value === null) memory[key] = null;
+      else if (isNonEmptyString(value)) memory[key] = value;
+    }
+
+    return {
+      version: 1,
+      slots,
+      memory,
+      rememberEffort: typeof raw.rememberEffort === 'boolean' ? raw.rememberEffort : MP_DEFAULT_REMEMBER,
+      showToast: typeof raw.showToast === 'boolean' ? raw.showToast : MP_DEFAULT_TOAST,
+    };
+  }
+
+  /** Lowest free slot number, or null when all nine are taken. */
+  function firstEmptyPresetSlot(state) {
+    for (let slot = MP_SLOT_MIN; slot <= MP_SLOT_MAX; slot += 1) {
+      if (!state.slots[String(slot)]) return slot;
+    }
+    return null;
+  }
+
+  /** Occupied slots in ascending order. */
+  function orderedPresetSlots(state) {
+    return Object.keys(state.slots)
+      .map(Number)
+      .sort((left, right) => left - right);
+  }
+
+  /** Immutable write of one slot. */
+  function setPreset(state, slot, preset) {
+    const key = presetSlotKey(slot);
+    if (key === null) return state;
+    const normalized = normalizePreset(preset);
+    if (normalized === null) return state;
+    return { ...state, slots: { ...state.slots, [key]: normalized } };
+  }
+
+  /** Immutable removal of one slot. */
+  function removePresetSlot(state, slot) {
+    const key = presetSlotKey(slot);
+    if (key === null || !state.slots[key]) return state;
+    const slots = { ...state.slots };
+    delete slots[key];
+    return { ...state, slots };
+  }
+
+  /** Immutable removal of every slot; the remembered efforts stay. */
+  function clearPresets(state) {
+    if (Object.keys(state.slots).length === 0) return state;
+    return { ...state, slots: {} };
+  }
+
+  /**
+   * The slot whose preset equals the selection, or null. Comparison is on the
+   * route plus the *effective* effort (explicit value, else the model default),
+   * so a preset that pins a level still highlights when DSH omits the effort.
+   * `model` is the catalog entry of the current route; pass null when unknown.
+   */
+  function matchPresetSlot(state, current, model) {
+    if (!current) return null;
+    const route = routeKey(current);
+    if (route === '') return null;
+    const currentEffort = effectiveEffort(model, current);
+    for (const key of Object.keys(state.slots)) {
+      const preset = state.slots[key];
+      if (!preset || routeKey(preset) !== route) continue;
+      const presetEffort = isNonEmptyString(preset.effort) ? preset.effort : defaultEffort(model);
+      if (presetEffort === currentEffort) return Number(key);
+    }
+    return null;
+  }
+
+  /**
+   * Move one level through the adapter's list.
+   * @returns `{ id, atEnd, reason }`: `atEnd` with reason `edge` means the edge
+   *   was reached, `empty`/`single` mean the model cannot be nudged at all.
+   */
+  function nudgeEffort(levels, current, delta) {
+    const list = Array.isArray(levels) ? levels.filter((level) => level && isNonEmptyString(level.id)) : [];
+    if (list.length === 0) return { id: null, atEnd: true, reason: 'empty' };
+    if (list.length === 1) return { id: list[0].id, atEnd: true, reason: 'single' };
+    let index = list.findIndex((level) => level.id === current);
+    if (index < 0) index = delta > 0 ? -1 : list.length;
+    const next = index + delta;
+    if (next < 0 || next >= list.length) return { id: null, atEnd: true, reason: 'edge' };
+    return { id: list[next].id, atEnd: false, reason: '' };
+  }
+
+  /**
+   * Decide what one directory snapshot means.
+   *
+   * - A new route with a remembered effort different from the one DSH just picked
+   *   asks for `restore` (the plugin re-selects the remembered level once).
+   * - The same route with a different effort is a deliberate user choice, so it
+   *   asks for `remember` (a null effort means "explicitly Default").
+   * - Anything else is `none`; `route`/`effort` are always returned so the caller
+   *   can advance its own bookkeeping without recomputing them.
+   */
+  function decidePresetSync(input) {
+    const memory = input.memory || {};
+    const route = routeKey(input.selection);
+    if (route === '') return { action: 'none', route: undefined, effort: undefined };
+    const effort = isNonEmptyString(input.selection.reasoningEffort) ? input.selection.reasoningEffort : null;
+
+    if (route !== input.lastRoute) {
+      if (input.enabled === false) return { action: 'none', route, effort };
+      const remembered = memory[route];
+      if (!isNonEmptyString(remembered) || remembered === effort) return { action: 'none', route, effort };
+      return { action: 'restore', route, effort: remembered, from: effort };
+    }
+
+    if (effort !== input.lastEffort) return { action: 'remember', route, effort };
+    return { action: 'none', route, effort };
+  }
+
+  /**
+   * localStorage persistence. The document is validated on the way out through
+   * `normalizePresetState`, so a hand-edited or future-version value never crashes the
+   * plugin; it simply falls back to defaults.
+   */
+
+
+  function presetReadRaw() {
+    try {
+      if (typeof localStorage === 'undefined') return null;
+      return localStorage.getItem(MP_STORE_KEY);
+    } catch (error) {
+      return null;
+    }
+  }
+
+  /** Load and normalize the stored state. */
+  function loadPresetState() {
+    const raw = presetReadRaw();
+    if (typeof raw !== 'string' || raw === '') return normalizePresetState(null);
+    try {
+      return normalizePresetState(JSON.parse(raw));
+    } catch (error) {
+      return normalizePresetState(null);
+    }
+  }
+
+  /** Persist the state; a full or disabled storage keeps the session usable. */
+  function savePresetState(state) {
+    try {
+      if (typeof localStorage === 'undefined') return;
+      localStorage.setItem(MP_STORE_KEY, JSON.stringify(state));
+    } catch (error) {
+      /* ignore quota and privacy-mode failures */
+    }
+  }
+
+  /**
+   * Runtime controller: owns the persisted state, the live session directory
+   * binding, the remembered-effort sync, and every operation the UI and the
+   * shortcuts invoke. Services are resolved lazily through `ctx.get`, so the
+   * plugin keeps working (in reduced form) when an optional service is absent.
+   */
+
+
+
+
+  /** Build the controller once per plugin instance. */
+  function createPresetController(options) {
+    const ctx = options.ctx;
+    const t = options.t;
+
+    let state = loadPresetState();
+    const listeners = new Set();
+    let scope = null;
+    let activeSession = null;
+    let bound = null;
+    let lastRoute = null;
+    let lastEffort = null;
+    let priming = false;
+    let restoring = false;
+    let toast = null;
+    let toastTimer = null;
+
+    function subscribe(listener) {
+      if (typeof listener !== 'function') return () => {};
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
+    }
+
+    function publish() {
+      for (const listener of Array.from(listeners)) {
+        try {
+          listener();
+        } catch (error) {
+          /* one failing listener must not stop the others */
+        }
+      }
+    }
+
+    function getSnapshot() {
+      return state;
+    }
+
+    function getToast() {
+      return toast;
+    }
+
+    function notify(text) {
+      if (!text) return;
+      toast = { text: String(text), seq: toast ? toast.seq + 1 : 1 };
+      if (toastTimer !== null) clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => {
+        toastTimer = null;
+        toast = null;
+        publish();
+      }, MP_TOAST_MS);
+      publish();
+    }
+
+    /** Localized text with `{name}` placeholders replaced by hand. */
+    function format(key, vars) {
+      let text = t(key);
+      const values = vars || {};
+      for (const name of Object.keys(values)) {
+        text = text.split(`{${name}}`).join(String(values[name]));
+      }
+      return text;
+    }
+
+    function service(name) {
+      for (const source of [scope, ctx]) {
+        if (!source) continue;
+        try {
+          const value = typeof source.get === 'function' ? source.get(name) : source[name];
+          if (value !== undefined && value !== null) return value;
+        } catch (error) {
+          /* try the next source */
+        }
+      }
+      return undefined;
+    }
+
+    function currentSessionId() {
+      const workspace = service('uiWorkspace');
+      try {
+        const selection = workspace && workspace.selection;
+        const snapshot = selection && typeof selection.getSnapshot === 'function' ? selection.getSnapshot() : null;
+        const id = snapshot && snapshot.sessionId;
+        return typeof id === 'string' && id !== '' ? id : null;
+      } catch (error) {
+        return null;
+      }
+    }
+
+    function isSubagent(id) {
+      const sessions = service('sessions');
+      try {
+        return Boolean(sessions
+          && typeof sessions.subagentAddress === 'function'
+          && sessions.subagentAddress(id) !== undefined);
+      } catch (error) {
+        return false;
+      }
+    }
+
+    function directoryFor(id) {
+      const models = service('modelDirectories');
+      if (!models || typeof models.directoryFor !== 'function' || !id) return null;
+      try {
+        return models.directoryFor(id);
+      } catch (error) {
+        return null;
+      }
+    }
+
+    function directoryStore(id) {
+      const directory = directoryFor(id);
+      return directory ? directory.store : null;
+    }
+
+    function persist() {
+      savePresetState(state);
+    }
+
+    function setScope(next) {
+      scope = next || null;
+    }
+
+    function detach() {
+      unbind();
+      scope = null;
+      activeSession = null;
+    }
+
+    /** Follow the active session: rebind the directory subscription on change. */
+    function bind() {
+      const id = currentSessionId();
+      if (id === activeSession) {
+        /* The service may have appeared after the first bind; retry once. */
+        if (id !== null && bound === null) attach(id);
+        return;
+      }
+      unbind();
+      activeSession = id;
+      if (id === null) return;
+      attach(id);
+    }
+
+    function attach(id) {
+      const directory = directoryFor(id);
+      if (!directory) return;
+      let off = null;
+      try {
+        off = directory.store.subscribe(onStore);
+      } catch (error) {
+        off = null;
+      }
+      bound = { id, directory, off };
+      priming = true;
+      lastRoute = null;
+      lastEffort = null;
+      onStore();
+    }
+
+    function unbind() {
+      if (bound && typeof bound.off === 'function') {
+        try {
+          bound.off();
+        } catch (error) {
+          /* ignore */
+        }
+      }
+      bound = null;
+      priming = false;
+      lastRoute = null;
+      lastEffort = null;
+    }
+
+    /** The first snapshot of a binding only seeds bookkeeping; it never restores. */
+    function onStore() {
+      if (!bound || restoring) return;
+      let snapshot = null;
+      try {
+        snapshot = bound.directory.store.getSnapshot();
+      } catch (error) {
+        snapshot = null;
+      }
+      const selection = snapshot && snapshot.current;
+      if (!selection) return;
+
+      if (priming) {
+        priming = false;
+        lastRoute = routeKey(selection);
+        lastEffort = selection.reasoningEffort || null;
+        return;
+      }
+
+      const decision = decidePresetSync({
+        lastRoute,
+        lastEffort,
+        selection,
+        memory: state.memory,
+        enabled: state.rememberEffort,
+      });
+      if (decision.route === undefined) return;
+      lastRoute = decision.route;
+      lastEffort = decision.effort;
+
+      if (decision.action === 'remember') {
+        if (state.memory[decision.route] !== decision.effort) {
+          state = { ...state, memory: { ...state.memory, [decision.route]: decision.effort } };
+          persist();
+          publish();
+        }
+        return;
+      }
+
+      if (decision.action === 'restore') {
+        const model = findModel(snapshot.groups, selection.provider, selection.model);
+        if (!model) return;
+        const levels = effortLevels(model);
+        if (!levels.some((level) => level && level.id === decision.effort)) return;
+        /* The host already landed on the same effective level: nothing to do. */
+        if (effectiveEffort(model, selection) === decision.effort) return;
+        void restore(bound.directory, selection, decision.effort);
+      }
+    }
+
+    /** One corrective select per route change; failures stay silent. */
+    async function restore(directory, selection, effort) {
+      restoring = true;
+      try {
+        await directory.select({
+          provider: selection.provider,
+          model: selection.model,
+          reasoningEffort: effort,
+        });
+      } catch (error) {
+        /* ignore: the next route change retries */
+      } finally {
+        restoring = false;
+      }
+    }
+
+    async function ensureCatalog(directory) {
+      let snapshot = null;
+      try {
+        snapshot = directory.store.getSnapshot();
+      } catch (error) {
+        snapshot = null;
+      }
+      if (snapshot && snapshot.status === 'ready' && snapshot.groups.length > 0) return snapshot;
+      try {
+        await directory.load();
+      } catch (error) {
+        /* surfaced by the caller as an empty/unavailable catalog */
+      }
+      try {
+        return directory.store.getSnapshot();
+      } catch (error) {
+        return null;
+      }
+    }
+
+    /**
+     * Select one complete model route; `describe` builds the confirmation toast.
+     * @returns whether the host accepted the selection.
+     */
+    async function applySelection(selection, describe) {
+      const sessionId = currentSessionId();
+      if (!sessionId) {
+        notify(format('toast.noSession'));
+        return false;
+      }
+      if (isSubagent(sessionId)) {
+        notify(format('toast.subagent'));
+        return false;
+      }
+      const directory = directoryFor(sessionId);
+      if (!directory) {
+        notify(format('toast.noDir'));
+        return false;
+      }
+      const snapshot = await ensureCatalog(directory);
+      if (!snapshot) {
+        notify(format('toast.noDir'));
+        return false;
+      }
+      const model = findModel(snapshot.groups, selection.provider, selection.model);
+      if (!model) {
+        notify(format('toast.unavailable'));
+        return false;
+      }
+      const levels = effortLevels(model);
+      const effort = typeof selection.effort === 'string'
+        && levels.some((level) => level && level.id === selection.effort)
+        ? selection.effort
+        : undefined;
+      const route = routeKey({ provider: selection.provider, model: selection.model });
+
+      restoring = true;
+      let result = null;
+      try {
+        result = await directory.select(effort === undefined
+          ? { provider: selection.provider, model: selection.model }
+          : { provider: selection.provider, model: selection.model, reasoningEffort: effort });
+      } catch (error) {
+        result = { ok: false, error: { message: error instanceof Error ? error.message : String(error) } };
+      } finally {
+        restoring = false;
+      }
+
+      if (!result || result.ok !== true) {
+        const error = result && result.error;
+        const detail = error
+          ? `${error.code ? `${error.code}: ` : ''}${error.message || ''}`.trim()
+          : 'unknown error';
+        notify(error && error.code === 'session/writer-held'
+          ? format('toast.busy')
+          : format('toast.failed', { message: detail }));
+        return false;
+      }
+
+      lastRoute = route;
+      lastEffort = effort === undefined ? null : effort;
+      if (state.rememberEffort) {
+        const next = effort === undefined ? null : effort;
+        if (state.memory[route] !== next) {
+          state = { ...state, memory: { ...state.memory, [route]: next } };
+          persist();
+          publish();
+        }
+      }
+
+      if (typeof describe === 'function') {
+        const text = describe({
+          model,
+          effort,
+          effortName: effort === undefined
+            ? format('presets.defaultEffort')
+            : (effortLabel(levels, effort) || effort),
+        });
+        if (text) notify(text);
+      }
+      return true;
+    }
+
+    /** Apply slot `slot`; `fromShortcut` adds the keyboard confirmation toast. */
+    async function applySlot(slot, options) {
+      const opts = options || {};
+      const preset = state.slots[String(slot)];
+      if (!preset) {
+        if (opts.fromShortcut) notify(format('toast.emptySlot', { slot: slotBadge(slot) }));
+        return false;
+      }
+      const badge = slotBadge(slot);
+      const label = preset.label || preset.model;
+      const describe = opts.fromShortcut && state.showToast
+        ? (info) => format('toast.preset', { slot: badge, label, effort: info.effortName })
+        : null;
+      return applySelection(
+        { provider: preset.provider, model: preset.model, effort: preset.effort },
+        describe,
+      );
+    }
+
+    /** Raise (delta > 0) or lower the current model's effort one level. */
+    async function stepEffort(delta) {
+      const sessionId = currentSessionId();
+      if (!sessionId) {
+        notify(format('toast.noSession'));
+        return false;
+      }
+      if (isSubagent(sessionId)) {
+        notify(format('toast.subagent'));
+        return false;
+      }
+      const directory = directoryFor(sessionId);
+      if (!directory) {
+        notify(format('toast.noDir'));
+        return false;
+      }
+      const snapshot = await ensureCatalog(directory);
+      if (!snapshot || !snapshot.current) {
+        notify(format('toast.noSelection'));
+        return false;
+      }
+      const current = snapshot.current;
+      const model = findModel(snapshot.groups, current.provider, current.model);
+      if (!model) {
+        notify(format('toast.unavailable'));
+        return false;
+      }
+      const levels = effortLevels(model);
+      const step = nudgeEffort(levels, effectiveEffort(model, current), delta);
+      if (step.atEnd) {
+        const text = step.reason === 'edge'
+          ? format(delta > 0 ? 'toast.effortMax' : 'toast.effortMin')
+          : format('toast.noEfforts');
+        notify(text);
+        return false;
+      }
+      return applySelection(
+        { provider: current.provider, model: current.model, effort: step.id },
+        state.showToast ? (info) => format('toast.effort', { effort: info.effortName }) : null,
+      );
+    }
+
+    /** Save the active session's current selection into the first free slot. */
+    function saveCurrent() {
+      const sessionId = currentSessionId();
+      if (!sessionId) {
+        notify(format('toast.noSession'));
+        return null;
+      }
+      if (isSubagent(sessionId)) {
+        notify(format('toast.subagent'));
+        return null;
+      }
+      const directory = directoryFor(sessionId);
+      if (!directory) {
+        notify(format('toast.noDir'));
+        return null;
+      }
+      let snapshot = null;
+      try {
+        snapshot = directory.store.getSnapshot();
+      } catch (error) {
+        snapshot = null;
+      }
+      const current = snapshot && snapshot.current;
+      if (!current) {
+        notify(format('toast.noSelection'));
+        return null;
+      }
+      const model = findModel(snapshot.groups, current.provider, current.model);
+      const existing = matchPresetSlot(state, current, model);
+      if (existing !== null) {
+        notify(format('toast.alreadySaved', { slot: slotBadge(existing) }));
+        return existing;
+      }
+      const slot = firstEmptyPresetSlot(state);
+      if (slot === null) {
+        notify(format('toast.full'));
+        return null;
+      }
+      state = setPreset(state, slot, {
+        provider: current.provider,
+        model: current.model,
+        effort: current.reasoningEffort,
+      });
+      persist();
+      publish();
+      notify(format('presets.savedAs', { slot: slotBadge(slot) }));
+      return slot;
+    }
+
+    function setLabel(slot, label) {
+      const preset = state.slots[String(slot)];
+      if (!preset) return;
+      state = setPreset(state, slot, { ...preset, label });
+      persist();
+      publish();
+    }
+
+    function deleteSlot(slot) {
+      if (!state.slots[String(slot)]) return;
+      state = removePresetSlot(state, slot);
+      persist();
+      publish();
+      notify(format('toast.removed', { slot: slotBadge(slot) }));
+    }
+
+    function clearAll() {
+      if (Object.keys(state.slots).length === 0) return;
+      state = clearPresets(state);
+      persist();
+      publish();
+      notify(format('toast.cleared'));
+    }
+
+    function setRemember(value) {
+      state = { ...state, rememberEffort: Boolean(value) };
+      persist();
+      publish();
+    }
+
+    function setShowToast(value) {
+      state = { ...state, showToast: Boolean(value) };
+      persist();
+      publish();
+    }
+
+    function dispose() {
+      if (toastTimer !== null) {
+        clearTimeout(toastTimer);
+        toastTimer = null;
+      }
+      listeners.clear();
+      unbind();
+      scope = null;
+      activeSession = null;
+      toast = null;
+    }
+
+    return {
+      getSnapshot,
+      getToast,
+      notify,
+      subscribe,
+      bind,
+      setScope,
+      detach,
+      dispose,
+      directoryStore,
+      currentSessionId,
+      isSubagent,
+      applySlot,
+      stepEffort,
+      saveCurrent,
+      setLabel,
+      deleteSlot,
+      clearAll,
+      setRemember,
+      setShowToast,
+    };
+  }
+
+  /**
+   * Model-preset shortcut commands. Every command is an ordinary editable DSH
+   * shortcut, so it appears in Settings → Shortcuts, can be rebound or cleared
+   * there, and follows the device's binding file like the rest of the app.
+   */
+
+
+
+  /** Physical default for one command: Alt+Shift+<code> on both desktop systems. */
+  function presetDefaultBinding(code) {
+    return {
+      'desktop:windows': { code, modifiers: MP_MODIFIERS.slice() },
+      'desktop:macos': { code, modifiers: MP_MODIFIERS.slice() },
+    };
+  }
+
+  /** Register every preset command; returns one disposer for all of them. */
+  function registerPresetShortcuts(shortcuts, controller, t) {
+    if (!shortcuts || typeof shortcuts.register !== 'function') return () => {};
+    const disposers = [];
+
+    const add = (id, label, aliases, code, run) => {
+      try {
+        disposers.push(shortcuts.register({
+          id,
+          label,
+          aliases,
+          defaults: presetDefaultBinding(code),
+          regions: MP_REGIONS,
+          modals: [],
+          resolve: () => ({ status: 'handled', run }),
+        }));
+      } catch (error) {
+        console.warn(`[nav-history] preset shortcut ${id} registration failed:`, error);
+      }
+    };
+
+    const runSlot = (slot) => {
+      const task = controller.applySlot(slot, { fromShortcut: true });
+      if (task && typeof task.catch === 'function') {
+        task.catch((error) => console.warn('[nav-history] preset switch failed:', error));
+      }
+    };
+    const runEffort = (delta) => {
+      const task = controller.stepEffort(delta);
+      if (task && typeof task.catch === 'function') {
+        task.catch((error) => console.warn('[nav-history] effort switch failed:', error));
+      }
+    };
+
+    for (let slot = 1; slot <= 9; slot += 1) {
+      add(
+        `nav-history.preset.${slot}`,
+        () => `${LABEL_PREFIX}${t('shortcut.preset').split('{slot}').join(slotBadge(slot))}`,
+        ['model preset', 'switch model preset', 'preset', '常用配置', '模型常用配置', `preset ${slot}`],
+        `Digit${slot}`,
+        () => runSlot(slot),
+      );
+    }
+
+    add(
+      'nav-history.effort.up',
+      () => `${LABEL_PREFIX}${t('shortcut.effortUp')}`,
+      ['raise effort', 'effort up', 'thinking effort', '提高思考档位', '思考档位'],
+      'ArrowUp',
+      () => runEffort(1),
+    );
+
+    add(
+      'nav-history.effort.down',
+      () => `${LABEL_PREFIX}${t('shortcut.effortDown')}`,
+      ['lower effort', 'effort down', 'thinking effort', '降低思考档位', '思考档位'],
+      'ArrowDown',
+      () => runEffort(-1),
+    );
+
+    return () => {
+      for (const dispose of disposers) {
+        try {
+          dispose();
+        } catch (error) {
+          /* ignore */
+        }
+      }
+    };
+  }
+
+  /**
+   * React surfaces. `React` is injected by the caller so this module stays free of
+   * bundler globals and is directly unit-testable.
+   *
+   * Three surfaces:
+   *  - the composer model-menu section (list slot, session scope),
+   *  - the settings block embedded in nav-history's plugin-detail card,
+   *  - the transient confirmation toast (`shell.overlay`, click-through layer).
+   */
+
+
+  /** `t(key)` with `{name}` placeholders filled in. */
+  function mpWithVars(t, key, vars) {
+    let text = t(key);
+    const values = vars || {};
+    for (const name of Object.keys(values)) {
+      text = text.split(`{${name}}`).join(String(values[name]));
+    }
+    return text;
+  }
+
+  /** Accessible switch built from a button so no UI primitive is imported. */
+  function createPresetSwitch(React) {
+    const h = React.createElement;
+    return function PresetSwitch(props) {
+      const checked = Boolean(props && props.checked);
+      return h('button', {
+        type: 'button',
+        role: 'switch',
+        'aria-checked': checked,
+        'aria-label': props && props.label ? props.label : undefined,
+        className: `dmp-switch${checked ? ' dmp-switch-on' : ''}`,
+        disabled: Boolean(props && props.disabled),
+        onClick: () => {
+          if (props && typeof props.onChange === 'function') props.onChange(!checked);
+        },
+      }, h('span', { className: 'dmp-knob', 'aria-hidden': 'true' }));
+    };
+  }
+
+  /** The "常用配置" block appended to the composer's model menu. */
+  function createPresetMenuSection(React, controller, t) {
+    const h = React.createElement;
+    const PresetSwitch = createPresetSwitch(React);
+
+    return function ModelPresetsMenu(props) {
+      const tr = props && typeof props.t === 'function' ? props.t : t;
+      const sessionId = props && props.sessionId;
+      const store = controller.directoryStore(sessionId);
+      const [, bump] = React.useState(0);
+      const [catalog, setCatalog] = React.useState(store ? store.getSnapshot() : null);
+
+      React.useEffect(() => {
+        const offController = controller.subscribe(() => bump((value) => value + 1));
+        let offStore = null;
+        if (store && typeof store.subscribe === 'function') {
+          setCatalog(store.getSnapshot());
+          offStore = store.subscribe(() => setCatalog(store.getSnapshot()));
+        }
+        return () => {
+          offController();
+          if (typeof offStore === 'function') offStore();
+        };
+      }, [store]);
+
+      const state = controller.getSnapshot();
+      const slots = orderedPresetSlots(state);
+      const groups = catalog && Array.isArray(catalog.groups) ? catalog.groups : [];
+      const current = catalog && catalog.current ? catalog.current : null;
+      const currentModel = current ? findModel(groups, current.provider, current.model) : null;
+      const activeSlot = current ? matchPresetSlot(state, current, currentModel) : null;
+      const locked = Boolean(props && props.locked);
+
+      const pick = (slot) => {
+        try {
+          if (props && typeof props.dismiss === 'function') props.dismiss();
+        } catch (error) {
+          /* the menu may already be closing */
+        }
+        const task = controller.applySlot(slot, { fromShortcut: false });
+        if (task && typeof task.catch === 'function') task.catch(() => {});
+      };
+
+      const rows = slots.map((slot) => {
+        const preset = state.slots[String(slot)];
+        const model = findModel(groups, preset.provider, preset.model);
+        const levels = effortLevels(model);
+        const effortText = preset.effort
+          ? (effortLabel(levels, preset.effort) || preset.effort)
+          : tr('presets.defaultEffort');
+        const active = activeSlot === slot;
+        const title = `${preset.provider}/${preset.model}${preset.effort ? ` · ${preset.effort}` : ''}`;
+        return h('button', {
+          key: String(slot),
+          type: 'button',
+          className: `dmp-row${active ? ' dmp-row-active' : ''}`,
+          disabled: locked,
+          title,
+          'aria-current': active ? 'true' : undefined,
+          onClick: () => pick(slot),
+        }, [
+          h('span', { key: 'badge', className: 'dmp-badge' }, slotBadge(slot)),
+          h('span', { key: 'name', className: 'dmp-name' }, preset.label || preset.model),
+          h('span', { key: 'effort', className: 'dmp-effort' }, effortText),
+          active ? h('span', { key: 'check', className: 'dmp-check', 'aria-hidden': 'true' }, '✓') : null,
+        ]);
+      });
+
+      const saveRow = activeSlot !== null
+        ? h('div', { key: 'saved', className: 'dmp-row dmp-row-static' }, [
+          h('span', { key: 'badge', className: 'dmp-badge' }, slotBadge(activeSlot)),
+          h('span', { key: 'text', className: 'dmp-name' }, mpWithVars(tr, 'presets.savedAs', { slot: slotBadge(activeSlot) })),
+        ])
+        : h('button', {
+          key: 'save',
+          type: 'button',
+          className: 'dmp-row',
+          disabled: locked,
+          onClick: () => controller.saveCurrent(),
+        }, [
+          h('span', { key: 'plus', className: 'dmp-plus', 'aria-hidden': 'true' }, '＋'),
+          h('span', { key: 'text', className: 'dmp-name' }, tr('presets.save')),
+        ]);
+
+      const switchRow = h('div', { key: 'remember', className: 'dmp-row dmp-row-switch' }, [
+        h('span', { key: 'label', className: 'dmp-name' }, tr('presets.remember')),
+        h(PresetSwitch, {
+          key: 'switch',
+          checked: state.rememberEffort,
+          label: tr('presets.remember'),
+          onChange: (value) => controller.setRemember(value),
+        }),
+      ]);
+
+      return h('div', {
+        className: 'dmp-section',
+        role: 'group',
+        'aria-label': tr('presets.title'),
+        'data-dsh-nav-history': 'model-presets-menu',
+      }, [
+        h('div', { key: 'head', className: 'dmp-head' }, tr('presets.title')),
+        slots.length === 0 ? h('div', { key: 'empty', className: 'dmp-empty' }, tr('presets.empty')) : null,
+        ...rows,
+        saveRow,
+        switchRow,
+      ]);
+    };
+  }
+
+  /** The embedded settings block inside nav-history's plugin-detail card. */
+  function createPresetSettingsBlock(React, controller, t) {
+    const h = React.createElement;
+    const PresetSwitch = createPresetSwitch(React);
+
+    return function ModelPresetsCard(props) {
+      const tr = props && typeof props.t === 'function' ? props.t : t;
+      const [, bump] = React.useState(0);
+      const [confirming, setConfirming] = React.useState(false);
+
+      React.useEffect(() => controller.subscribe(() => bump((value) => value + 1)), []);
+
+      React.useEffect(() => {
+        if (!confirming) return undefined;
+        const timer = setTimeout(() => setConfirming(false), 4000);
+        return () => clearTimeout(timer);
+      }, [confirming]);
+
+      const state = controller.getSnapshot();
+      const slots = orderedPresetSlots(state);
+
+      const items = slots.map((slot) => {
+        const preset = state.slots[String(slot)];
+        const meta = preset.effort
+          ? `${preset.model} · ${preset.effort}`
+          : preset.model;
+        return h('div', { key: String(slot), className: 'dmp-cfg-item' }, [
+          h('span', { key: 'badge', className: 'dmp-badge' }, slotBadge(slot)),
+          h('input', {
+            key: 'label',
+            className: 'dmp-input',
+            type: 'text',
+            defaultValue: preset.label || '',
+            placeholder: tr('config.namePlaceholder'),
+            maxLength: 40,
+            'aria-label': tr('config.namePlaceholder'),
+            onBlur: (event) => controller.setLabel(slot, event.currentTarget.value),
+            onKeyDown: (event) => {
+              if (event.key === 'Enter') event.currentTarget.blur();
+            },
+          }),
+          h('span', { key: 'meta', className: 'dmp-cfg-meta', title: meta }, meta),
+          h('button', {
+            key: 'delete',
+            type: 'button',
+            className: 'dmp-link',
+            onClick: () => controller.deleteSlot(slot),
+          }, tr('config.delete')),
+        ]);
+      });
+
+      const clearRow = slots.length > 0
+        ? h('div', { key: 'clear', className: 'dmp-cfg-row' }, [
+          h('button', {
+            key: 'button',
+            type: 'button',
+            className: 'dmp-link',
+            onClick: () => {
+              if (confirming) {
+                setConfirming(false);
+                controller.clearAll();
+              } else {
+                setConfirming(true);
+              }
+            },
+          }, confirming ? tr('config.clearConfirm') : tr('config.clear')),
+        ])
+        : null;
+
+      return h('div', {
+        className: 'dmp-settings',
+        'data-dsh-nav-history': 'model-presets-settings',
+        'aria-label': tr('config.title'),
+      }, [
+        h('h4', { key: 'title', className: 'dmp-settings-title' }, tr('config.title')),
+        h('p', { key: 'desc', className: 'dmp-desc' }, tr('config.desc')),
+        slots.length === 0
+          ? h('p', { key: 'none', className: 'dmp-hint' }, tr('config.none'))
+          : h('div', { key: 'list', className: 'dmp-cfg-list' }, items),
+        h('div', { key: 'remember', className: 'dmp-cfg-row' }, [
+          h('span', { key: 'label', className: 'dmp-cfg-label' }, tr('config.remember')),
+          h(PresetSwitch, {
+            key: 'switch',
+            checked: state.rememberEffort,
+            label: tr('config.remember'),
+            onChange: (value) => controller.setRemember(value),
+          }),
+        ]),
+        h('p', { key: 'rememberHint', className: 'dmp-hint' }, tr('config.rememberHint')),
+        h('div', { key: 'toast', className: 'dmp-cfg-row' }, [
+          h('span', { key: 'label', className: 'dmp-cfg-label' }, tr('config.toast')),
+          h(PresetSwitch, {
+            key: 'switch',
+            checked: state.showToast,
+            label: tr('config.toast'),
+            onChange: (value) => controller.setShowToast(value),
+          }),
+        ]),
+        clearRow,
+        h('p', { key: 'hint', className: 'dmp-hint' }, tr('config.shortcutsHint')),
+      ]);
+    };
+  }
+
+  /** Short-lived confirmation, rendered in the frame-wide click-through layer. */
+  function createPresetToast(React, controller) {
+    const h = React.createElement;
+    return function ModelPresetsToast() {
+      const [toast, setToast] = React.useState(() => controller.getToast());
+      React.useEffect(() => controller.subscribe(() => setToast(controller.getToast())), []);
+      if (!toast) return null;
+      return h('div', {
+        className: 'dmp-toast',
+        role: 'status',
+        'aria-live': 'polite',
+        'data-dsh-nav-history': 'model-presets-toast',
+      }, toast.text);
+    };
+  }
+
   /**
    * Build the client half of the plugin. React is injected instead of required
    * here so the whole module graph can be imported and tested without a bundler.
@@ -2061,9 +3570,18 @@ window.__ModuleLoader__.load({
       };
 
       keep(ctx.effect(() => ctx.locale.register(NS, { zh, en }), 'nav-history: dictionaries'));
+      keep(ctx.effect(() => ctx.locale.register(MP_NS, { zh: mpZh, en: mpEn }), 'nav-history: model-presets dictionaries'));
       const fallbackT = (key) => {
         try {
           const t = ctx.locale.bind(NS);
+          return t(key);
+        } catch (error) {
+          return key;
+        }
+      };
+      const presetT = (key) => {
+        try {
+          const t = ctx.locale.bind(MP_NS);
           return t(key);
         } catch (error) {
           return key;
@@ -2073,7 +3591,7 @@ window.__ModuleLoader__.load({
       keep(ctx.effect(() => {
         const style = document.createElement('style');
         style.setAttribute('data-dsh-nav-history', '');
-        style.textContent = CSS;
+        style.textContent = CSS + MP_CSS;
         document.head.appendChild(style);
         return () => style.remove();
       }, 'nav-history: styles'));
@@ -2102,8 +3620,12 @@ window.__ModuleLoader__.load({
         onError: (error) => console.warn('[nav-history] restore dropped one entry:', error),
       });
 
+      const presets = createPresetController({ ctx, t: presetT });
+
       const NavBar = createNavBar(React, controller, fallbackT);
-      const ConfigSection = createConfigSection(React, controller, fallbackT);
+      const ConfigSection = createConfigSection(React, controller, fallbackT, [
+        createPresetSettingsBlock(React, presets, presetT),
+      ]);
 
       // Same call the chat's own "load earlier" button makes: session.loadOlder().
       // Preferring the service over a guessed DOM button removes a whole class of
@@ -2158,6 +3680,17 @@ window.__ModuleLoader__.load({
         registerIntoSlot('plugins.bundle.config', { key: PKG, order: 10, locale: NS, registrant: PKG }, ConfigSection),
       ));
 
+      // Model presets live in the composer's model menu and in the frame-wide
+      // overlay (its confirmation toast); both are owned by this same bundle.
+      const PresetMenu = createPresetMenuSection(React, presets, presetT);
+      const PresetToast = createPresetToast(React, presets);
+      keep(ctx.slots.inject('conversation.input.model.options', () =>
+        registerIntoSlot('conversation.input.model.options', { id: 'nav-history.model-presets', locale: MP_NS }, PresetMenu),
+      ));
+      keep(ctx.slots.inject('shell.overlay', () =>
+        registerIntoSlot('shell.overlay', { id: 'nav-history.model-presets.toast', locale: MP_NS }, PresetToast),
+      ));
+
       keep(ctx.effect(() => {
         const disposers = [];
         try {
@@ -2185,6 +3718,7 @@ window.__ModuleLoader__.load({
         disposers.push(installMouseButtons(controller));
         disposers.push(installRepeatNavigation(ctx));
         disposers.push(registerShortcuts(ctx, controller, fallbackT));
+        disposers.push(registerPresetShortcuts(ctx.shortcuts, presets, presetT));
         return () => {
           for (const dispose of disposers) {
             try {
@@ -2195,6 +3729,40 @@ window.__ModuleLoader__.load({
           }
         };
       }, 'nav-history: tracking'));
+
+      // The model-presets capability needs the active session's model directory;
+      // both services belong to the same client root, so inject and follow the
+      // workspace selection to rebind on every session switch.
+      if (typeof ctx.inject === 'function') {
+        keep(ctx.inject(['uiWorkspace', 'modelDirectories'], (scope) => {
+          scope.effect(() => {
+            presets.setScope(scope);
+            let offSelection = null;
+            try {
+              const selection = scope.uiWorkspace.selection;
+              if (selection && typeof selection.subscribe === 'function') {
+                offSelection = selection.subscribe(() => presets.bind());
+              }
+            } catch (error) {
+              console.warn('[nav-history] model presets session tracking unavailable:', error);
+            }
+            presets.bind();
+            return () => {
+              if (typeof offSelection === 'function') {
+                try {
+                  offSelection();
+                } catch (error) {
+                  // ignore
+                }
+              }
+              presets.detach();
+            };
+          }, 'nav-history: model presets binding');
+        }));
+      } else {
+        presets.setScope(ctx);
+        presets.bind();
+      }
 
       controller.start();
       console.info('[nav-history] ready', {
@@ -2218,6 +3786,19 @@ window.__ModuleLoader__.load({
             forward: controller.forward,
             messageNav: (direction) => navigateUserMessage(direction),
             state: () => messageNavState(),
+            presets: {
+              dump: () => presets.getSnapshot(),
+              diag: () => ({
+                shortcuts: Boolean(ctx.get && ctx.get('shortcuts')),
+                sessions: Boolean(ctx.get && ctx.get('sessions')),
+                uiWorkspace: Boolean(ctx.get && ctx.get('uiWorkspace')),
+                modelDirectories: Boolean(ctx.get && ctx.get('modelDirectories')),
+                sessionId: presets.currentSessionId(),
+              }),
+              apply: (slot) => presets.applySlot(slot, { fromShortcut: true }),
+              effortUp: () => presets.stepEffort(1),
+              effortDown: () => presets.stepEffort(-1),
+            },
           };
         } catch (error) {
           // diagnostics are optional
@@ -2225,6 +3806,7 @@ window.__ModuleLoader__.load({
       }
       const cleanup = () => {
         setMessageNavigationHost(null);
+        presets.dispose();
         for (const dispose of owned.splice(0)) {
           try {
             dispose();

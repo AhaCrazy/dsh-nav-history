@@ -1,0 +1,64 @@
+import { isNonEmptyString } from '../utils.js';
+import { MP_SLOT_BADGES } from './constants.js';
+
+/** `①`…`⑨` for a slot number, or the number itself outside the range. */
+function slotBadge(slot) {
+  const index = Number(slot) - 1;
+  return Number.isInteger(index) && index >= 0 && index < MP_SLOT_BADGES.length ? MP_SLOT_BADGES[index] : String(slot);
+}
+
+/** Stable identity of a model route; empty when the selection is incomplete. */
+function routeKey(selection) {
+  if (!selection || !isNonEmptyString(selection.provider) || !isNonEmptyString(selection.model)) return '';
+  return `${selection.provider}/${selection.model}`;
+}
+
+/** The catalog entry for one provider/model pair, or null. */
+function findModel(groups, provider, model) {
+  const list = Array.isArray(groups) ? groups : [];
+  for (const group of list) {
+    if (!group || group.id !== provider) continue;
+    for (const entry of group.models || []) {
+      if (entry && entry.id === model) return entry;
+    }
+  }
+  return null;
+}
+
+/** Adapter-declared reasoning levels, in the provider's order (low → high). */
+function effortLevels(model) {
+  const reasoning = model && model.reasoning;
+  return reasoning && Array.isArray(reasoning.efforts) ? reasoning.efforts : [];
+}
+
+/** The provider's default level, or undefined when it declares none. */
+function defaultEffort(model) {
+  const reasoning = model && model.reasoning;
+  return reasoning && isNonEmptyString(reasoning.defaultEffort) ? reasoning.defaultEffort : undefined;
+}
+
+/** Localized label of one level id, falling back to the raw id. */
+function effortLabel(levels, id) {
+  if (!isNonEmptyString(id)) return undefined;
+  for (const level of levels || []) {
+    if (level && level.id === id) return isNonEmptyString(level.name) ? level.name : id;
+  }
+  return id;
+}
+
+/** Effective effort of a selection: explicit value, else the model default. */
+function effectiveEffort(model, selection) {
+  if (selection && isNonEmptyString(selection.reasoningEffort)) return selection.reasoningEffort;
+  return defaultEffort(model);
+}
+
+export {
+  isNonEmptyString,
+  slotBadge,
+  routeKey,
+  findModel,
+  effortLevels,
+  defaultEffort,
+  effortLabel,
+  effectiveEffort,
+};
