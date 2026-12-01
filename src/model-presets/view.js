@@ -13,6 +13,7 @@ import {
   effortLevels,
   filterCatalog,
   findModel,
+  presetTitle,
   slotBadge,
 } from './utils.js';
 
@@ -107,7 +108,7 @@ function createPresetMenuSection(React, controller, t) {
         onClick: () => pick(slot),
       }, [
         h('span', { key: 'badge', className: 'dmp-badge' }, slotBadge(slot)),
-        h('span', { key: 'name', className: 'dmp-name' }, preset.label || preset.model),
+        h('span', { key: 'name', className: 'dmp-name' }, model ? (model.name || preset.model) : preset.model),
         h('span', { key: 'effort', className: 'dmp-effort' }, effortText),
         active ? h('span', { key: 'check', className: 'dmp-check', 'aria-hidden': 'true' }, '✓') : null,
       ]);
@@ -417,29 +418,8 @@ function createPresetSettingsBlock(React, controller, t) {
       return h('span', { key: 'shortcut', className: 'dmp-shortcut' }, children);
     };
 
-    const moveControl = (slot, index) => h('span', { key: 'move', className: 'dmp-move' }, [
-      h('button', {
-        key: 'up',
-        type: 'button',
-        className: 'dmp-icon-btn',
-        title: tr('config.moveUp'),
-        'aria-label': tr('config.moveUp'),
-        disabled: index === 0,
-        onClick: () => controller.moveSlot(slot, -1),
-      }, '↑'),
-      h('button', {
-        key: 'down',
-        type: 'button',
-        className: 'dmp-icon-btn',
-        title: tr('config.moveDown'),
-        'aria-label': tr('config.moveDown'),
-        disabled: index === slots.length - 1,
-        onClick: () => controller.moveSlot(slot, 1),
-      }, '↓'),
-    ]);
-
     /* Drag reordering: a small grip starts the drag, the row is the drop target,
-     * and dropping exchanges the two slots (the same operation as the arrows). */
+     * and dropping exchanges the two slots. */
     const dragHandlers = (slot) => ({
       onDragOver: (event) => {
         if (dragSource === null || dragSource === slot) return;
@@ -469,11 +449,10 @@ function createPresetSettingsBlock(React, controller, t) {
       },
     });
 
-    const items = slots.map((slot, index) => {
+    const items = slots.map((slot) => {
       const preset = state.slots[String(slot)];
-      const meta = preset.effort
-        ? `${preset.model} · ${preset.effort}`
-        : preset.model;
+      const model = findModel(groups, preset.provider, preset.model);
+      const title = presetTitle(preset, model);
       const className = 'dmp-cfg-item'
         + (dragSource === slot ? ' dmp-cfg-item-dragging' : '')
         + (dragOver === slot ? ' dmp-cfg-item-dragover' : '');
@@ -502,22 +481,8 @@ function createPresetSettingsBlock(React, controller, t) {
           },
         }, '⠿'),
         h('span', { key: 'badge', className: 'dmp-badge' }, slotBadge(slot)),
-        h('input', {
-          key: 'label',
-          className: 'dmp-input',
-          type: 'text',
-          defaultValue: preset.label || '',
-          placeholder: tr('config.namePlaceholder'),
-          maxLength: 40,
-          'aria-label': tr('config.namePlaceholder'),
-          onBlur: (event) => controller.setLabel(slot, event.currentTarget.value),
-          onKeyDown: (event) => {
-            if (event.key === 'Enter') event.currentTarget.blur();
-          },
-        }),
-        h('span', { key: 'meta', className: 'dmp-cfg-meta', title: meta }, meta),
+        h('span', { key: 'title', className: 'dmp-cfg-name', title }, title),
         shortcutControl(slot),
-        moveControl(slot, index),
         h('button', {
           key: 'delete',
           type: 'button',

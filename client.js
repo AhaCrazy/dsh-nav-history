@@ -3034,7 +3034,6 @@ window.__ModuleLoader__.load({
     'config.title': '常用模型配置',
     'config.groupSlots': '槽位',
     'config.groupBehavior': '行为',
-    'config.namePlaceholder': '名称（可选）',
     'config.none': '暂无配置。先选好模型和档位，再在输入框的模型菜单里点「保存当前设置为常用配置」。',
     'config.clear': '清空全部配置',
     'config.clearConfirm': '再点一次确认清空',
@@ -3043,8 +3042,6 @@ window.__ModuleLoader__.load({
     'config.rememberHint': '开启后，从一个模型切回来会恢复你上次为该模型显式选择的档位；关闭则一律使用模型的默认档位（DSH 原生行为）。',
     'config.toast': '快捷键切换后显示提示',
     'config.shortcutsHint': '每行可以单独录制快捷键（默认 Alt+Shift+槽位号），✕ 清除、↺ 恢复默认；也能在「设置 → 通用 → 快捷键」里搜索 Nav History 统一修改。',
-    'config.moveUp': '上移',
-    'config.moveDown': '下移',
     'config.dragHint': '拖动排序',
     'config.shortcutRecord': '点击修改快捷键',
     'config.recording': '按下快捷键…',
@@ -3109,7 +3106,6 @@ window.__ModuleLoader__.load({
     'config.title': 'Model presets',
     'config.groupSlots': 'Slots',
     'config.groupBehavior': 'Behaviour',
-    'config.namePlaceholder': 'Name (optional)',
     'config.none': 'No presets yet. Pick a model and effort, then choose "Save current settings as a preset" in the composer model menu.',
     'config.clear': 'Clear all presets',
     'config.clearConfirm': 'Click again to clear',
@@ -3118,8 +3114,6 @@ window.__ModuleLoader__.load({
     'config.rememberHint': 'When on, switching back to a model restores the effort you explicitly chose for it last time. When off, every switch uses the model default (native DSH behaviour).',
     'config.toast': 'Show a toast after a shortcut switch',
     'config.shortcutsHint': 'Record per-slot shortcuts right here (default Alt+Shift+slot number); ✕ clears one, ↺ restores the default. Search "Nav History" in Settings → General → Shortcuts to edit them all in one place.',
-    'config.moveUp': 'Move up',
-    'config.moveDown': 'Move down',
     'config.dragHint': 'Drag to reorder',
     'config.shortcutRecord': 'Change shortcut',
     'config.recording': 'Press a shortcut…',
@@ -3348,30 +3342,14 @@ window.__ModuleLoader__.load({
       flex-wrap: wrap;
       padding: 4px 2px;
     }
-    .dmp-input {
-      flex: 1 1 130px;
-      min-width: 90px;
-      max-width: 190px;
-      padding: 4px 8px;
-      border: 1px solid var(--dsw-alias-border-l1);
-      border-radius: 6px;
-      background: var(--dsw-alias-bg-base);
-      color: var(--dsw-alias-label-primary);
-      font: inherit;
-      font-size: 12.5px;
-    }
-    .dmp-input:focus-visible {
-      outline: 2px solid var(--dsw-alias-brand-primary);
-      outline-offset: 1px;
-    }
-    .dmp-cfg-meta {
-      flex: 1 1 auto;
-      min-width: 0;
+    .dmp-cfg-name {
+      flex: 1 1 220px;
+      min-width: 120px;
       overflow: hidden;
       text-overflow: ellipsis;
       white-space: nowrap;
-      font-size: 12px;
-      color: var(--dsw-alias-label-tertiary);
+      font-size: 12.5px;
+      color: var(--dsw-alias-label-primary);
     }
     .dmp-link {
       appearance: none;
@@ -3461,12 +3439,6 @@ window.__ModuleLoader__.load({
     .dmp-icon-btn:focus-visible {
       outline: 2px solid var(--dsw-alias-brand-primary);
       outline-offset: 1px;
-    }
-    .dmp-move {
-      display: inline-flex;
-      align-items: center;
-      gap: 2px;
-      flex: 0 0 auto;
     }
     .dmp-grip {
       display: inline-flex;
@@ -3675,6 +3647,19 @@ window.__ModuleLoader__.load({
   function effectiveEffort(model, selection) {
     if (selection && isNonEmptyString(selection.reasoningEffort)) return selection.reasoningEffort;
     return defaultEffort(model);
+  }
+
+  /**
+   * DSH-style slot title: the model display name followed by the effort's
+   * display name — the same composition as the composer's model trigger. A
+   * preset without a pinned effort shows the model name alone.
+   */
+  function presetTitle(preset, model) {
+    const name = model && isNonEmptyString(model.name) ? model.name : (preset && preset.model) || '';
+    const effort = preset && isNonEmptyString(preset.effort)
+      ? effortLabel(effortLevels(model), preset.effort)
+      : undefined;
+    return effort === undefined || effort === '' ? name : `${name} ${effort}`;
   }
 
   /**
@@ -4381,7 +4366,7 @@ window.__ModuleLoader__.load({
         return false;
       }
       const badge = slotBadge(slot);
-      const label = preset.label || preset.model;
+      const label = preset.model;
       const describe = opts.fromShortcut && state.showToast
         ? (info) => format('toast.preset', { slot: badge, label, effort: info.effortName })
         : null;
@@ -4523,14 +4508,6 @@ window.__ModuleLoader__.load({
       } catch (error) {
         return Promise.resolve(null);
       }
-    }
-
-    function setLabel(slot, label) {
-      const preset = state.slots[String(slot)];
-      if (!preset) return;
-      state = setPreset(state, slot, { ...preset, label });
-      persist();
-      publish();
     }
 
     function deleteSlot(slot) {
@@ -4721,7 +4698,6 @@ window.__ModuleLoader__.load({
       saveCurrent,
       addSlot,
       loadCatalog,
-      setLabel,
       deleteSlot,
       clearAll,
       moveSlot,
@@ -4961,7 +4937,7 @@ window.__ModuleLoader__.load({
           onClick: () => pick(slot),
         }, [
           h('span', { key: 'badge', className: 'dmp-badge' }, slotBadge(slot)),
-          h('span', { key: 'name', className: 'dmp-name' }, preset.label || preset.model),
+          h('span', { key: 'name', className: 'dmp-name' }, model ? (model.name || preset.model) : preset.model),
           h('span', { key: 'effort', className: 'dmp-effort' }, effortText),
           active ? h('span', { key: 'check', className: 'dmp-check', 'aria-hidden': 'true' }, '✓') : null,
         ]);
@@ -5271,29 +5247,8 @@ window.__ModuleLoader__.load({
         return h('span', { key: 'shortcut', className: 'dmp-shortcut' }, children);
       };
 
-      const moveControl = (slot, index) => h('span', { key: 'move', className: 'dmp-move' }, [
-        h('button', {
-          key: 'up',
-          type: 'button',
-          className: 'dmp-icon-btn',
-          title: tr('config.moveUp'),
-          'aria-label': tr('config.moveUp'),
-          disabled: index === 0,
-          onClick: () => controller.moveSlot(slot, -1),
-        }, '↑'),
-        h('button', {
-          key: 'down',
-          type: 'button',
-          className: 'dmp-icon-btn',
-          title: tr('config.moveDown'),
-          'aria-label': tr('config.moveDown'),
-          disabled: index === slots.length - 1,
-          onClick: () => controller.moveSlot(slot, 1),
-        }, '↓'),
-      ]);
-
       /* Drag reordering: a small grip starts the drag, the row is the drop target,
-       * and dropping exchanges the two slots (the same operation as the arrows). */
+       * and dropping exchanges the two slots. */
       const dragHandlers = (slot) => ({
         onDragOver: (event) => {
           if (dragSource === null || dragSource === slot) return;
@@ -5323,11 +5278,10 @@ window.__ModuleLoader__.load({
         },
       });
 
-      const items = slots.map((slot, index) => {
+      const items = slots.map((slot) => {
         const preset = state.slots[String(slot)];
-        const meta = preset.effort
-          ? `${preset.model} · ${preset.effort}`
-          : preset.model;
+        const model = findModel(groups, preset.provider, preset.model);
+        const title = presetTitle(preset, model);
         const className = 'dmp-cfg-item'
           + (dragSource === slot ? ' dmp-cfg-item-dragging' : '')
           + (dragOver === slot ? ' dmp-cfg-item-dragover' : '');
@@ -5356,22 +5310,8 @@ window.__ModuleLoader__.load({
             },
           }, '⠿'),
           h('span', { key: 'badge', className: 'dmp-badge' }, slotBadge(slot)),
-          h('input', {
-            key: 'label',
-            className: 'dmp-input',
-            type: 'text',
-            defaultValue: preset.label || '',
-            placeholder: tr('config.namePlaceholder'),
-            maxLength: 40,
-            'aria-label': tr('config.namePlaceholder'),
-            onBlur: (event) => controller.setLabel(slot, event.currentTarget.value),
-            onKeyDown: (event) => {
-              if (event.key === 'Enter') event.currentTarget.blur();
-            },
-          }),
-          h('span', { key: 'meta', className: 'dmp-cfg-meta', title: meta }, meta),
+          h('span', { key: 'title', className: 'dmp-cfg-name', title }, title),
           shortcutControl(slot),
-          moveControl(slot, index),
           h('button', {
             key: 'delete',
             type: 'button',

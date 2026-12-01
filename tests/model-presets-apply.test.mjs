@@ -388,16 +388,9 @@ test('the tool settings page renders reorder and shortcut controls', () => {
   assert.equal(typeof rows[0][1].onDrop, 'function');
   assert.equal(typeof rows[0][1].onDragOver, 'function');
 
-  const moves = findAll(panel, (node) => Array.isArray(node) && node[1] && node[1].className === 'dmp-icon-btn'
-    && (node[2] === '↑' || node[2] === '↓'));
-  assert.equal(moves.length, 4, 'each row renders up and down');
-  assert.equal(moves[0][1].disabled, true, 'the first row cannot move up');
-  assert.equal(moves[3][1].disabled, true, 'the last row cannot move down');
-
-  moves[2][1].onClick();
-  const moved = JSON.parse(storage.get('dsh.model-presets.v1'));
-  assert.equal(moved.slots['1'].model, 'm2');
-  assert.equal(moved.slots['2'].model, 'm');
+  const names = findAll(panel, (node) => Array.isArray(node) && node[1] && node[1].className === 'dmp-cfg-name');
+  assert.deepEqual(names.map((node) => node[2]), ['Model High', 'Model 2 Low'],
+    'the slot title mirrors the DSH model + effort composition');
 
   const addButtons = findAll(panel, (node) => Array.isArray(node) && node[1] && node[1].className === 'dmp-primary');
   assert.equal(addButtons.length, 1, 'the settings page offers an add-slot control');

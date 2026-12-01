@@ -53,6 +53,19 @@ function effectiveEffort(model, selection) {
 }
 
 /**
+ * DSH-style slot title: the model display name followed by the effort's
+ * display name — the same composition as the composer's model trigger. A
+ * preset without a pinned effort shows the model name alone.
+ */
+function presetTitle(preset, model) {
+  const name = model && isNonEmptyString(model.name) ? model.name : (preset && preset.model) || '';
+  const effort = preset && isNonEmptyString(preset.effort)
+    ? effortLabel(effortLevels(model), preset.effort)
+    : undefined;
+  return effort === undefined || effort === '' ? name : `${name} ${effort}`;
+}
+
+/**
  * Case-insensitive model search over the provider name, model id and display
  * name. Returns the catalog groups with only the matching models, in catalog
  * order; a provider-name hit keeps all of that provider's models.
@@ -83,5 +96,6 @@ export {
   defaultEffort,
   effortLabel,
   effectiveEffort,
+  presetTitle,
   filterCatalog,
 };

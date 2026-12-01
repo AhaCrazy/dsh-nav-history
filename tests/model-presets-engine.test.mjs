@@ -18,7 +18,7 @@ import {
   setPreset,
   presetSlotKey,
 } from '../src/model-presets/engine.js';
-import { effectiveEffort, filterCatalog, routeKey, slotBadge } from '../src/model-presets/utils.js';
+import { effectiveEffort, filterCatalog, presetTitle, routeKey, slotBadge } from '../src/model-presets/utils.js';
 
 /** A catalog model with three declared levels and a default. */
 const model = {
@@ -308,4 +308,29 @@ test('filterCatalog matches provider, model id and display name', () => {
   assert.equal(byName[0].models.length, 1);
   assert.equal(filterCatalog(groups, 'nothing').length, 0);
   assert.deepEqual(filterCatalog(null, 'x'), []);
+});
+test('presetTitle mirrors the DSH model + effort trigger label', () => {
+  const catalogModel = {
+    id: 'deepseek/deepseek-v4-flash',
+    name: 'deepseek/deepseek-v4-flash',
+    reasoning: { efforts: [{ id: 'max', name: 'Max' }, { id: 'high', name: 'High' }], defaultEffort: 'max' },
+  };
+  assert.equal(
+    presetTitle({ provider: 'p', model: 'deepseek/deepseek-v4-flash', effort: 'max' }, catalogModel),
+    'deepseek/deepseek-v4-flash Max',
+  );
+  assert.equal(
+    presetTitle({ provider: 'p', model: 'deepseek/deepseek-v4-flash', effort: 'high' }, catalogModel),
+    'deepseek/deepseek-v4-flash High',
+  );
+  assert.equal(
+    presetTitle({ provider: 'p', model: 'deepseek/deepseek-v4-flash' }, catalogModel),
+    'deepseek/deepseek-v4-flash',
+    'an unpinned effort leaves the model name alone',
+  );
+  assert.equal(
+    presetTitle({ provider: 'p', model: 'unknown/model', effort: 'weird' }, null),
+    'unknown/model weird',
+    'an unknown model/level falls back to the stored ids',
+  );
 });

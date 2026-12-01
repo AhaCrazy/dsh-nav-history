@@ -427,7 +427,7 @@ function createPresetController(options) {
       return false;
     }
     const badge = slotBadge(slot);
-    const label = preset.label || preset.model;
+    const label = preset.model;
     const describe = opts.fromShortcut && state.showToast
       ? (info) => format('toast.preset', { slot: badge, label, effort: info.effortName })
       : null;
@@ -569,14 +569,6 @@ function createPresetController(options) {
     } catch (error) {
       return Promise.resolve(null);
     }
-  }
-
-  function setLabel(slot, label) {
-    const preset = state.slots[String(slot)];
-    if (!preset) return;
-    state = setPreset(state, slot, { ...preset, label });
-    persist();
-    publish();
   }
 
   function deleteSlot(slot) {
@@ -767,7 +759,6 @@ function createPresetController(options) {
     saveCurrent,
     addSlot,
     loadCatalog,
-    setLabel,
     deleteSlot,
     clearAll,
     moveSlot,

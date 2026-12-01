@@ -173,30 +173,14 @@ const MP_CSS = `
     flex-wrap: wrap;
     padding: 4px 2px;
   }
-  .dmp-input {
-    flex: 1 1 130px;
-    min-width: 90px;
-    max-width: 190px;
-    padding: 4px 8px;
-    border: 1px solid var(--dsw-alias-border-l1);
-    border-radius: 6px;
-    background: var(--dsw-alias-bg-base);
-    color: var(--dsw-alias-label-primary);
-    font: inherit;
-    font-size: 12.5px;
-  }
-  .dmp-input:focus-visible {
-    outline: 2px solid var(--dsw-alias-brand-primary);
-    outline-offset: 1px;
-  }
-  .dmp-cfg-meta {
-    flex: 1 1 auto;
-    min-width: 0;
+  .dmp-cfg-name {
+    flex: 1 1 220px;
+    min-width: 120px;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-    font-size: 12px;
-    color: var(--dsw-alias-label-tertiary);
+    font-size: 12.5px;
+    color: var(--dsw-alias-label-primary);
   }
   .dmp-link {
     appearance: none;
@@ -286,12 +270,6 @@ const MP_CSS = `
   .dmp-icon-btn:focus-visible {
     outline: 2px solid var(--dsw-alias-brand-primary);
     outline-offset: 1px;
-  }
-  .dmp-move {
-    display: inline-flex;
-    align-items: center;
-    gap: 2px;
-    flex: 0 0 auto;
   }
   .dmp-grip {
     display: inline-flex;
