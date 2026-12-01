@@ -51,6 +51,9 @@ const mpZh = {
   'config.addCurrent': '用当前模型添加',
   'config.addEmpty': '模型目录加载中…',
   'config.addNoModel': '请先选择一个模型',
+  'config.searchModel': '搜索模型…',
+  'config.selectModel': '选择模型',
+  'config.noModelMatch': '没有匹配的模型',
 
   'shortcut.preset': '切换到常用模型配置 {slot}',
   'shortcut.effortUp': '提高思考档位',
@@ -123,6 +126,9 @@ const mpEn = {
   'config.addCurrent': 'Add current model',
   'config.addEmpty': 'Loading the model catalog…',
   'config.addNoModel': 'Pick a model first',
+  'config.searchModel': 'Search models…',
+  'config.selectModel': 'Choose a model',
+  'config.noModelMatch': 'No matching models',
 
   'shortcut.preset': 'Switch to model preset {slot}',
   'shortcut.effortUp': 'Raise thinking effort',

@@ -3071,6 +3071,9 @@ window.__ModuleLoader__.load({
     'config.addCurrent': '用当前模型添加',
     'config.addEmpty': '模型目录加载中…',
     'config.addNoModel': '请先选择一个模型',
+    'config.searchModel': '搜索模型…',
+    'config.selectModel': '选择模型',
+    'config.noModelMatch': '没有匹配的模型',
 
     'shortcut.preset': '切换到常用模型配置 {slot}',
     'shortcut.effortUp': '提高思考档位',
@@ -3143,6 +3146,9 @@ window.__ModuleLoader__.load({
     'config.addCurrent': 'Add current model',
     'config.addEmpty': 'Loading the model catalog…',
     'config.addNoModel': 'Pick a model first',
+    'config.searchModel': 'Search models…',
+    'config.selectModel': 'Choose a model',
+    'config.noModelMatch': 'No matching models',
 
     'shortcut.preset': 'Switch to model preset {slot}',
     'shortcut.effortUp': 'Raise thinking effort',
@@ -3507,6 +3513,78 @@ window.__ModuleLoader__.load({
       line-height: 1.5;
       color: var(--dsw-alias-label-tertiary);
     }
+    /* Searchable model picker inside the add-slot form. */
+    .dmp-picker {
+      display: flex;
+      flex: 1 1 240px;
+      flex-direction: column;
+      gap: 4px;
+      min-width: 180px;
+      max-width: 320px;
+      padding: 6px;
+      border: 1px solid var(--dsw-alias-border-l1);
+      border-radius: 8px;
+      background: var(--dsw-alias-bg-base);
+    }
+    .dmp-picker-search {
+      width: 100%;
+      box-sizing: border-box;
+      padding: 4px 8px;
+      border: 1px solid var(--dsw-alias-border-l1);
+      border-radius: 6px;
+      background: var(--dsw-alias-bg-base);
+      color: var(--dsw-alias-label-primary);
+      font: inherit;
+      font-size: 12.5px;
+    }
+    .dmp-picker-trigger {
+      text-align: left;
+      cursor: pointer;
+    }
+    .dmp-picker-search:focus-visible,
+    .dmp-picker-trigger:focus-visible {
+      outline: 2px solid var(--dsw-alias-brand-primary);
+      outline-offset: 1px;
+    }
+    .dmp-picker-list {
+      display: flex;
+      flex-direction: column;
+      gap: 1px;
+      max-height: 220px;
+      overflow-y: auto;
+    }
+    .dmp-picker-group {
+      padding: 6px 6px 2px;
+      font-size: 11px;
+      line-height: 1.4;
+      color: var(--dsw-alias-label-tertiary);
+    }
+    .dmp-picker-item {
+      appearance: none;
+      padding: 4px 6px;
+      border: 0;
+      border-radius: 6px;
+      background: transparent;
+      color: var(--dsw-alias-label-primary);
+      font: inherit;
+      font-size: 12.5px;
+      line-height: 1.5;
+      text-align: left;
+      cursor: pointer;
+    }
+    .dmp-picker-item:hover,
+    .dmp-picker-item-active {
+      background: var(--dsw-alias-bg-layer-2);
+    }
+    .dmp-picker-item-selected {
+      color: var(--dsw-alias-brand-primary);
+    }
+    .dmp-picker-empty {
+      margin: 0;
+      padding: 6px;
+      font-size: 12px;
+      color: var(--dsw-alias-label-tertiary);
+    }
     .dmp-select {
       flex: 0 1 190px;
       min-width: 130px;
@@ -3597,6 +3675,28 @@ window.__ModuleLoader__.load({
   function effectiveEffort(model, selection) {
     if (selection && isNonEmptyString(selection.reasoningEffort)) return selection.reasoningEffort;
     return defaultEffort(model);
+  }
+
+  /**
+   * Case-insensitive model search over the provider name, model id and display
+   * name. Returns the catalog groups with only the matching models, in catalog
+   * order; a provider-name hit keeps all of that provider's models.
+   */
+  function filterCatalog(groups, query) {
+    const needle = typeof query === 'string' ? query.trim().toLowerCase() : '';
+    const rows = [];
+    for (const group of Array.isArray(groups) ? groups : []) {
+      if (!group || !Array.isArray(group.models)) continue;
+      const providerHit = needle !== '' && `${group.name || ''} ${group.id || ''}`.toLowerCase().includes(needle);
+      const models = group.models.filter((model) => {
+        if (!model || !isNonEmptyString(model.id)) return false;
+        if (needle === '' || providerHit) return true;
+        return model.id.toLowerCase().includes(needle)
+          || String(model.name || '').toLowerCase().includes(needle);
+      });
+      if (models.length > 0) rows.push({ group, models });
+    }
+    return rows;
   }
 
   /**
@@ -4924,6 +5024,9 @@ window.__ModuleLoader__.load({
       const [addEffort, setAddEffort] = React.useState('');
       const [dragSource, setDragSource] = React.useState(null);
       const [dragOver, setDragOver] = React.useState(null);
+      const [pickerOpen, setPickerOpen] = React.useState(false);
+      const [pickerQuery, setPickerQuery] = React.useState('');
+      const [pickerActive, setPickerActive] = React.useState(0);
       const sessionId = controller.currentSessionId();
       const catalogStore = sessionId ? controller.directoryStore(sessionId) : null;
       const [catalog, setCatalog] = React.useState(catalogStore ? catalogStore.getSnapshot() : null);
@@ -5043,6 +5146,8 @@ window.__ModuleLoader__.load({
         controller.loadCatalog();
         setAddRoute('');
         setAddEffort('');
+        setPickerOpen(false);
+        setPickerQuery('');
         setAdding(true);
       };
       const submitAdd = () => {
@@ -5059,6 +5164,55 @@ window.__ModuleLoader__.load({
           setAdding(false);
           setAddRoute('');
           setAddEffort('');
+          setPickerOpen(false);
+          setPickerQuery('');
+        }
+      };
+
+      /* Searchable model picker: a text field filters provider / model id /
+       * display name, ↑/↓ walk the matches and Enter picks one. */
+      const pickerRows = adding && pickerOpen ? filterCatalog(groups, pickerQuery) : [];
+      const pickerFlat = [];
+      for (const row of pickerRows) {
+        for (const model of row.models) pickerFlat.push({ group: row.group, model });
+      }
+      const closePicker = () => {
+        setPickerOpen(false);
+        setPickerQuery('');
+        setPickerActive(0);
+      };
+      const chooseModel = (group, model) => {
+        setAddRoute(`${group.id}/${model.id}`);
+        setAddEffort('');
+        closePicker();
+      };
+      const openPicker = () => {
+        const flat = [];
+        for (const row of filterCatalog(groups, '')) {
+          for (const model of row.models) flat.push({ group: row.group, model });
+        }
+        const index = flat.findIndex((entry) => `${entry.group.id}/${entry.model.id}` === pickedRoute);
+        setPickerQuery('');
+        setPickerActive(index >= 0 ? index : 0);
+        setPickerOpen(true);
+      };
+      const pickerKeyDown = (event) => {
+        if (!event) return;
+        if (event.key === 'ArrowDown') {
+          if (typeof event.preventDefault === 'function') event.preventDefault();
+          setPickerActive((index) => Math.min(pickerFlat.length - 1, index + 1));
+        } else if (event.key === 'ArrowUp') {
+          if (typeof event.preventDefault === 'function') event.preventDefault();
+          setPickerActive((index) => Math.max(0, index - 1));
+        } else if (event.key === 'Enter') {
+          const entry = pickerFlat[pickerActive];
+          if (entry) {
+            if (typeof event.preventDefault === 'function') event.preventDefault();
+            chooseModel(entry.group, entry.model);
+          }
+        } else if (event.key === 'Escape') {
+          if (typeof event.preventDefault === 'function') event.preventDefault();
+          closePicker();
         }
       };
 
@@ -5279,22 +5433,55 @@ window.__ModuleLoader__.load({
                 }, tr('config.addCancel')),
               ])
               : h('div', { key: 'add', className: 'dmp-add' }, [
-                h('select', {
-                  key: 'model',
-                  className: 'dmp-select',
-                  'aria-label': tr('config.addModel'),
-                  value: pickedRoute,
-                  onChange: (event) => {
-                    setAddRoute(event.currentTarget.value);
-                    setAddEffort('');
-                  },
-                }, groups.map((group) => h('optgroup', {
-                  key: group.id,
-                  label: group.name || group.id,
-                }, (Array.isArray(group.models) ? group.models : []).map((model) => h('option', {
-                  key: `${group.id}/${model.id}`,
-                  value: `${group.id}/${model.id}`,
-                }, model.name || model.id))))),
+                pickerOpen
+                  ? h('div', { key: 'model', className: 'dmp-picker' }, [
+                    h('input', {
+                      key: 'search',
+                      className: 'dmp-picker-search',
+                      type: 'search',
+                      autoFocus: true,
+                      placeholder: tr('config.searchModel'),
+                      'aria-label': tr('config.searchModel'),
+                      value: pickerQuery,
+                      onChange: (event) => {
+                        setPickerQuery(event.currentTarget.value);
+                        setPickerActive(0);
+                      },
+                      onKeyDown: pickerKeyDown,
+                    }),
+                    h('div', {
+                      key: 'list',
+                      className: 'dmp-picker-list',
+                      role: 'listbox',
+                      'aria-label': tr('config.addModel'),
+                    },
+                    pickerFlat.length === 0
+                      ? h('p', { key: 'empty', className: 'dmp-picker-empty' }, tr('config.noModelMatch'))
+                      : pickerRows.map((row) => h('div', { key: row.group.id, className: 'dmp-picker-group-block' }, [
+                        h('div', { key: 'label', className: 'dmp-picker-group' }, row.group.name || row.group.id),
+                        ...row.models.map((model) => {
+                          const route = `${row.group.id}/${model.id}`;
+                          const index = pickerFlat.findIndex((entry) => entry.group === row.group && entry.model === model);
+                          const active = index >= 0 && index === pickerActive;
+                          return h('button', {
+                            key: route,
+                            type: 'button',
+                            role: 'option',
+                            className: `dmp-picker-item${route === pickedRoute ? ' dmp-picker-item-selected' : ''}${active ? ' dmp-picker-item-active' : ''}`,
+                            'aria-selected': route === pickedRoute,
+                            onClick: () => chooseModel(row.group, model),
+                          }, model.name || model.id);
+                        }),
+                      ]))),
+                  ])
+                  : h('button', {
+                    key: 'model',
+                    type: 'button',
+                    className: 'dmp-select dmp-picker-trigger',
+                    'aria-label': tr('config.addModel'),
+                    'aria-haspopup': 'listbox',
+                    onClick: openPicker,
+                  }, pickedModel ? (pickedModel.name || pickedModel.id) : tr('config.selectModel')),
                 h('select', {
                   key: 'effort',
                   className: 'dmp-select',
@@ -5318,6 +5505,7 @@ window.__ModuleLoader__.load({
                   onClick: () => {
                     setAdding(false);
                     setAddEffort('');
+                    closePicker();
                   },
                 }, tr('config.addCancel')),
               ]))

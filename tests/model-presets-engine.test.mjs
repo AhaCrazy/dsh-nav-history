@@ -18,7 +18,7 @@ import {
   setPreset,
   presetSlotKey,
 } from '../src/model-presets/engine.js';
-import { effectiveEffort, routeKey, slotBadge } from '../src/model-presets/utils.js';
+import { effectiveEffort, filterCatalog, routeKey, slotBadge } from '../src/model-presets/utils.js';
 
 /** A catalog model with three declared levels and a default. */
 const model = {
@@ -286,4 +286,26 @@ test('nextAppendSlot appends after the highest slot and never backfills a hole',
   let filled = full;
   for (let slot = 1; slot <= 9; slot += 1) filled = setPreset(filled, slot, { provider: 'p', model: `m${slot}` });
   assert.equal(nextAppendSlot(filled), null);
+});
+
+test('filterCatalog matches provider, model id and display name', () => {
+  const groups = [
+    { id: 'p1', name: 'DeepSeek', models: [
+      { id: 'deepseek/deepseek-v4-flash', name: 'DeepSeek V4 Flash' },
+      { id: 'deepseek/deepseek-v4-pro', name: 'V4 Pro' },
+    ] },
+    { id: 'p2', name: 'HE Gateway', models: [{ id: 'gemini/gemini-4-neon', name: 'Neon' }] },
+  ];
+  assert.equal(filterCatalog(groups, '').length, 2);
+  const byProvider = filterCatalog(groups, 'deepseek');
+  assert.equal(byProvider.length, 1);
+  assert.equal(byProvider[0].models.length, 2, 'a provider hit keeps all its models');
+  const byModel = filterCatalog(groups, 'NEON');
+  assert.equal(byModel.length, 1);
+  assert.equal(byModel[0].models[0].id, 'gemini/gemini-4-neon');
+  const byName = filterCatalog(groups, 'v4 flash');
+  assert.equal(byName.length, 1);
+  assert.equal(byName[0].models.length, 1);
+  assert.equal(filterCatalog(groups, 'nothing').length, 0);
+  assert.deepEqual(filterCatalog(null, 'x'), []);
 });

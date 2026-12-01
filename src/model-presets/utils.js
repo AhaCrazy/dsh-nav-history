@@ -52,6 +52,28 @@ function effectiveEffort(model, selection) {
   return defaultEffort(model);
 }
 
+/**
+ * Case-insensitive model search over the provider name, model id and display
+ * name. Returns the catalog groups with only the matching models, in catalog
+ * order; a provider-name hit keeps all of that provider's models.
+ */
+function filterCatalog(groups, query) {
+  const needle = typeof query === 'string' ? query.trim().toLowerCase() : '';
+  const rows = [];
+  for (const group of Array.isArray(groups) ? groups : []) {
+    if (!group || !Array.isArray(group.models)) continue;
+    const providerHit = needle !== '' && `${group.name || ''} ${group.id || ''}`.toLowerCase().includes(needle);
+    const models = group.models.filter((model) => {
+      if (!model || !isNonEmptyString(model.id)) return false;
+      if (needle === '' || providerHit) return true;
+      return model.id.toLowerCase().includes(needle)
+        || String(model.name || '').toLowerCase().includes(needle);
+    });
+    if (models.length > 0) rows.push({ group, models });
+  }
+  return rows;
+}
+
 export {
   isNonEmptyString,
   slotBadge,
@@ -61,4 +83,5 @@ export {
   defaultEffort,
   effortLabel,
   effectiveEffort,
+  filterCatalog,
 };

@@ -11,6 +11,7 @@ import { matchPresetSlot, orderedPresetSlots } from './engine.js';
 import {
   effortLabel,
   effortLevels,
+  filterCatalog,
   findModel,
   slotBadge,
 } from './utils.js';
@@ -169,6 +170,9 @@ function createPresetSettingsBlock(React, controller, t) {
     const [addEffort, setAddEffort] = React.useState('');
     const [dragSource, setDragSource] = React.useState(null);
     const [dragOver, setDragOver] = React.useState(null);
+    const [pickerOpen, setPickerOpen] = React.useState(false);
+    const [pickerQuery, setPickerQuery] = React.useState('');
+    const [pickerActive, setPickerActive] = React.useState(0);
     const sessionId = controller.currentSessionId();
     const catalogStore = sessionId ? controller.directoryStore(sessionId) : null;
     const [catalog, setCatalog] = React.useState(catalogStore ? catalogStore.getSnapshot() : null);
@@ -288,6 +292,8 @@ function createPresetSettingsBlock(React, controller, t) {
       controller.loadCatalog();
       setAddRoute('');
       setAddEffort('');
+      setPickerOpen(false);
+      setPickerQuery('');
       setAdding(true);
     };
     const submitAdd = () => {
@@ -304,6 +310,55 @@ function createPresetSettingsBlock(React, controller, t) {
         setAdding(false);
         setAddRoute('');
         setAddEffort('');
+        setPickerOpen(false);
+        setPickerQuery('');
+      }
+    };
+
+    /* Searchable model picker: a text field filters provider / model id /
+     * display name, ↑/↓ walk the matches and Enter picks one. */
+    const pickerRows = adding && pickerOpen ? filterCatalog(groups, pickerQuery) : [];
+    const pickerFlat = [];
+    for (const row of pickerRows) {
+      for (const model of row.models) pickerFlat.push({ group: row.group, model });
+    }
+    const closePicker = () => {
+      setPickerOpen(false);
+      setPickerQuery('');
+      setPickerActive(0);
+    };
+    const chooseModel = (group, model) => {
+      setAddRoute(`${group.id}/${model.id}`);
+      setAddEffort('');
+      closePicker();
+    };
+    const openPicker = () => {
+      const flat = [];
+      for (const row of filterCatalog(groups, '')) {
+        for (const model of row.models) flat.push({ group: row.group, model });
+      }
+      const index = flat.findIndex((entry) => `${entry.group.id}/${entry.model.id}` === pickedRoute);
+      setPickerQuery('');
+      setPickerActive(index >= 0 ? index : 0);
+      setPickerOpen(true);
+    };
+    const pickerKeyDown = (event) => {
+      if (!event) return;
+      if (event.key === 'ArrowDown') {
+        if (typeof event.preventDefault === 'function') event.preventDefault();
+        setPickerActive((index) => Math.min(pickerFlat.length - 1, index + 1));
+      } else if (event.key === 'ArrowUp') {
+        if (typeof event.preventDefault === 'function') event.preventDefault();
+        setPickerActive((index) => Math.max(0, index - 1));
+      } else if (event.key === 'Enter') {
+        const entry = pickerFlat[pickerActive];
+        if (entry) {
+          if (typeof event.preventDefault === 'function') event.preventDefault();
+          chooseModel(entry.group, entry.model);
+        }
+      } else if (event.key === 'Escape') {
+        if (typeof event.preventDefault === 'function') event.preventDefault();
+        closePicker();
       }
     };
 
@@ -524,22 +579,55 @@ function createPresetSettingsBlock(React, controller, t) {
               }, tr('config.addCancel')),
             ])
             : h('div', { key: 'add', className: 'dmp-add' }, [
-              h('select', {
-                key: 'model',
-                className: 'dmp-select',
-                'aria-label': tr('config.addModel'),
-                value: pickedRoute,
-                onChange: (event) => {
-                  setAddRoute(event.currentTarget.value);
-                  setAddEffort('');
-                },
-              }, groups.map((group) => h('optgroup', {
-                key: group.id,
-                label: group.name || group.id,
-              }, (Array.isArray(group.models) ? group.models : []).map((model) => h('option', {
-                key: `${group.id}/${model.id}`,
-                value: `${group.id}/${model.id}`,
-              }, model.name || model.id))))),
+              pickerOpen
+                ? h('div', { key: 'model', className: 'dmp-picker' }, [
+                  h('input', {
+                    key: 'search',
+                    className: 'dmp-picker-search',
+                    type: 'search',
+                    autoFocus: true,
+                    placeholder: tr('config.searchModel'),
+                    'aria-label': tr('config.searchModel'),
+                    value: pickerQuery,
+                    onChange: (event) => {
+                      setPickerQuery(event.currentTarget.value);
+                      setPickerActive(0);
+                    },
+                    onKeyDown: pickerKeyDown,
+                  }),
+                  h('div', {
+                    key: 'list',
+                    className: 'dmp-picker-list',
+                    role: 'listbox',
+                    'aria-label': tr('config.addModel'),
+                  },
+                  pickerFlat.length === 0
+                    ? h('p', { key: 'empty', className: 'dmp-picker-empty' }, tr('config.noModelMatch'))
+                    : pickerRows.map((row) => h('div', { key: row.group.id, className: 'dmp-picker-group-block' }, [
+                      h('div', { key: 'label', className: 'dmp-picker-group' }, row.group.name || row.group.id),
+                      ...row.models.map((model) => {
+                        const route = `${row.group.id}/${model.id}`;
+                        const index = pickerFlat.findIndex((entry) => entry.group === row.group && entry.model === model);
+                        const active = index >= 0 && index === pickerActive;
+                        return h('button', {
+                          key: route,
+                          type: 'button',
+                          role: 'option',
+                          className: `dmp-picker-item${route === pickedRoute ? ' dmp-picker-item-selected' : ''}${active ? ' dmp-picker-item-active' : ''}`,
+                          'aria-selected': route === pickedRoute,
+                          onClick: () => chooseModel(row.group, model),
+                        }, model.name || model.id);
+                      }),
+                    ]))),
+                ])
+                : h('button', {
+                  key: 'model',
+                  type: 'button',
+                  className: 'dmp-select dmp-picker-trigger',
+                  'aria-label': tr('config.addModel'),
+                  'aria-haspopup': 'listbox',
+                  onClick: openPicker,
+                }, pickedModel ? (pickedModel.name || pickedModel.id) : tr('config.selectModel')),
               h('select', {
                 key: 'effort',
                 className: 'dmp-select',
@@ -563,6 +651,7 @@ function createPresetSettingsBlock(React, controller, t) {
                 onClick: () => {
                   setAdding(false);
                   setAddEffort('');
+                  closePicker();
                 },
               }, tr('config.addCancel')),
             ]))

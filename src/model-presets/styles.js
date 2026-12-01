@@ -338,6 +338,78 @@ const MP_CSS = `
     line-height: 1.5;
     color: var(--dsw-alias-label-tertiary);
   }
+  /* Searchable model picker inside the add-slot form. */
+  .dmp-picker {
+    display: flex;
+    flex: 1 1 240px;
+    flex-direction: column;
+    gap: 4px;
+    min-width: 180px;
+    max-width: 320px;
+    padding: 6px;
+    border: 1px solid var(--dsw-alias-border-l1);
+    border-radius: 8px;
+    background: var(--dsw-alias-bg-base);
+  }
+  .dmp-picker-search {
+    width: 100%;
+    box-sizing: border-box;
+    padding: 4px 8px;
+    border: 1px solid var(--dsw-alias-border-l1);
+    border-radius: 6px;
+    background: var(--dsw-alias-bg-base);
+    color: var(--dsw-alias-label-primary);
+    font: inherit;
+    font-size: 12.5px;
+  }
+  .dmp-picker-trigger {
+    text-align: left;
+    cursor: pointer;
+  }
+  .dmp-picker-search:focus-visible,
+  .dmp-picker-trigger:focus-visible {
+    outline: 2px solid var(--dsw-alias-brand-primary);
+    outline-offset: 1px;
+  }
+  .dmp-picker-list {
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+    max-height: 220px;
+    overflow-y: auto;
+  }
+  .dmp-picker-group {
+    padding: 6px 6px 2px;
+    font-size: 11px;
+    line-height: 1.4;
+    color: var(--dsw-alias-label-tertiary);
+  }
+  .dmp-picker-item {
+    appearance: none;
+    padding: 4px 6px;
+    border: 0;
+    border-radius: 6px;
+    background: transparent;
+    color: var(--dsw-alias-label-primary);
+    font: inherit;
+    font-size: 12.5px;
+    line-height: 1.5;
+    text-align: left;
+    cursor: pointer;
+  }
+  .dmp-picker-item:hover,
+  .dmp-picker-item-active {
+    background: var(--dsw-alias-bg-layer-2);
+  }
+  .dmp-picker-item-selected {
+    color: var(--dsw-alias-brand-primary);
+  }
+  .dmp-picker-empty {
+    margin: 0;
+    padding: 6px;
+    font-size: 12px;
+    color: var(--dsw-alias-label-tertiary);
+  }
   .dmp-select {
     flex: 0 1 190px;
     min-width: 130px;
