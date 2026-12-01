@@ -150,17 +150,27 @@ test('the bundle registers both capabilities and the preset surfaces', () => {
   assert.ok(harness.effectLabels.includes('nav-history: model-presets dictionaries'));
 });
 
+/** Desktop bridge validation: every segment starts with a letter. */
+const HOST_COMMAND_PATTERN = /^[a-z][a-zA-Z0-9-]*(?:\.[a-zA-Z][a-zA-Z0-9-]*)+$/u;
+
+test('every shortcut id satisfies the desktop bridge pattern', () => {
+  resetStorage();
+  const harness = applyBundle();
+  for (const command of harness.registeredShortcuts) {
+    assert.match(command.id, HOST_COMMAND_PATTERN, `${command.id} must be accepted by the host`);
+  }
+});
 test('preset shortcuts are ordinary nav-history commands with default bindings', () => {
   resetStorage();
   const harness = applyBundle();
   const ids = harness.registeredShortcuts.map((item) => item.id);
-  for (let slot = 1; slot <= 9; slot += 1) assert.ok(ids.includes(`nav-history.preset.${slot}`));
+  for (let slot = 1; slot <= 9; slot += 1) assert.ok(ids.includes(`nav-history.preset.slot${slot}`));
   assert.ok(ids.includes('nav-history.effort.up'));
   assert.ok(ids.includes('nav-history.effort.down'));
   assert.equal(new Set(ids).size, ids.length, 'command ids stay unique');
 
-  const first = shortcut(harness, 'nav-history.preset.1');
-  const ninth = shortcut(harness, 'nav-history.preset.9');
+  const first = shortcut(harness, 'nav-history.preset.slot1');
+  const ninth = shortcut(harness, 'nav-history.preset.slot9');
   const up = shortcut(harness, 'nav-history.effort.up');
   assert.match(first.label(), /^Nav History: /);
   assert.match(ninth.label(), /^Nav History: /);
@@ -182,7 +192,7 @@ test('a preset shortcut switches the session model and effort', async () => {
     showToast: true,
   }));
   const harness = applyBundle();
-  const command = shortcut(harness, 'nav-history.preset.1');
+  const command = shortcut(harness, 'nav-history.preset.slot1');
   assert.equal(command.resolve({ region: 'editable' }).status, 'handled');
   command.resolve({ region: 'page' }).run();
   await tick();

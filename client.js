@@ -3200,6 +3200,15 @@ window.__ModuleLoader__.load({
 
 
 
+  /**
+   * Command ids must satisfy the host's pattern
+   * `/^[a-z][a-zA-Z0-9-]*(?:\.[a-zA-Z][a-zA-Z0-9-]*)+$/u`: every dot-separated
+   * segment starts with a letter. A digit-leading segment (e.g. "...preset.1")
+   * makes the whole catalog fail validation in the desktop bridge, which marks
+   * the shortcut configuration unreadable and disables EVERY configurable
+   * shortcut - so slots are named "slot1".."slot9".
+   */
+
   /** Physical default for one command: Alt+Shift+<code> on both desktop systems. */
   function presetDefaultBinding(code) {
     return {
@@ -3244,7 +3253,7 @@ window.__ModuleLoader__.load({
 
     for (let slot = 1; slot <= 9; slot += 1) {
       add(
-        `nav-history.preset.${slot}`,
+        `nav-history.preset.slot${slot}`,
         () => `${LABEL_PREFIX}${t('shortcut.preset').split('{slot}').join(slotBadge(slot))}`,
         ['model preset', 'switch model preset', 'preset', '常用配置', '模型常用配置', `preset ${slot}`],
         `Digit${slot}`,

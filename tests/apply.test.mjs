@@ -140,15 +140,15 @@ test('apply registers the bottom bar, shortcuts and tracking subscriptions', () 
     'nav-history.effort.up',
     'nav-history.forward',
     'nav-history.next-message',
-    'nav-history.preset.1',
-    'nav-history.preset.2',
-    'nav-history.preset.3',
-    'nav-history.preset.4',
-    'nav-history.preset.5',
-    'nav-history.preset.6',
-    'nav-history.preset.7',
-    'nav-history.preset.8',
-    'nav-history.preset.9',
+    'nav-history.preset.slot1',
+    'nav-history.preset.slot2',
+    'nav-history.preset.slot3',
+    'nav-history.preset.slot4',
+    'nav-history.preset.slot5',
+    'nav-history.preset.slot6',
+    'nav-history.preset.slot7',
+    'nav-history.preset.slot8',
+    'nav-history.preset.slot9',
     'nav-history.prev-message',
   ]);
   const shortcutLabels = Object.fromEntries(registeredShortcuts.map((item) => [item.id, item.label()]));
@@ -156,7 +156,7 @@ test('apply registers the bottom bar, shortcuts and tracking subscriptions', () 
   assert.equal(shortcutLabels['nav-history.forward'], 'Nav History: forward');
   assert.equal(shortcutLabels['nav-history.prev-message'], 'Nav History: prevMessage');
   assert.equal(shortcutLabels['nav-history.next-message'], 'Nav History: nextMessage');
-  assert.equal(shortcutLabels['nav-history.preset.1'], 'Nav History: shortcut.preset');
+  assert.equal(shortcutLabels['nav-history.preset.slot1'], 'Nav History: shortcut.preset');
   assert.equal(shortcutLabels['nav-history.effort.up'], 'Nav History: shortcut.effortUp');
   for (const shortcut of registeredShortcuts) {
     assert.ok(shortcut.defaults['desktop:windows']);
