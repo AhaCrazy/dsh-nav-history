@@ -62,7 +62,7 @@ function registerPresetShortcuts(shortcuts, controller, t) {
     add(
       `nav-history.preset.slot${slot}`,
       () => `${LABEL_PREFIX}${t('shortcut.preset').split('{slot}').join(slotBadge(slot))}`,
-      ['model preset', 'switch model preset', 'preset', '常用配置', '模型常用配置', `preset ${slot}`],
+      ['model preset', 'switch model preset', 'preset', '常用配置', '模型常用配置', '常用模型配置', 'model presets', `preset ${slot}`],
       `Digit${slot}`,
       () => runSlot(slot),
     );

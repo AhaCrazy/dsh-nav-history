@@ -6,7 +6,7 @@
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { loadBundle, resetStorage, storage } from './support.mjs';
+import { findAll, loadBundle, renderComponent, renderNode, resetStorage, storage } from './support.mjs';
 
 const groups = [{
   id: 'p',
@@ -57,6 +57,9 @@ function makeContext(initial) {
   };
 
   const services = {};
+  const shortcutEdits = [];
+  const shortcutRecordings = [];
+  const shortcutRows = [];
   const ctx = {
     effect(callback, label) {
       effectLabels.push(label);
@@ -91,7 +94,29 @@ function makeContext(initial) {
     shortcuts: {
       register(options) {
         registeredShortcuts.push(options);
+        const binding = options.defaults && options.defaults['desktop:windows'];
+        shortcutRows.push({
+          id: options.id,
+          binding: binding || null,
+          keys: binding ? ['Alt', '+', 'Shift', '+', String(binding.code).replace(/^(Digit|Key)/, '')] : [],
+          issue: null,
+          conflicts: [],
+          modified: false,
+        });
         return () => {};
+      },
+      catalog: {
+        getSnapshot: () => shortcutRows,
+        subscribe: () => () => {},
+      },
+      config: { getSnapshot: () => ({ revision: 'rev-1' }) },
+      describeBinding: (binding) => ({ binding, keys: ['Alt', '+', 'X'], issue: null, conflicts: [] }),
+      edit: async (edit, revision) => {
+        shortcutEdits.push({ edit, revision });
+        return { status: 'saved', snapshot: {} };
+      },
+      recording: async (active) => {
+        shortcutRecordings.push(active);
       },
     },
     layout: {
@@ -117,7 +142,7 @@ function makeContext(initial) {
   services.layout = ctx.layout;
   services.modelDirectories = { directoryFor: () => directory };
 
-  return { ctx, selections, registeredSlots, registeredShortcuts, effectLabels, store };
+  return { ctx, selections, registeredSlots, registeredShortcuts, effectLabels, store, shortcutEdits, shortcutRecordings, shortcutRows };
 }
 
 function applyBundle(initial) {
@@ -249,18 +274,52 @@ test('the plugin-detail card carries the preset settings block', () => {
   }));
   const harness = applyBundle();
   const config = harness.registeredSlots.find((item) => item.options.name === 'plugins.bundle.config');
-  const tree = config.component({ t: (key) => key, view: 'page' });
-  const element = tree[tree.length - 1];
-  assert.ok(Array.isArray(element), 'the preset block is contributed as an element');
-  assert.equal(typeof element[0], 'function', 'it renders through a component');
-  const block = element[0](element[1]);
+  // The toolset card opens the preset tool's page; the settings live inside it.
+  const detail = config.component({ view: 'page', initialView: { kind: 'tool', id: 'model-presets' } });
+  const settingsNode = findAll(
+    detail,
+    (node) => typeof node[0] === 'function' && node[1] && node[1].toolId === 'model-presets',
+  )[0];
+  assert.ok(settingsNode, 'the preset tool page carries its settings');
+  const block = renderNode(settingsNode);
   assert.equal(block[0], 'div');
-  assert.equal(block[1].className, 'dmp-settings');
+  assert.equal(block[1].className, 'dnt-settings');
   assert.equal(block[1]['data-dsh-nav-history'], 'model-presets-settings');
-  let children = block.slice(2);
-  if (children.length === 1 && Array.isArray(children[0])) children = children[0];
-  const list = children.find((child) => Array.isArray(child) && child[1] && child[1].className === 'dmp-cfg-list');
+  const list = findAll(block, (child) => child[1] && child[1].className === 'dmp-cfg-list')[0];
   assert.ok(list, 'a saved preset renders a list row');
+});
+
+test('a disabled preset tool keeps remembering but never restores', async () => {
+  resetStorage();
+  storage.set('dsh.nav-history.tools.v1', JSON.stringify({ 'nav-history': true, 'model-presets': false }));
+  storage.set('dsh.model-presets.v1', JSON.stringify({
+    version: 1,
+    slots: {},
+    memory: { 'p/m2': 'high' },
+    rememberEffort: true,
+    showToast: true,
+  }));
+  const harness = applyBundle(readySnapshot({ provider: 'p', model: 'm', reasoningEffort: 'low' }));
+  assert.deepEqual(harness.selections, [], 'binding alone must not select');
+
+  // An explicit effort change on the current route is still recorded, so a
+  // re-enabled tool restores the latest choice rather than a staler one.
+  harness.store.push(readySnapshot({ provider: 'p', model: 'm', reasoningEffort: 'high' }));
+  await tick();
+  assert.equal(JSON.parse(storage.get('dsh.model-presets.v1')).memory['p/m'], 'high');
+
+  // Switching to a model whose memory asks for "high" must not touch the
+  // selection while the tool is off.
+  harness.store.push(readySnapshot({ provider: 'p', model: 'm2' }));
+  await tick();
+  assert.deepEqual(harness.selections, [], 'a disabled tool must not restore an effort');
+
+  // The host republishes the model's resolved default when it re-syncs inputs.
+  // That resolution is not an explicit choice: it must not overwrite memory.
+  harness.store.push(readySnapshot({ provider: 'p', model: 'm2', reasoningEffort: 'low' }));
+  await tick();
+  assert.equal(JSON.parse(storage.get('dsh.model-presets.v1')).memory['p/m2'], 'high');
+  assert.deepEqual(harness.selections, [], 'the resolution does not select either');
 });
 
 test('the composer model menu renders the preset section', () => {
@@ -275,7 +334,7 @@ test('the composer model menu renders the preset section', () => {
   const harness = applyBundle();
   const menu = harness.registeredSlots.find((item) => item.options.name === 'conversation.input.model.options');
   assert.equal(menu.options.locale, 'model-presets');
-  const tree = menu.component({ t: (key) => key, sessionId: 's1', dismiss() {}, locked: false });
+  const tree = renderComponent(menu.component, { t: (key) => key, sessionId: 's1', dismiss() {}, locked: false });
   assert.equal(tree[0], 'div');
   assert.equal(tree[1].className, 'dmp-section');
   let children = tree.slice(2);
@@ -284,4 +343,52 @@ test('the composer model menu renders the preset section', () => {
   assert.ok(row, 'a preset row renders inside the menu section');
   const badge = (row[2] || []).find((child) => Array.isArray(child) && child[1] && child[1].className === 'dmp-badge');
   assert.ok(badge, 'the row shows its slot badge');
+});
+
+test('the tool settings page renders reorder and shortcut controls', () => {
+  resetStorage();
+  storage.set('dsh.model-presets.v1', JSON.stringify({
+    version: 1,
+    slots: {
+      1: { provider: 'p', model: 'm', effort: 'high', label: 'Fast' },
+      2: { provider: 'p', model: 'm2', effort: 'low', label: 'Deep' },
+    },
+    memory: {},
+    rememberEffort: true,
+    showToast: true,
+  }));
+  const harness = applyBundle();
+  const config = harness.registeredSlots.find((item) => item.options.name === 'plugins.bundle.config');
+  const card = renderComponent(config.component, {
+    t: (key) => key,
+    view: 'page',
+    initialView: { kind: 'tool', id: 'model-presets' },
+  });
+  // The toolset card mounts the tool's Settings as a component node; render it.
+  const settingsNodes = findAll(card, (node) => Array.isArray(node) && typeof node[0] === 'function'
+    && node[1] && node[1].toolId === 'model-presets');
+  assert.equal(settingsNodes.length, 1, 'the presets settings page is mounted');
+  const panel = renderNode(settingsNodes[0]);
+
+  const chips = findAll(panel, (node) => Array.isArray(node) && node[1] && String(node[1].className || '').includes('dmp-key'));
+  assert.equal(chips.length, 2, 'every slot row renders a shortcut chip');
+  assert.deepEqual(chips.map((node) => node[2]), ['Alt+Shift+1', 'Alt+Shift+2']);
+
+  const moves = findAll(panel, (node) => Array.isArray(node) && node[1] && node[1].className === 'dmp-icon-btn'
+    && (node[2] === '↑' || node[2] === '↓'));
+  assert.equal(moves.length, 4, 'each row renders up and down');
+  assert.equal(moves[0][1].disabled, true, 'the first row cannot move up');
+  assert.equal(moves[3][1].disabled, true, 'the last row cannot move down');
+
+  moves[2][1].onClick();
+  const moved = JSON.parse(storage.get('dsh.model-presets.v1'));
+  assert.equal(moved.slots['1'].model, 'm2');
+  assert.equal(moved.slots['2'].model, 'm');
+
+  const clears = findAll(panel, (node) => Array.isArray(node) && node[1] && node[1].className === 'dmp-icon-btn' && node[2] === '✕');
+  assert.ok(clears.length >= 1, 'a bound slot offers a clear control');
+  clears[0][1].onClick();
+  const edit = harness.shortcutEdits[harness.shortcutEdits.length - 1];
+  assert.deepEqual(edit.edit, { type: 'set', id: 'nav-history.preset.slot1', binding: null });
+  assert.equal(edit.revision, 'rev-1');
 });

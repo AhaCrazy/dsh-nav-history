@@ -1,17 +1,22 @@
-import { MAX_ENTRY_WIDTH, MAX_VISIBLE, MIN_ENTRY_WIDTH, MIN_VISIBLE, WIDTH_STEP } from './constants.js';
+import {
+  DEFAULT_ENTRY_WIDTH,
+  DEFAULT_VISIBLE,
+  MAX_ENTRY_WIDTH,
+  MAX_VISIBLE,
+  MIN_ENTRY_WIDTH,
+  MIN_VISIBLE,
+  WIDTH_STEP,
+} from './constants.js';
 import { installBarInsets } from './insets.js';
 
 /**
- * Plugin-detail configuration card. `React` is injected by the caller so this
- * module stays free of bundler globals and is directly unit-testable.
- *
- * `extraSections` are feature blocks owned by other capabilities in this
- * bundle: one bundle gets one card (the config slot is keyed by package), so
- * each capability contributes a block instead of registering its own card.
+ * Body of the "navigation history" tool page inside the toolset card. The card
+ * owns the page header (title, description, status, switch), so this component
+ * only renders the settings themselves; the outer card markup lives in
+ * `src/toolset/view.js`, which is also what keeps this module testable.
  */
-function createConfigSection(React, controller, fallbackT, extraSections) {
+function createNavHistorySettings(React, controller, fallbackT) {
   const h = React.createElement;
-  const extras = Array.isArray(extraSections) ? extraSections.filter((item) => typeof item === 'function') : [];
   return function NavHistorySettings(props) {
     const t = props && typeof props.t === 'function' ? props.t : fallbackT;
     const [maxVisible, setMaxVisible] = React.useState(controller.getMaxVisible());
@@ -31,70 +36,87 @@ function createConfigSection(React, controller, fallbackT, extraSections) {
       };
     }, []);
 
-    // Rendered by the plugin manager's per-bundle configuration entry, so
-    // this card only ever appears on this bundle's own detail page.
     const choices = [];
     for (let value = MIN_VISIBLE; value <= MAX_VISIBLE; value += 1) choices.push(value);
 
     return h(
-      'section',
+      'div',
       {
-        className: 'dnh-cfg',
+        className: 'dnt-settings',
         'data-dsh-nav-history-config': '',
         'aria-label': t('config.title'),
       },
       h(
         'div',
-        { className: 'dnh-cfg-head' },
-        h('h3', { className: 'dnh-cfg-title' }, t('config.title')),
-        h('p', { className: 'dnh-cfg-desc' }, t('config.desc')),
-      ),
-      h(
-        'div',
-        { className: 'dnh-cfg-row' },
-        h('span', { className: 'dnh-cfg-label' }, t('config.maxVisible')),
+        { className: 'dnt-group' },
+        h('h4', { className: 'dnt-group-title' }, t('config.groupDisplay')),
         h(
           'div',
-          { className: 'dnh-cfg-choices', role: 'radiogroup', 'aria-label': t('config.maxVisible') },
-          ...choices.map((value) =>
-            h(
-              'button',
-              {
-                key: String(value),
-                type: 'button',
-                role: 'radio',
-                'aria-checked': value === maxVisible,
-                className: `dnh-choice${value === maxVisible ? ' dnh-choice-active' : ''}`,
-                onClick: () => controller.setMaxVisible(value),
-              },
-              String(value),
+          { className: 'dnt-row-inline' },
+          h('span', { className: 'dnt-label' }, t('config.maxVisible')),
+          h(
+            'div',
+            { className: 'dnh-cfg-choices', role: 'radiogroup', 'aria-label': t('config.maxVisible') },
+            ...choices.map((value) =>
+              h(
+                'button',
+                {
+                  key: String(value),
+                  type: 'button',
+                  role: 'radio',
+                  'aria-checked': value === maxVisible,
+                  className: `dnh-choice${value === maxVisible ? ' dnh-choice-active' : ''}`,
+                  onClick: () => controller.setMaxVisible(value),
+                },
+                String(value),
+              ),
             ),
           ),
         ),
-      ),
-      h('p', { className: 'dnh-cfg-hint' }, t('config.hint')),
-      h(
-        'div',
-        { className: 'dnh-cfg-row' },
-        h('span', { className: 'dnh-cfg-label' }, t('config.entryWidth')),
+        h('p', { className: 'dnt-hint' }, t('config.hint')),
         h(
           'div',
-          { className: 'dnh-cfg-width' },
-          h('input', {
-            type: 'range',
-            min: MIN_ENTRY_WIDTH,
-            max: MAX_ENTRY_WIDTH,
-            step: WIDTH_STEP,
-            value: entryWidth,
-            'aria-label': t('config.entryWidth'),
-            onChange: (event) => controller.setEntryWidth(Number(event.target.value)),
-          }),
-          h('span', { className: 'dnh-cfg-value' }, t('config.widthValue').replace('{width}', String(entryWidth))),
+          { className: 'dnt-row-inline' },
+          h('span', { className: 'dnt-label' }, t('config.entryWidth')),
+          h(
+            'div',
+            { className: 'dnh-cfg-width' },
+            h('input', {
+              type: 'range',
+              min: MIN_ENTRY_WIDTH,
+              max: MAX_ENTRY_WIDTH,
+              step: WIDTH_STEP,
+              value: entryWidth,
+              'aria-label': t('config.entryWidth'),
+              onChange: (event) => controller.setEntryWidth(Number(event.target.value)),
+            }),
+            h('span', { className: 'dnh-cfg-value' }, t('config.widthValue').replace('{width}', String(entryWidth))),
+          ),
+        ),
+        h('p', { className: 'dnt-hint' }, t('config.widthHint')),
+      ),
+      h(
+        'div',
+        { className: 'dnt-group' },
+        h('h4', { className: 'dnt-group-title' }, t('config.groupShortcuts')),
+        h('p', { className: 'dnt-hint' }, t('config.shortcuts')),
+      ),
+      h(
+        'div',
+        { className: 'dnt-footer' },
+        h(
+          'button',
+          {
+            type: 'button',
+            className: 'dnt-link',
+            onClick: () => {
+              controller.setMaxVisible(DEFAULT_VISIBLE);
+              controller.setEntryWidth(DEFAULT_ENTRY_WIDTH);
+            },
+          },
+          t('config.reset'),
         ),
       ),
-      h('p', { className: 'dnh-cfg-hint' }, t('config.widthHint')),
-      h('p', { className: 'dnh-cfg-hint' }, t('config.shortcuts')),
-      ...extras.map((Extra, index) => h(Extra, { key: `extra-${index}` })),
     );
   };
 }
@@ -128,8 +150,13 @@ function createNavIcon(React) {
   };
 }
 
-/** Bottom history strip: arrows, the visible window of pages and the n/m counter. */
-function createNavBar(React, controller, fallbackT) {
+/**
+ * Bottom history strip: arrows, the visible window of pages and the n/m counter.
+ * `gate` carries the tool's on/off state: when the navigation tool is switched
+ * off the strip renders nothing, but the slot stays registered so flipping the
+ * switch back on restores it without a reload.
+ */
+function createNavBar(React, controller, fallbackT, gate) {
   const h = React.createElement;
   const NavIcon = createNavIcon(React);
   // The ref callback is created once so React only calls it on mount/unmount;
@@ -167,6 +194,7 @@ function createNavBar(React, controller, fallbackT) {
   };
   return function NavBar(props) {
     const t = props && typeof props.t === 'function' ? props.t : fallbackT;
+    const [enabled, setEnabled] = React.useState(() => (gate ? gate.enabled() : true));
     const [snapshot, setSnapshot] = React.useState(controller.getSnapshot());
     React.useEffect(() => {
       let alive = true;
@@ -174,12 +202,16 @@ function createNavBar(React, controller, fallbackT) {
         if (alive) setSnapshot(controller.getSnapshot());
       };
       const off = controller.subscribe(refresh);
+      const offGate = gate ? gate.subscribe(() => setEnabled(gate.enabled())) : null;
       refresh();
       return () => {
         alive = false;
         off();
+        if (typeof offGate === 'function') offGate();
       };
     }, []);
+
+    if (!enabled) return null;
 
     const mac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/i.test(navigator.platform || '');
     const backKey = mac ? '⌘[' : 'Alt+←';
@@ -270,4 +302,4 @@ function createNavBar(React, controller, fallbackT) {
   };
 }
 
-export { createConfigSection, createNavIcon, createNavBar };
+export { createNavHistorySettings, createNavBar };

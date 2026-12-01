@@ -21,6 +21,7 @@ export function resetStorage() {
 }
 export { storage };
 
+const documentListeners = new Map();
 export const documentStub = {
   createElement: () => ({
     setAttribute() {},
@@ -28,6 +29,18 @@ export const documentStub = {
     textContent: '',
   }),
   head: { appendChild() {} },
+  addEventListener: (type, listener) => {
+    documentListeners.set(type, listener);
+  },
+  removeEventListener: (type) => {
+    documentListeners.delete(type);
+  },
+  /** Fire one captured listener the way a real document would. */
+  dispatch: (type, event) => {
+    const listener = documentListeners.get(type);
+    if (typeof listener === 'function') listener(event);
+  },
+  listenerCount: (type) => (documentListeners.has(type) ? 1 : 0),
 };
 
 export const windowStub = {
@@ -38,6 +51,45 @@ export const windowStub = {
 globalThis.window = windowStub;
 globalThis.document = documentStub;
 globalThis.localStorage = localStorageStub;
+
+/** Collect every element node (string or component type) matching `predicate`. */
+export function findAll(tree, predicate, out = []) {
+  if (!Array.isArray(tree)) return out;
+  const isNode = typeof tree[0] === 'string' || typeof tree[0] === 'function';
+  if (isNode) {
+    if (!predicate || predicate(tree)) out.push(tree);
+    for (let index = 1; index < tree.length; index += 1) {
+      if (Array.isArray(tree[index])) findAll(tree[index], predicate, out);
+    }
+    return out;
+  }
+  /* A plain children array: its first entry is a child, not an element type. */
+  for (const child of tree) {
+    if (Array.isArray(child)) findAll(child, predicate, out);
+  }
+  return out;
+}
+
+/**
+ * Render one slot component and unwrap gate wrappers (a component that renders
+ * another component) until a real element comes back.
+ */
+export function renderComponent(component, props) {
+  let tree = component(props);
+  for (let guard = 0; guard < 6; guard += 1) {
+    if (Array.isArray(tree) && typeof tree[0] === 'function') {
+      tree = tree[0](tree[1]);
+      continue;
+    }
+    break;
+  }
+  return tree;
+}
+
+/** Render a component-type node found by `findAll`. */
+export function renderNode(node) {
+  return typeof node[0] === 'function' ? node[0](node[1]) : node;
+}
 
 /** Evaluate the generated browser bundle and return its registration + module. */
 export function loadBundle() {

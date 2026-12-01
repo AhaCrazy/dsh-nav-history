@@ -162,8 +162,11 @@ function createPresetSettingsBlock(React, controller, t) {
     const tr = props && typeof props.t === 'function' ? props.t : t;
     const [, bump] = React.useState(0);
     const [confirming, setConfirming] = React.useState(false);
+    const [recording, setRecording] = React.useState(null);
+    const [recordError, setRecordError] = React.useState('');
 
     React.useEffect(() => controller.subscribe(() => bump((value) => value + 1)), []);
+    React.useEffect(() => controller.subscribeShortcuts(() => bump((value) => value + 1)), []);
 
     React.useEffect(() => {
       if (!confirming) return undefined;
@@ -171,10 +174,153 @@ function createPresetSettingsBlock(React, controller, t) {
       return () => clearTimeout(timer);
     }, [confirming]);
 
+    /* Keyboard recorder. While it is active the host suppresses its own
+     * shortcut dispatch, so the next complete chord is captured here instead of
+     * firing the action it is currently bound to. */
+    React.useEffect(() => {
+      if (recording === null) return undefined;
+      const slot = recording;
+      const stop = () => {
+        setRecording(null);
+        setRecordError('');
+      };
+      controller.beginShortcutRecording();
+      const onKeyDown = (event) => {
+        if (!event || typeof event !== 'object') return;
+        const code = typeof event.code === 'string' ? event.code : '';
+        if (event.key === 'Escape') {
+          if (event.preventDefault) event.preventDefault();
+          if (event.stopPropagation) event.stopPropagation();
+          stop();
+          return;
+        }
+        if (!code || /^(Control|Alt|Shift|Meta)(Left|Right)$/.test(code)) return;
+        if (event.isComposing || event.defaultPrevented) return;
+        if (event.preventDefault) event.preventDefault();
+        if (event.stopPropagation) event.stopPropagation();
+        const modifiers = [];
+        if (event.ctrlKey) modifiers.push('control');
+        if (event.altKey) modifiers.push('alt');
+        if (event.shiftKey) modifiers.push('shift');
+        if (event.metaKey) modifiers.push('meta');
+        if (modifiers.length === 0) {
+          setRecordError(tr('config.needModifier'));
+          return;
+        }
+        const info = controller.describeShortcut({ code, modifiers });
+        if (!info || !info.binding) {
+          setRecordError(tr('config.shortcutUnavailable'));
+          return;
+        }
+        if (info.issue) {
+          setRecordError(tr(`config.issue.${info.issue}`));
+          return;
+        }
+        const conflicts = Array.isArray(info.conflicts) ? info.conflicts : [];
+        if (conflicts.length > 0) {
+          setRecordError(mpWithVars(tr, 'config.shortcutConflict', { names: conflicts.join(', ') }));
+          return;
+        }
+        stop();
+        const task = controller.setSlotShortcut(slot, info.binding);
+        if (task && typeof task.then === 'function') {
+          task.then((result) => {
+            if (!result || result.status !== 'saved') controller.notify(tr('config.shortcutFailed'));
+          }, () => controller.notify(tr('config.shortcutFailed')));
+        }
+      };
+      const onBlur = () => stop();
+      const dom = typeof document !== 'undefined' ? document : null;
+      const win = typeof window !== 'undefined' ? window : null;
+      if (dom && typeof dom.addEventListener === 'function') dom.addEventListener('keydown', onKeyDown, true);
+      if (win && typeof win.addEventListener === 'function') win.addEventListener('blur', onBlur);
+      return () => {
+        if (dom && typeof dom.removeEventListener === 'function') dom.removeEventListener('keydown', onKeyDown, true);
+        if (win && typeof win.removeEventListener === 'function') win.removeEventListener('blur', onBlur);
+        controller.endShortcutRecording();
+      };
+    }, [recording]);
+
     const state = controller.getSnapshot();
     const slots = orderedPresetSlots(state);
 
-    const items = slots.map((slot) => {
+    /** The slot's current binding as the host reports it (keys, default state). */
+    const shortcutValue = (slot) => {
+      const row = controller.slotShortcut(slot);
+      if (!row) return null;
+      const keys = Array.isArray(row.keys) ? row.keys.join('') : '';
+      return { row, keys };
+    };
+
+    const shortcutControl = (slot) => {
+      const value = shortcutValue(slot);
+      const isRecording = recording === slot;
+      const bound = value !== null && value.keys !== '';
+      const children = [
+        h('button', {
+          key: 'keys',
+          type: 'button',
+          className: `dmp-key${isRecording ? ' dmp-key-recording' : ''}`,
+          title: isRecording ? tr('config.recordingHint') : tr('config.shortcutRecord'),
+          'aria-label': tr('config.shortcutRecord'),
+          'aria-pressed': isRecording ? 'true' : undefined,
+          onClick: () => {
+            setRecordError('');
+            setRecording(isRecording ? null : slot);
+          },
+        }, isRecording ? tr('config.recording') : (bound ? value.keys : tr('config.unbound'))),
+      ];
+      if (bound && !isRecording) {
+        children.push(h('button', {
+          key: 'clear',
+          type: 'button',
+          className: 'dmp-icon-btn',
+          title: tr('config.clearShortcut'),
+          'aria-label': tr('config.clearShortcut'),
+          onClick: () => {
+            const task = controller.clearSlotShortcut(slot);
+            if (task && typeof task.catch === 'function') task.catch(() => {});
+          },
+        }, '✕'));
+      }
+      if (!isRecording && value !== null && value.row.modified) {
+        children.push(h('button', {
+          key: 'reset',
+          type: 'button',
+          className: 'dmp-icon-btn',
+          title: tr('config.resetShortcut'),
+          'aria-label': tr('config.resetShortcut'),
+          onClick: () => {
+            const task = controller.resetSlotShortcut(slot);
+            if (task && typeof task.catch === 'function') task.catch(() => {});
+          },
+        }, '↺'));
+      }
+      return h('span', { key: 'shortcut', className: 'dmp-shortcut' }, children);
+    };
+
+    const moveControl = (slot, index) => h('span', { key: 'move', className: 'dmp-move' }, [
+      h('button', {
+        key: 'up',
+        type: 'button',
+        className: 'dmp-icon-btn',
+        title: tr('config.moveUp'),
+        'aria-label': tr('config.moveUp'),
+        disabled: index === 0,
+        onClick: () => controller.moveSlot(slot, -1),
+      }, '↑'),
+      h('button', {
+        key: 'down',
+        type: 'button',
+        className: 'dmp-icon-btn',
+        title: tr('config.moveDown'),
+        'aria-label': tr('config.moveDown'),
+        disabled: index === slots.length - 1,
+        onClick: () => controller.moveSlot(slot, 1),
+      }, '↓'),
+    ]);
+
+    const items = slots.map((slot, index) => {
       const preset = state.slots[String(slot)];
       const meta = preset.effort
         ? `${preset.model} · ${preset.effort}`
@@ -195,6 +341,8 @@ function createPresetSettingsBlock(React, controller, t) {
           },
         }),
         h('span', { key: 'meta', className: 'dmp-cfg-meta', title: meta }, meta),
+        shortcutControl(slot),
+        moveControl(slot, index),
         h('button', {
           key: 'delete',
           type: 'button',
@@ -205,11 +353,11 @@ function createPresetSettingsBlock(React, controller, t) {
     });
 
     const clearRow = slots.length > 0
-      ? h('div', { key: 'clear', className: 'dmp-cfg-row' }, [
+      ? h('div', { key: 'clear', className: 'dnt-footer' }, [
         h('button', {
           key: 'button',
           type: 'button',
-          className: 'dmp-link',
+          className: 'dnt-link',
           onClick: () => {
             if (confirming) {
               setConfirming(false);
@@ -223,36 +371,43 @@ function createPresetSettingsBlock(React, controller, t) {
       : null;
 
     return h('div', {
-      className: 'dmp-settings',
+      className: 'dnt-settings',
       'data-dsh-nav-history': 'model-presets-settings',
       'aria-label': tr('config.title'),
     }, [
-      h('h4', { key: 'title', className: 'dmp-settings-title' }, tr('config.title')),
-      h('p', { key: 'desc', className: 'dmp-desc' }, tr('config.desc')),
-      slots.length === 0
-        ? h('p', { key: 'none', className: 'dmp-hint' }, tr('config.none'))
-        : h('div', { key: 'list', className: 'dmp-cfg-list' }, items),
-      h('div', { key: 'remember', className: 'dmp-cfg-row' }, [
-        h('span', { key: 'label', className: 'dmp-cfg-label' }, tr('config.remember')),
-        h(PresetSwitch, {
-          key: 'switch',
-          checked: state.rememberEffort,
-          label: tr('config.remember'),
-          onChange: (value) => controller.setRemember(value),
-        }),
+      h('div', { key: 'slots', className: 'dnt-group' }, [
+        h('h4', { key: 'title', className: 'dnt-group-title' }, tr('config.groupSlots')),
+        slots.length === 0
+          ? h('p', { key: 'none', className: 'dmp-hint' }, tr('config.none'))
+          : h('div', { key: 'list', className: 'dmp-cfg-list' }, items),
+        recordError === ''
+          ? null
+          : h('p', { key: 'recordError', className: 'dmp-error', role: 'status' }, recordError),
       ]),
-      h('p', { key: 'rememberHint', className: 'dmp-hint' }, tr('config.rememberHint')),
-      h('div', { key: 'toast', className: 'dmp-cfg-row' }, [
-        h('span', { key: 'label', className: 'dmp-cfg-label' }, tr('config.toast')),
-        h(PresetSwitch, {
-          key: 'switch',
-          checked: state.showToast,
-          label: tr('config.toast'),
-          onChange: (value) => controller.setShowToast(value),
-        }),
+      h('div', { key: 'behavior', className: 'dnt-group' }, [
+        h('h4', { key: 'title', className: 'dnt-group-title' }, tr('config.groupBehavior')),
+        h('div', { key: 'remember', className: 'dmp-cfg-row' }, [
+          h('span', { key: 'label', className: 'dmp-cfg-label' }, tr('config.remember')),
+          h(PresetSwitch, {
+            key: 'switch',
+            checked: state.rememberEffort,
+            label: tr('config.remember'),
+            onChange: (value) => controller.setRemember(value),
+          }),
+        ]),
+        h('p', { key: 'rememberHint', className: 'dmp-hint' }, tr('config.rememberHint')),
+        h('div', { key: 'toast', className: 'dmp-cfg-row' }, [
+          h('span', { key: 'label', className: 'dmp-cfg-label' }, tr('config.toast')),
+          h(PresetSwitch, {
+            key: 'switch',
+            checked: state.showToast,
+            label: tr('config.toast'),
+            onChange: (value) => controller.setShowToast(value),
+          }),
+        ]),
+        h('p', { key: 'hint', className: 'dmp-hint' }, tr('config.shortcutsHint')),
       ]),
       clearRow,
-      h('p', { key: 'hint', className: 'dmp-hint' }, tr('config.shortcutsHint')),
     ]);
   };
 }

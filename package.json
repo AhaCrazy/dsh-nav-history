@@ -1,6 +1,6 @@
 {
   "name": "dsh-nav-history",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "type": "module",
   "description": "DeepSeek Harness plugin toolkit: global back/forward navigation across whole-page panels and sessions, Alt+Up/Down jumps between user messages, plus named model + reasoning-effort presets with rebindable shortcuts and per-model effort memory.",
   "keywords": [
@@ -30,7 +30,7 @@
   },
   "meta": {
     "title": "Nav History",
-    "description": "全局后退/前进，记录访问过的会话与整页面板；Alt+↑/↓ 在用户消息之间快速定位；常用模型配置与按模型记忆思考档位。"
+    "description": "全局后退/前进，记录访问过的会话与整页面板；Alt+↑/↓ 在用户消息之间快速定位；常用模型配置与按模型记忆思考档位。以工具集形式呈现，每项能力可单独开关与配置。"
   },
   "main": "index.js",
   "exports": {
@@ -62,6 +62,6 @@
   },
   "scripts": {
     "build": "node scripts/build.mjs",
-    "test": "node scripts/build.mjs --check && node --test tests/history.test.mjs tests/conversation.test.mjs tests/apply.test.mjs tests/insets.test.mjs tests/model-presets-engine.test.mjs tests/model-presets-storage.test.mjs tests/model-presets-apply.test.mjs tests/build.test.mjs"
+    "test": "node scripts/build.mjs --check && node --test tests/history.test.mjs tests/conversation.test.mjs tests/apply.test.mjs tests/insets.test.mjs tests/toolset.test.mjs tests/model-presets-engine.test.mjs tests/model-presets-controller.test.mjs tests/model-presets-storage.test.mjs tests/model-presets-apply.test.mjs tests/build.test.mjs"
   }
 }

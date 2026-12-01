@@ -82,6 +82,39 @@ function orderedPresetSlots(state) {
     .sort((left, right) => left - right);
 }
 
+/**
+ * The nearest occupied slot in one direction, or null at the edge. Reordering
+ * walks occupied slots only, so gaps left by deletions never become rows.
+ */
+function neighborSlot(state, slot, delta) {
+  const occupied = orderedPresetSlots(state);
+  const index = occupied.indexOf(Number(slot));
+  if (index < 0) return null;
+  const target = index + (delta < 0 ? -1 : 1);
+  if (target < 0 || target >= occupied.length) return null;
+  return occupied[target];
+}
+
+/**
+ * Swap the presets of two slots; every other slot keeps its position. Slot
+ * numbers are positional identities (their shortcut defaults follow the
+ * number), so a reorder moves content between them and never renames a slot.
+ */
+function swapPresetSlots(state, left, right) {
+  const first = presetSlotKey(left);
+  const second = presetSlotKey(right);
+  if (first === null || second === null || first === second) return state;
+  const leftPreset = state.slots[first];
+  const rightPreset = state.slots[second];
+  if (leftPreset === undefined && rightPreset === undefined) return state;
+  const slots = { ...state.slots };
+  delete slots[first];
+  delete slots[second];
+  if (rightPreset !== undefined) slots[first] = rightPreset;
+  if (leftPreset !== undefined) slots[second] = leftPreset;
+  return { ...state, slots };
+}
+
 /** Immutable write of one slot. */
 function setPreset(state, slot, preset) {
   const key = presetSlotKey(slot);
@@ -176,6 +209,8 @@ export {
   normalizePresetState,
   firstEmptyPresetSlot,
   orderedPresetSlots,
+  neighborSlot,
+  swapPresetSlots,
   setPreset,
   removePresetSlot,
   clearPresets,

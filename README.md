@@ -1,6 +1,6 @@
 # dsh-nav-history
 
-DSH（DeepSeek Harness）Web GUI 的**全局后退 / 前进**插件，同时也是一个**小工具集**：除了导航历史，它还内置「常用模型配置」——把常用的「模型 + 思考档位」存成一键槽位，并记住每个模型上次的思考档位。
+DSH（DeepSeek Harness）Web GUI 的**全局后退 / 前进**插件，同时也是一个**小工具集**：除了导航历史，它还内置「常用模型配置」——把常用的「模型 + 思考档位」存成一键槽位，并记住每个模型上次的思考档位。两项能力在插件详情页里以**工具集**形式呈现：先看工具列表，点进去再改该工具的设置，并且可以单独开关（1.1.0 起）。
 
 第一块能力：像浏览器一样，记住你去过的每一个"页面"——包括会话（含 Agent Teams 的成员会话 / 子智能体会话）和各种插件开启的整页面板（插件市场、任务、自定义插件页……），一键回到上一个位置。
 
@@ -78,25 +78,31 @@ dsh plugin --profile desktop add ./dsh-nav-history
 
 ## 配置
 
-**设置 → 插件 → dsh-nav-history → 导航栏**：
+插件详情页里是一张**工具集**卡片：先选工具，再改该工具的设置。
+
+**工具集 → 导航历史**：
 
 - **最多显示条目数**：1–7（硬限制，越界值会被夹紧）；默认 3。
 - **每个页面的最大宽度**：64–320 px（滑块，按 8 px 步进；越界值会被夹紧，默认 160 px）。标题超出部分省略显示。
 - 设为 1 时只显示当前页面；大于 1 时显示当前页面前后的页面。
 - 配置即时生效，并按浏览器保存在 localStorage（键 `dsh.nav-history.settings.v1`）。
 
-同一张卡片下方是**模型常用配置**区块：
+**工具集 → 常用模型配置**：
 
 - 槽位列表：改名、删除、清空；模型与档位在输入框的模型菜单里「保存当前设置」，不另配一套选择器；
+- **排序**：每行的 ↑ / ↓ 把该槽位与相邻槽位互换（快捷键跟槽位号走，所以交换后默认键也随之改变）；
+- **每个槽位可单独配快捷键**：点快捷键胶囊开始录制（默认 `Alt+Shift+槽位号`），`✕` 清除绑定、`↺` 恢复默认；录制时宿主会暂停快捷键派发，冲突与保留组合会被拦下并提示；
 - **切换模型时恢复该模型上次的档位**：默认开启；关闭后一律使用模型默认档位（DSH 原生行为）；
 - **快捷键切换后显示提示**：默认开启；
-- 槽位与记忆保存在 localStorage（键 `dsh.model-presets.v1`）。
+- 槽位与记忆保存在 localStorage（键 `dsh.model-presets.v1`），快捷键绑定由 DSH 的快捷键服务持久化（`keybindings.json`）。
+
+工具列表每行右侧的开关可以单独停用一项能力（状态与开关值保存在 `dsh.nav-history.tools.v1`）；停用只影响界面入口、快捷键与档位恢复，配置本身保留，随时可以点进工具页修改。
 
 ## 快捷键
 
 - 默认：Windows `Alt+←` / `Alt+→`；macOS `⌘[` / `⌘]`；
 - 消息定位：Windows / macOS `Alt+↑` / `Alt+↓`（macOS 即 `Option+↑/↓`）；
-- 常用模型配置：`Alt+Shift+1…9` 切到槽位 ①…⑨，`Alt+Shift+↑` / `Alt+Shift+↓` 提高 / 降低思考档位（均为桌面端默认键，可改）；
+- 常用模型配置：`Alt+Shift+1…9` 切到槽位 ①…⑨，`Alt+Shift+↑` / `Alt+Shift+↓` 提高 / 降低思考档位（均为桌面端默认键）；槽位键可在「工具集 → 常用模型配置」的每一行里直接录制、清除或恢复默认；
 - Web 与 Linux 默认不绑定（方向键在那些平台属于保留键），可在 **设置 → 通用 → 快捷键** 中手动分配；
 - 焦点在输入框时同样生效，且不会使输入框失去焦点；代价是该组合键在输入框中不再执行编辑器的段落移动（如仍想保留段落移动，可在设置中把消息定位改到别的键）。
 - 若要改键：设置 → 通用 → 快捷键 → 查看，搜索「后退 / 前进 / 上一条用户消息」。
@@ -109,6 +115,7 @@ dsh plugin --profile desktop add ./dsh-nav-history
 - 无历史或到栈顶 / 栈底时按钮置灰。
 - 未跟踪会话内的 view 页签（对话 / 轨迹）切换，也不跟踪滚动位置。
 - 常用模型配置只作用于**当前会话**，与原生模型菜单一致；子会话（subagent）不可切换，会给出提示。
+- 工具集卡片里的开关只控制该能力是否在界面上生效（底栏、模型菜单、快捷键、档位恢复），配置本身会保留；关掉后仍可点进工具页查看和修改。
 - 档位恢复是"观察到模型变化后补一次选择"：首次打开会话只记账、不会主动改档位；网络极慢时可能看到档位标签闪一下再落回。
 - 切换会走宿主 `selectModel`，因此也会顺带更新 DSH 的「新会话默认模型」配置——这是 DSH 既有行为，不是本插件的记忆机制。
 
@@ -116,6 +123,7 @@ dsh plugin --profile desktop add ./dsh-nav-history
 
 ```js
 window.__dshNavHistory.dump()          // 当前历史栈
+window.__dshNavHistory.tools.snapshot() // 两个工具各自的开关状态
 window.__dshNavHistory.presets.dump()  // 槽位、记忆开关、当前会话
 window.__dshNavHistory.presets.diag()  // modelDirectories / shortcuts 等客户端服务是否可达
 window.__dshNavHistory.presets.apply(3) // 等价于点第 ③ 个槽位
@@ -123,6 +131,7 @@ window.__dshNavHistory.presets.apply(3) // 等价于点第 ③ 个槽位
 
 ## 更新记录
 
+- **1.1.0**：插件详情页改为**工具集**：顶部是工具列表（图标、名称、动态摘要、状态、开关），点进去是单个工具的设置页（面包屑返回、Esc 返回），不再把所有配置堆在一张卡里；新增按工具独立开关（`nav-history` / `model-presets`，关掉会停用对应的底栏、模型菜单、快捷键与档位恢复），状态分为运行中 / 已停用 / 待配置 / 不可用；**常用模型配置的槽位支持 ↑/↓ 调整顺序**，并可为**每个槽位单独录制、清除或恢复默认快捷键**（默认 `Alt+Shift+槽位号`，录制时暂停宿主快捷键派发，写入前做保留/冲突校验）；修复配置卡文案显示为 `config.*` 原始 key 的问题（DSH 的 locale 契约是扁平 `Record<key, string>`，而 `src/locales.js` 曾把 `config` 写成嵌套对象，`dict['config.title']` 查不到就回退成 key；现已展开为扁平 key 并加了字典形状测试）；新增 toolset 的纯逻辑 / 存储 / 渲染测试与控制器快捷键 API 测试。
 - **1.0.0**：并入「常用模型配置」：9 个可命名槽位、`Alt+Shift+1…9` 与 `Alt+Shift+↑/↓` 快捷键、按模型记忆思考档位（切回模型时恢复上次显式选择的档位，切换不再被重置回默认），配置块并入插件详情页原有的卡片；新增 model-presets 的纯逻辑 / 存储 / 装配三组测试。
 - **0.4.2**：修复两处问题。一是导航条在切换到有固定侧栏的界面后（例如 Bot 模式的左侧列表、右侧面板）会被侧栏压住一部分，现在导航条会实时测量主内容区的位置并自动让开，侧栏出现、收起、切换模式或拖动宽度时都保持对齐，量不到位置或窗口过窄时保持原样。二是侧边栏打开、原生消息定位栏被隐藏时，`Alt+↑` 走到对话最顶部会卡住，现在能正常触发「加载更早」。
 - **0.4.1**：消息定位改为复用右侧原生 TurnNavigator——快捷键激活相邻的 mark，与鼠标点击小杠同一条原生路径（未加载回合会按需加载、精确对齐、更新阅读位置），不再用 `scrollTop` 近似，并移除自定义高亮；同时支持焦点位于输入框时触发，且不改变焦点（该组合键在输入框中不再执行编辑器的段落移动）。
@@ -153,12 +162,30 @@ src/
   history.js    与 UI 无关的历史栈控制器（可单测）
   conversation.js  会话内「上一条 / 下一条用户消息」定位（激活原生 TurnNavigator 相邻 mark）
   shortcuts.js  快捷键注册、鼠标侧键
-  view.js       底栏与配置卡的 React 组件工厂
+  view.js       底栏与「导航历史」工具设置页的 React 组件工厂
   model-presets/    常用模型配置：constants / locales / styles / utils / engine（纯逻辑）/ storage / controller / shortcuts / view
+  toolset/      工具集：constants / locales / styles / storage / store（开关状态）/ routing（纯逻辑）/ view（列表与工具页）
   apply.js      组装模块并注册进 DSH 上下文
 scripts/build.mjs  零依赖打包：拼装为 window.__ModuleLoader__ 形式的 client.js
 ```
 
-工具集约定：一个 bundle 只能有一张插件详情配置卡（配置槽按包名 keyed），所以新的能力以「配置区块」的形式追加到 `src/view.js` 的 `createConfigSection(..., extraSections)`；`src/model-presets/` 是第一个以这种方式接入的能力，后续能力照此新增自己的目录并加入 `scripts/build.mjs` 的模块清单。
+工具集约定：一个 bundle 只能有一张插件详情配置卡（配置槽按包名 keyed），所以卡内部做了列表 ⇄ 工具页两级。新增能力时，在自己的目录里导出三样东西——设置页组件（只画设置本身，不画标题）、`status()`（运行中 / 待配置 / 不可用）、以及摘要用的 `summaryVars()`——然后在 `src/apply.js` 的工具定义数组里登记一项：
+
+```js
+{
+  id: 'my-tool',
+  order: 30,
+  Icon: createToolIcon(React, 'my-tool'),
+  titleKey: 'tool.my.title',
+  descKey: 'tool.my.desc',
+  summaryKey: 'tool.my.summary',
+  summaryVars: () => ({ count: 0 }),
+  status: () => STATUS_RUNNING,
+  subscribe: (listener) => myController.subscribe(listener),
+  Settings: MySettings,
+}
+```
+
+工具的开关状态由 `src/toolset/store.js` 统一存进 `dsh.nav-history.tools.v1`；界面侧的入口用 `createToolGate(React, Component, gate)` 包一层，快捷键等副作用用 `installGated(gate, install)` 安装/卸载。新工具的开关键默认是开启的（存储里没有该 id 即视为开启），所以升级不会把已有能力关掉。新文件记得加进 `scripts/build.mjs` 的模块清单。
 
 `client.js` 是生成产物（不要手改）；DSH 客户端加载器只接受单个普通脚本，所以构建脚本把 `src/` 下的 ES 模块按依赖顺序内联进 loader factory，再交给 `createClientModule(React)`。

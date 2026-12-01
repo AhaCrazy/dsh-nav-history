@@ -5,7 +5,7 @@ window.__ModuleLoader__.load({
     const React = require('react');
   const NS = 'nav-history';
   const PKG = 'dsh-nav-history';
-  const VERSION = '1.0.0';
+  const VERSION = '1.1.0';
   /** Prefix every shortcut title so the commands are easy to find in the shortcut list. */
   const LABEL_PREFIX = 'Nav History: ';
   const LIMIT = 100;
@@ -25,47 +25,54 @@ window.__ModuleLoader__.load({
   /** Client services this plugin reads; kept next to the constants for one place to change. */
   const INJECT = ['slots', 'locale', 'layout', 'uiWorkspace', 'sessions', 'shortcuts'];
 
+  /**
+   * Bilingual copy for the navigation tool and its settings page.
+   *
+   * DSH's locale contract is a flat `Record<key, template>` map — `lookup()` does
+   * `dict[key]`, there is no nested-object flattening. Nested groups such as
+   * `config: { title }` therefore translate to the key itself, which is exactly
+   * how this card once displayed raw `config.*` strings. Keep every key flat.
+   */
   const zh = {
     back: '后退',
     forward: '前进',
     empty: '暂无历史',
-    label: '页面历史',
     bar: '页面历史导航',
-    hint: 'Alt+← / Alt+→',
     count: '{index}/{total}',
     prevMessage: '上一条用户消息',
     nextMessage: '下一条用户消息',
-    config: {
-      title: '导航栏',
-      desc: '控制底部页面历史导航条最多同时显示多少个页面。',
-      maxVisible: '最多显示条目数',
-      hint: '设为 1 时只显示当前页面；大于 1 时显示当前页面前后的页面，可直接点击跳转。可选范围 1–7。',
-      entryWidth: '每个页面的最大宽度',
-      widthValue: '{width} px',
-      widthHint: '限制每个页面记录在导航条中的最大宽度，超出部分省略。可选范围 64–320 像素。',
-      shortcuts: '「后退 / 前进 / 上一条用户消息 / 下一条用户消息」快捷键可在 设置 → 通用 → 快捷键 中查看和修改。',
-    },
+
+    'config.title': '导航历史',
+    'config.groupDisplay': '显示',
+    'config.groupShortcuts': '快捷键',
+    'config.reset': '恢复默认',
+    'config.maxVisible': '最多显示条目数',
+    'config.hint': '设为 1 时只显示当前页面；大于 1 时显示当前页面前后的页面，可直接点击跳转。可选范围 1–7。',
+    'config.entryWidth': '每个页面的最大宽度',
+    'config.widthValue': '{width} px',
+    'config.widthHint': '限制每个页面记录在导航条中的最大宽度，超出部分省略。可选范围 64–320 像素。',
+    'config.shortcuts': '「后退 / 前进 / 上一条用户消息 / 下一条用户消息」快捷键可在 设置 → 通用 → 快捷键 中查看和修改。',
   };
+
   const en = {
     back: 'Back',
     forward: 'Forward',
     empty: 'No history',
-    label: 'History',
     bar: 'Navigation history',
-    hint: 'Alt+Left / Alt+Right',
     count: '{index}/{total}',
     prevMessage: 'Previous user message',
     nextMessage: 'Next user message',
-    config: {
-      title: 'Navigation bar',
-      desc: 'How many pages the bottom history strip shows at once.',
-      maxVisible: 'Maximum visible entries',
-      hint: 'Set to 1 to show only the current page. Above 1 the strip also shows neighbouring pages you can click. Allowed range: 1–7.',
-      entryWidth: 'Maximum width per page',
-      widthValue: '{width} px',
-      widthHint: 'Caps how wide one page entry may grow in the strip; longer titles are truncated. Allowed range: 64–320 px.',
-      shortcuts: 'The Back / Forward / Previous message / Next message shortcuts can be viewed and rebound in Settings → General → Shortcuts.',
-    },
+
+    'config.title': 'Navigation history',
+    'config.groupDisplay': 'Display',
+    'config.groupShortcuts': 'Shortcuts',
+    'config.reset': 'Restore defaults',
+    'config.maxVisible': 'Maximum visible entries',
+    'config.hint': 'Set to 1 to show only the current page. Above 1 the strip also shows neighbouring pages you can click. Allowed range: 1–7.',
+    'config.entryWidth': 'Maximum width per page',
+    'config.widthValue': '{width} px',
+    'config.widthHint': 'Caps how wide one page entry may grow in the strip; longer titles are truncated. Allowed range: 64–320 px.',
+    'config.shortcuts': 'The Back / Forward / Previous message / Next message shortcuts can be viewed and rebound in Settings → General → Shortcuts.',
   };
 
   const CSS = `
@@ -176,44 +183,6 @@ window.__ModuleLoader__.load({
       padding-left: 10px;
       font-variant-numeric: tabular-nums;
       opacity: 0.6;
-    }
-    .dnh-cfg {
-      box-sizing: border-box;
-      display: flex;
-      flex-direction: column;
-      gap: 10px;
-      padding: 14px 16px;
-      border: 1px solid var(--dsw-alias-border-l1);
-      border-radius: 10px;
-      background: var(--dsw-alias-bg-layer-1);
-    }
-    .dnh-cfg-title {
-      margin: 0;
-      font-size: 14px;
-      line-height: 1.3;
-      font-weight: 600;
-      color: var(--dsw-alias-label-primary);
-    }
-    .dnh-cfg-desc,
-    .dnh-cfg-hint {
-      margin: 0;
-      font-size: 12px;
-      line-height: 1.6;
-      color: var(--dsw-alias-label-secondary);
-    }
-    .dnh-cfg-hint {
-      opacity: 0.85;
-    }
-    .dnh-cfg-row {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 12px;
-      flex-wrap: wrap;
-    }
-    .dnh-cfg-label {
-      font-size: 12.5px;
-      color: var(--dsw-alias-label-primary);
     }
     .dnh-cfg-choices {
       display: inline-flex;
@@ -430,6 +399,959 @@ window.__ModuleLoader__.load({
     } catch (error) {
       // storage quota / privacy mode: settings stay in memory only
     }
+  }
+
+  /** Stable ids of the tools this bundle exposes. Never reuse one for another feature. */
+  const TOOL_NAV = 'nav-history';
+  const TOOL_PRESETS = 'model-presets';
+
+  /**
+   * Persisted enable map. A missing entry means "enabled", so a tool added in a
+   * later version shows up for users who already have a stored map.
+   */
+  const TOOLS_KEY = 'dsh.nav-history.tools.v1';
+
+  /** Status vocabulary shared by the tool definitions and the toolset card. */
+  const STATUS_RUNNING = 'running';
+  const STATUS_DISABLED = 'disabled';
+  const STATUS_NEEDS_CONFIG = 'needs-config';
+  const STATUS_UNAVAILABLE = 'unavailable';
+
+  /**
+   * Toolset-level copy. Tool titles, descriptions and summaries live here instead
+   * of in each tool's own dictionary so the list can render without asking every
+   * tool for a translator. `{count}`, `{enabled}` and tool-specific placeholders
+   * are replaced by the card.
+   */
+  const toolZh = {
+    'tools.title': '工具集',
+    'tools.desc': '本插件的每项能力都可以单独开关与配置',
+    'tools.count': '{count} 个工具 · {enabled} 个运行中',
+    'tools.back': '工具集',
+    'tools.open': '打开配置',
+    'tools.switchNamed': '启用「{name}」',
+
+    'tools.status.running': '运行中',
+    'tools.status.disabled': '已停用',
+    'tools.status.needsConfig': '待配置',
+    'tools.status.unavailable': '不可用',
+
+    'tool.nav.title': '导航历史',
+    'tool.nav.desc': '底栏前进/后退与页面历史，Alt+↑/↓ 在用户消息之间定位',
+    'tool.nav.summary': '显示 {count} 条 · 宽 {width} px',
+
+    'tool.presets.title': '常用模型配置',
+    'tool.presets.desc': '把「模型 + 思考档位」存成槽位，Alt+Shift+1…9 一键切换',
+    'tool.presets.summary': '已存 {count} 个',
+    'tool.presets.summaryEmpty': '尚未配置 · 在模型菜单里保存',
+  };
+
+  const toolEn = {
+    'tools.title': 'Tools',
+    'tools.desc': 'Every capability in this plugin can be configured and switched separately',
+    'tools.count': '{count} tools · {enabled} running',
+    'tools.back': 'Tools',
+    'tools.open': 'Open settings',
+    'tools.switchNamed': 'Enable “{name}”',
+
+    'tools.status.running': 'Running',
+    'tools.status.disabled': 'Off',
+    'tools.status.needsConfig': 'Needs setup',
+    'tools.status.unavailable': 'Unavailable',
+
+    'tool.nav.title': 'Navigation history',
+    'tool.nav.desc': 'Back/forward and page history in the bottom bar; Alt+↑/↓ jumps between user messages',
+    'tool.nav.summary': 'Showing {count} · {width} px wide',
+
+    'tool.presets.title': 'Model presets',
+    'tool.presets.desc': 'Save model + thinking-effort pairs as slots and switch with Alt+Shift+1…9',
+    'tool.presets.summary': '{count} saved',
+    'tool.presets.summaryEmpty': 'Nothing saved — add one from the model menu',
+  };
+
+  /**
+   * Raw enable map, or null when nothing was stored yet / storage is unusable.
+   * Shape validation happens in the store, which knows the tool ids.
+   */
+  function loadToolState() {
+    try {
+      if (typeof localStorage === 'undefined') return null;
+      const raw = localStorage.getItem(TOOLS_KEY);
+      if (raw === null) return null;
+      const parsed = JSON.parse(raw);
+      return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : null;
+    } catch (error) {
+      return null;
+    }
+  }
+
+  function saveToolState(state) {
+    try {
+      if (typeof localStorage === 'undefined') return;
+      localStorage.setItem(TOOLS_KEY, JSON.stringify(state));
+    } catch (error) {
+      // storage quota / privacy mode: the toggle stays in memory for this session
+    }
+  }
+
+  /**
+   * Enable/disable state for every tool in the set.
+   *
+   * The map is normalised against the known ids: unknown keys are dropped and a
+   * missing key means enabled. That keeps a stale stored map (a removed tool) and
+   * a brand-new tool (no stored key) from producing an inconsistent card.
+   *
+   * A hand-edited `"false"` string counts as off too: the stored document is not
+   * trusted to be schema-perfect, only to be ours.
+   */
+  function createToolStore(toolIds) {
+    const ids = (Array.isArray(toolIds) ? toolIds : []).filter(
+      (id) => typeof id === 'string' && id !== '',
+    );
+
+    function normalize(raw) {
+      const next = {};
+      for (const id of ids) {
+        const stored = raw && Object.prototype.hasOwnProperty.call(raw, id) ? raw[id] : undefined;
+        next[id] = stored === false || stored === 'false' ? false : true;
+      }
+      return next;
+    }
+
+    let state = normalize(loadToolState());
+    const listeners = new Set();
+
+    function publish() {
+      for (const listener of Array.from(listeners)) {
+        try {
+          listener();
+        } catch (error) {
+          // one failing listener must not stop the others
+        }
+      }
+    }
+
+    function has(id) {
+      return ids.includes(id);
+    }
+
+    function getEnabled(id) {
+      return state[id] !== false;
+    }
+
+    function setEnabled(id, value) {
+      if (!has(id)) return;
+      const next = Boolean(value);
+      if (state[id] === next) return;
+      state = { ...state, [id]: next };
+      saveToolState(state);
+      publish();
+    }
+
+    function enabledCount() {
+      return ids.reduce((total, id) => total + (getEnabled(id) ? 1 : 0), 0);
+    }
+
+    /**
+     * Another DSH window shares this localStorage. Adopt its write instead of
+     * letting the next toggle here overwrite it with a stale map.
+     */
+    function attachExternalWrites() {
+      if (typeof window === 'undefined' || typeof window.addEventListener !== 'function') {
+        return () => {};
+      }
+      const onStorage = (event) => {
+        if (!event || event.key !== TOOLS_KEY) return;
+        const next = normalize(loadToolState());
+        if (JSON.stringify(next) === JSON.stringify(state)) return;
+        state = next;
+        publish();
+      };
+      window.addEventListener('storage', onStorage);
+      return () => {
+        try {
+          window.removeEventListener('storage', onStorage);
+        } catch (error) {
+          // ignore
+        }
+      };
+    }
+
+    const detachExternalWrites = attachExternalWrites();
+
+    return {
+      ids: () => ids.slice(),
+      snapshot: () => ({ ...state }),
+      getEnabled,
+      setEnabled,
+      enabledCount,
+      subscribe(listener) {
+        if (typeof listener !== 'function') return () => {};
+        listeners.add(listener);
+        return () => {
+          listeners.delete(listener);
+        };
+      },
+      dispose() {
+        try {
+          detachExternalWrites();
+        } catch (error) {
+          // ignore
+        }
+        listeners.clear();
+      },
+    };
+  }
+
+  /** The card always opens on the toolset list; a tool page needs an explicit open. */
+  const LIST_VIEW = Object.freeze({ kind: 'list' });
+
+  /**
+   * Pure navigation reducer for the toolset card. Keeping it here (instead of in
+   * the component) makes the two-state UI testable without a React renderer.
+   */
+  function nextView(view, action) {
+    if (!action || typeof action !== 'object') return view;
+    if (action.type === 'back') return LIST_VIEW;
+    if (action.type === 'open' && typeof action.id === 'string' && action.id !== '') {
+      return { kind: 'tool', id: action.id };
+    }
+    return view;
+  }
+
+  function isToolView(view) {
+    return Boolean(view && view.kind === 'tool' && typeof view.id === 'string');
+  }
+
+  /** Enabled state wins over the tool's own readiness: a disabled tool is just off. */
+  function resolveStatus(tool, enabled) {
+    if (!enabled) return STATUS_DISABLED;
+    const status = tool && typeof tool.status === 'function' ? tool.status() : STATUS_RUNNING;
+    return status || STATUS_RUNNING;
+  }
+
+  /** Locale key of a status label, so the card never hardcodes product copy. */
+  function statusLabelKey(status) {
+    if (status === STATUS_DISABLED) return 'tools.status.disabled';
+    if (status === STATUS_NEEDS_CONFIG) return 'tools.status.needsConfig';
+    if (status === STATUS_UNAVAILABLE) return 'tools.status.unavailable';
+    return 'tools.status.running';
+  }
+
+  /** `{name}` placeholders are replaced by hand: no locale interpolation contract. */
+  function formatText(t, key, values) {
+    let text = '';
+    try {
+      text = typeof t === 'function' ? t(key) : String(key);
+    } catch (error) {
+      text = String(key);
+    }
+    const vars = values || {};
+    for (const name of Object.keys(vars)) {
+      text = text.split(`{${name}}`).join(String(vars[name]));
+    }
+    return text;
+  }
+
+  /**
+   * Toolset card styles. Everything inherits the host theme through the
+   * `--dsw-alias-*` tokens; only layout lives here.
+   */
+  const TS_CSS = `
+    .dnt-card {
+      box-sizing: border-box;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      padding: 14px 16px;
+      border: 1px solid var(--dsw-alias-border-l1);
+      border-radius: 10px;
+      background: var(--dsw-alias-bg-layer-1);
+    }
+    .dnt-head {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+    .dnt-title {
+      margin: 0;
+      font-size: 14px;
+      line-height: 1.3;
+      font-weight: 600;
+      color: var(--dsw-alias-label-primary);
+    }
+    .dnt-count {
+      font-size: 12px;
+      font-variant-numeric: tabular-nums;
+      color: var(--dsw-alias-label-tertiary);
+    }
+    .dnt-desc {
+      margin: 0;
+      font-size: 12px;
+      line-height: 1.6;
+      color: var(--dsw-alias-label-secondary);
+    }
+    .dnt-list {
+      display: flex;
+      flex-direction: column;
+      margin: 0;
+      padding: 0;
+      list-style: none;
+    }
+    .dnt-row {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      padding: 10px 2px;
+      border-top: 1px solid var(--dsw-alias-border-l1);
+      border-radius: 8px;
+      cursor: pointer;
+    }
+    .dnt-row:first-child {
+      border-top: 0;
+    }
+    .dnt-row:hover {
+      background: var(--dsw-alias-interactive-bg-hover);
+    }
+    .dnt-row-main {
+      appearance: none;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      flex: 1 1 auto;
+      min-width: 0;
+      padding: 2px 4px;
+      margin: 0 -4px;
+      border: 0;
+      border-radius: 8px;
+      background: transparent;
+      text-align: left;
+      font: inherit;
+      color: inherit;
+      cursor: pointer;
+    }
+    .dnt-row-main:focus-visible {
+      outline: 2px solid var(--dsw-alias-brand-primary);
+      outline-offset: 1px;
+    }
+    .dnt-icon {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      flex: none;
+      width: 28px;
+      height: 28px;
+      border-radius: 8px;
+      border: 1px solid var(--dsw-alias-border-l1);
+      background: var(--dsw-alias-bg-base);
+      color: var(--dsw-alias-label-secondary);
+    }
+    .dnt-text {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+      min-width: 0;
+    }
+    .dnt-name {
+      font-size: 13.5px;
+      line-height: 1.35;
+      font-weight: 550;
+      color: var(--dsw-alias-label-primary);
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .dnt-summary {
+      font-size: 12px;
+      line-height: 1.4;
+      color: var(--dsw-alias-label-secondary);
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .dnt-aside {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex: none;
+    }
+    .dnt-status {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      font-size: 12px;
+      line-height: 1;
+      color: var(--dsw-alias-label-tertiary);
+      white-space: nowrap;
+    }
+    .dnt-dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: var(--dsw-alias-label-tertiary);
+    }
+    .dnt-status-running .dnt-dot {
+      background: var(--dsw-alias-brand-primary);
+    }
+    .dnt-status-needs-config .dnt-dot {
+      background: var(--dsw-alias-label-secondary);
+    }
+    .dnt-status-unavailable .dnt-dot {
+      background: var(--dsw-alias-label-tertiary);
+    }
+    .dnt-status-unavailable .dnt-status-text {
+      opacity: 0.7;
+    }
+    .dnt-status-disabled {
+      opacity: 0.7;
+    }
+    .dnt-chev {
+      width: 12px;
+      font-size: 14px;
+      line-height: 1;
+      color: var(--dsw-alias-label-tertiary);
+      opacity: 0.8;
+    }
+    .dnt-switch {
+      appearance: none;
+      position: relative;
+      flex: none;
+      width: 28px;
+      height: 16px;
+      padding: 0;
+      border: 0;
+      border-radius: 999px;
+      background: var(--dsw-alias-border-l3, var(--dsw-alias-border-l2));
+      cursor: pointer;
+      transition: background 150ms ease;
+    }
+    .dnt-switch:focus-visible {
+      outline: 2px solid var(--dsw-alias-brand-primary);
+      outline-offset: 2px;
+    }
+    /* The switch sits next to a clickable row: widen its hit area so a slightly
+       off-centre tap still toggles instead of opening the tool page. */
+    .dnt-switch::before {
+      content: '';
+      position: absolute;
+      inset: -7px;
+      border-radius: 999px;
+    }
+    .dnt-switch-on {
+      background: var(--dsw-alias-brand-primary);
+    }
+    .dnt-knob {
+      position: absolute;
+      top: 2px;
+      left: 2px;
+      width: 12px;
+      height: 12px;
+      border-radius: 50%;
+      background: var(--dsw-alias-switch-thumb, var(--dsw-alias-bg-base));
+      transition: transform 150ms ease;
+    }
+    .dnt-switch-on .dnt-knob {
+      transform: translateX(12px);
+      background: var(--dsw-alias-label-primary-foreground, var(--dsw-alias-bg-base));
+    }
+    .dnt-body {
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
+    }
+    .dnt-crumb {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .dnt-back {
+      appearance: none;
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 2px 6px;
+      margin-left: -6px;
+      border: 0;
+      border-radius: 6px;
+      background: transparent;
+      color: var(--dsw-alias-label-secondary);
+      font: inherit;
+      font-size: 12px;
+      line-height: 1.4;
+      cursor: pointer;
+    }
+    .dnt-back:hover {
+      background: var(--dsw-alias-interactive-bg-hover);
+      color: var(--dsw-alias-label-primary);
+    }
+    .dnt-back:focus-visible {
+      outline: 2px solid var(--dsw-alias-brand-primary);
+      outline-offset: 1px;
+    }
+    .dnt-tool-head {
+      display: flex;
+      align-items: flex-start;
+      gap: 12px;
+    }
+    .dnt-tool-text {
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+      flex: 1 1 auto;
+      min-width: 0;
+    }
+    .dnt-tool-actions {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex: none;
+    }
+    .dnt-settings {
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+    .dnt-group {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      padding-top: 12px;
+      border-top: 1px solid var(--dsw-alias-border-l1);
+    }
+    .dnt-group:first-child {
+      padding-top: 0;
+      border-top: 0;
+    }
+    .dnt-group-title {
+      margin: 0;
+      font-size: 12px;
+      line-height: 1.4;
+      font-weight: 600;
+      letter-spacing: 0.02em;
+      color: var(--dsw-alias-label-tertiary);
+    }
+    .dnt-row-inline {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+    .dnt-label {
+      font-size: 12.5px;
+      color: var(--dsw-alias-label-primary);
+    }
+    .dnt-hint {
+      margin: 0;
+      font-size: 12px;
+      line-height: 1.6;
+      color: var(--dsw-alias-label-secondary);
+      opacity: 0.85;
+    }
+    .dnt-footer {
+      display: flex;
+      justify-content: flex-start;
+    }
+    .dnt-link {
+      appearance: none;
+      padding: 2px 0;
+      border: 0;
+      background: transparent;
+      color: var(--dsw-alias-label-secondary);
+      font: inherit;
+      font-size: 12px;
+      line-height: 1.5;
+      cursor: pointer;
+      text-decoration: underline;
+      text-underline-offset: 2px;
+    }
+    .dnt-link:hover {
+      color: var(--dsw-alias-label-primary);
+    }
+    .dnt-link:focus-visible {
+      outline: 2px solid var(--dsw-alias-brand-primary);
+      outline-offset: 1px;
+    }
+    @media (max-width: 520px) {
+      .dnt-aside .dnt-status-text,
+      .dnt-tool-actions .dnt-status-text {
+        display: none;
+      }
+      .dnt-chev {
+        display: none;
+      }
+    }
+  `;
+
+  /**
+   * Toolset card: the single configuration slot a bundle gets, rendered as a list
+   * of tools plus one page per tool.
+   *
+   * The host keys `plugins.bundle.config` by package name, so a bundle cannot
+   * register one card per capability. This card owns the extra level instead:
+   * list ⇄ tool page, with every tool described by a definition object
+   * (`{ id, titleKey, descKey, summaryKey, summaryVars, status, subscribe, Settings }`).
+   */
+
+  /** Accessible switch built from a button, matching the model-presets switch. */
+  function createToolSwitch(React) {
+    const h = React.createElement;
+    return function ToolSwitch(props) {
+      const checked = Boolean(props && props.checked);
+      const label = props && props.label ? props.label : undefined;
+      return h(
+        'button',
+        {
+          type: 'button',
+          role: 'switch',
+          'aria-checked': checked,
+          'aria-label': label,
+          className: `dnt-switch${checked ? ' dnt-switch-on' : ''}`,
+          disabled: Boolean(props && props.disabled),
+          onClick: (event) => {
+            // The switch sits inside a clickable row: toggling must not navigate.
+            if (event && typeof event.stopPropagation === 'function') event.stopPropagation();
+            if (props && typeof props.onChange === 'function') props.onChange(!checked);
+          },
+        },
+        h('span', { className: 'dnt-knob', 'aria-hidden': 'true' }),
+      );
+    };
+  }
+
+  const ICON_PATHS = {
+    'nav-history': 'M8 3.2a4.8 4.8 0 1 1-4.6 3.4M3.2 3.6v3.2h3.2',
+    'model-presets': 'M3 4.6h10M3 8h10M3 11.4h10M6 3.2v2.8M10.4 6.6v2.8M5.2 10v2.8',
+  };
+
+  /** One stroke icon per known tool id, with a neutral fallback. */
+  function createToolIcon(React, id) {
+    const h = React.createElement;
+    const path = ICON_PATHS[id] || 'M8 4.4a3.6 3.6 0 1 0 0 7.2 3.6 3.6 0 0 0 0-7.2Z';
+    return function ToolIcon() {
+      return h(
+        'svg',
+        {
+          viewBox: '0 0 16 16',
+          width: 16,
+          height: 16,
+          'aria-hidden': 'true',
+          focusable: 'false',
+          style: { display: 'block' },
+        },
+        h('path', {
+          d: path,
+          fill: 'none',
+          stroke: 'currentColor',
+          strokeWidth: 1.5,
+          strokeLinecap: 'round',
+          strokeLinejoin: 'round',
+        }),
+      );
+    };
+  }
+
+  /**
+   * Hide a surface while its tool is off, without unregistering the slot: the
+   * shell keeps the seat warm and the surface returns when the tool is back on.
+   */
+  function createToolGate(React, Component, gate) {
+    const h = React.createElement;
+    return function GatedTool(props) {
+      const [enabled, setEnabled] = React.useState(() => gate.enabled());
+      React.useEffect(() => gate.subscribe(() => setEnabled(gate.enabled())), []);
+      if (!enabled) return null;
+      return h(Component, props);
+    };
+  }
+
+  function sortTools(tools) {
+    return (Array.isArray(tools) ? tools : [])
+      .filter((tool) => tool && typeof tool.id === 'string' && tool.id !== '')
+      .slice()
+      .sort((left, right) => (left.order || 0) - (right.order || 0));
+  }
+
+  function statusClass(status) {
+    if (status === 'disabled') return 'dnt-status-disabled';
+    if (status === 'needs-config') return 'dnt-status-needs-config';
+    if (status === 'unavailable') return 'dnt-status-unavailable';
+    return 'dnt-status-running';
+  }
+
+  function toolSummary(t, tool) {
+    if (!tool) return '';
+    const key = typeof tool.summaryKey === 'function' ? tool.summaryKey() : tool.summaryKey;
+    if (typeof key !== 'string' || key === '') return '';
+    const vars = typeof tool.summaryVars === 'function' ? tool.summaryVars() : {};
+    return formatText(t, key, vars);
+  }
+
+  const TOOLSET_SELECTOR = '[data-dsh-nav-history="toolset"]';
+
+  function createToolsetCard(React, options) {
+    const h = React.createElement;
+    const opts = options || {};
+    const tools = sortTools(opts.tools);
+    const store = opts.store || null;
+    const fallbackT = typeof opts.t === 'function' ? opts.t : (key) => key;
+    const ToolSwitch = createToolSwitch(React);
+    const defaultView = opts.initialView || LIST_VIEW;
+    const useRef = typeof React.useRef === 'function' ? React.useRef : (value) => ({ current: value });
+
+    return function ToolsetCard(props) {
+      // The card binds its own translator: the host's `t` seat is not this
+      // plugin's key domain, and these dictionaries are flat key -> string maps.
+      const t = fallbackT;
+      // `initialView` is both the deep-link seam and how the tests render one page
+      // directly; the host passes no such prop today.
+      const [view, setView] = React.useState((props && props.initialView) || defaultView);
+      const [, bump] = React.useState(0);
+      const backRef = useRef(null);
+      const rowRefs = useRef(null);
+      if (rowRefs.current === null || rowRefs.current === undefined) rowRefs.current = new Map();
+      const lastToolRef = useRef(null);
+
+      const refresh = () => bump((value) => value + 1);
+
+      React.useEffect(() => {
+        const offs = [];
+        if (store) offs.push(store.subscribe(refresh));
+        for (const tool of tools) {
+          if (typeof tool.subscribe === 'function') offs.push(tool.subscribe(refresh));
+        }
+        return () => {
+          for (const off of offs) {
+            try {
+              if (typeof off === 'function') off();
+            } catch (error) {
+              // ignore
+            }
+          }
+        };
+      }, []);
+
+      const activeTool = isToolView(view)
+        ? tools.find((item) => item.id === view.id) || null
+        : null;
+      const strayView = isToolView(view) && activeTool === null;
+
+      // A stale deep link (or a tool removed by an upgrade) falls back to the list
+      // so the card can never sit in a page that renders the list but swallows Esc.
+      React.useEffect(() => {
+        if (strayView) setView(LIST_VIEW);
+      }, [strayView]);
+
+      // Focus follows the view: the page's Back control on open, the row we came
+      // from on return. Without this, keyboard users restart from the page top.
+      React.useEffect(() => {
+        if (activeTool !== null) {
+          const node = backRef.current;
+          if (node && typeof node.focus === 'function') node.focus();
+          return;
+        }
+        const id = lastToolRef.current;
+        if (id === null || id === undefined) return;
+        lastToolRef.current = null;
+        const node = rowRefs.current.get(id);
+        if (node && typeof node.focus === 'function') node.focus();
+      }, [view, activeTool]);
+
+      // Esc returns to the list from a real tool page only, while focus is inside
+      // the card; composing text (IME) and editable fields keep their Esc.
+      React.useEffect(() => {
+        if (activeTool === null) return undefined;
+        if (typeof document === 'undefined' || typeof document.addEventListener !== 'function') {
+          return undefined;
+        }
+        const onKeyDown = (event) => {
+          if (event.key !== 'Escape' || event.defaultPrevented || event.isComposing) return;
+          if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
+          const target = event.target;
+          if (!target || typeof target.closest !== 'function') return;
+          if (target.closest(TOOLSET_SELECTOR) === null) return;
+          const editable = typeof target.closest === 'function'
+            ? target.closest('input, textarea, [contenteditable="true"]')
+            : null;
+          /* Blur first: the model-preset name field commits on blur, and removing
+           * the node would skip that event and drop the edit. */
+          if (editable && typeof target.blur === 'function') target.blur();
+          event.preventDefault();
+          event.stopPropagation();
+          setView(LIST_VIEW);
+        };
+        document.addEventListener('keydown', onKeyDown, true);
+        return () => {
+          try {
+            document.removeEventListener('keydown', onKeyDown, true);
+          } catch (error) {
+            // ignore
+          }
+        };
+      }, [activeTool]);
+
+      const openTool = (id) => {
+        lastToolRef.current = id;
+        setView((current) => nextView(current, { type: 'open', id }));
+      };
+
+      const isEnabled = (tool) => (store ? store.getEnabled(tool.id) : true);
+      const toggle = (tool) => (value) => {
+        if (store) store.setEnabled(tool.id, value);
+      };
+
+      const statusNode = (tool, enabled) => {
+        const status = resolveStatus(tool, enabled);
+        return h(
+          'span',
+          { className: `dnt-status ${statusClass(status)}` },
+          h('span', { className: 'dnt-dot', 'aria-hidden': 'true' }),
+          h('span', { className: 'dnt-status-text' }, formatText(t, statusLabelKey(status))),
+        );
+      };
+
+      const switchFor = (tool) => h(ToolSwitch, {
+        checked: isEnabled(tool),
+        label: formatText(t, 'tools.switchNamed', { name: formatText(t, tool.titleKey) }),
+        onChange: toggle(tool),
+      });
+
+      if (activeTool !== null) {
+        const enabled = isEnabled(activeTool);
+        const Icon = typeof activeTool.Icon === 'function'
+          ? activeTool.Icon
+          : createToolIcon(React, activeTool.id);
+        const Settings = typeof activeTool.Settings === 'function' ? activeTool.Settings : null;
+        const desc = typeof activeTool.descKey === 'string' ? formatText(t, activeTool.descKey) : '';
+        return h(
+          'section',
+          {
+            className: 'dnt-card',
+            'data-dsh-nav-history': 'toolset',
+            'data-view': 'tool',
+            'aria-label': formatText(t, 'tools.title'),
+          },
+          h(
+            'div',
+            { className: 'dnt-crumb' },
+            h(
+              'button',
+              {
+                type: 'button',
+                className: 'dnt-back',
+                ref: (node) => {
+                  backRef.current = node;
+                },
+                onClick: () => setView((current) => nextView(current, { type: 'back' })),
+              },
+              `‹ ${formatText(t, 'tools.back')}`,
+            ),
+          ),
+          h(
+            'div',
+            { className: 'dnt-tool-head' },
+            h('span', { className: 'dnt-icon' }, h(Icon, null)),
+            h(
+              'div',
+              { className: 'dnt-tool-text' },
+              h('h3', { className: 'dnt-title' }, formatText(t, activeTool.titleKey)),
+              desc === '' ? null : h('p', { className: 'dnt-desc' }, desc),
+            ),
+            h(
+              'div',
+              { className: 'dnt-tool-actions' },
+              statusNode(activeTool, enabled),
+              switchFor(activeTool),
+            ),
+          ),
+          Settings
+            ? h(
+              'div',
+              { className: 'dnt-body' },
+              h(Settings, { store, toolId: activeTool.id }),
+            )
+            : null,
+        );
+      }
+
+      const count = tools.length;
+      const runningCount = tools.reduce(
+        (total, tool) => total + (resolveStatus(tool, isEnabled(tool)) === 'running' ? 1 : 0),
+        0,
+      );
+      return h(
+        'section',
+        {
+          className: 'dnt-card',
+          'data-dsh-nav-history': 'toolset',
+          'data-view': 'list',
+          'aria-label': formatText(t, 'tools.title'),
+        },
+        h(
+          'div',
+          { className: 'dnt-head' },
+          h('h3', { className: 'dnt-title' }, formatText(t, 'tools.title')),
+          h(
+            'span',
+            { className: 'dnt-count' },
+            formatText(t, 'tools.count', { count, enabled: runningCount }),
+          ),
+        ),
+        h('p', { className: 'dnt-desc' }, formatText(t, 'tools.desc')),
+        h(
+          'ul',
+          { className: 'dnt-list' },
+          ...tools.map((tool) => {
+            const enabled = isEnabled(tool);
+            const Icon = typeof tool.Icon === 'function' ? tool.Icon : createToolIcon(React, tool.id);
+            const summary = toolSummary(t, tool);
+            const title = formatText(t, tool.titleKey);
+            return h(
+              'li',
+              {
+                key: tool.id,
+                className: 'dnt-row',
+                onClick: () => openTool(tool.id),
+              },
+              h(
+                'button',
+                {
+                  type: 'button',
+                  className: 'dnt-row-main',
+                  ref: (node) => {
+                    if (node) rowRefs.current.set(tool.id, node);
+                    else rowRefs.current.delete(tool.id);
+                  },
+                  'aria-label': [title, summary, formatText(t, 'tools.open')]
+                    .filter((part) => part !== '')
+                    .join(' · '),
+                  onClick: (event) => {
+                    if (event && typeof event.stopPropagation === 'function') event.stopPropagation();
+                    openTool(tool.id);
+                  },
+                },
+                h('span', { className: 'dnt-icon' }, h(Icon, null)),
+                h(
+                  'span',
+                  { className: 'dnt-text' },
+                  h('span', { className: 'dnt-name' }, title),
+                  summary === '' ? null : h('span', { className: 'dnt-summary' }, summary),
+                ),
+              ),
+              h(
+                'div',
+                { className: 'dnt-aside' },
+                statusNode(tool, enabled),
+                switchFor(tool),
+                h('span', { className: 'dnt-chev', 'aria-hidden': 'true' }, '›'),
+              ),
+            );
+          }),
+        ),
+      );
+    };
   }
 
   function createNavHistory(options) {
@@ -1777,16 +2699,13 @@ window.__ModuleLoader__.load({
   }
 
   /**
-   * Plugin-detail configuration card. `React` is injected by the caller so this
-   * module stays free of bundler globals and is directly unit-testable.
-   *
-   * `extraSections` are feature blocks owned by other capabilities in this
-   * bundle: one bundle gets one card (the config slot is keyed by package), so
-   * each capability contributes a block instead of registering its own card.
+   * Body of the "navigation history" tool page inside the toolset card. The card
+   * owns the page header (title, description, status, switch), so this component
+   * only renders the settings themselves; the outer card markup lives in
+   * `src/toolset/view.js`, which is also what keeps this module testable.
    */
-  function createConfigSection(React, controller, fallbackT, extraSections) {
+  function createNavHistorySettings(React, controller, fallbackT) {
     const h = React.createElement;
-    const extras = Array.isArray(extraSections) ? extraSections.filter((item) => typeof item === 'function') : [];
     return function NavHistorySettings(props) {
       const t = props && typeof props.t === 'function' ? props.t : fallbackT;
       const [maxVisible, setMaxVisible] = React.useState(controller.getMaxVisible());
@@ -1806,70 +2725,87 @@ window.__ModuleLoader__.load({
         };
       }, []);
 
-      // Rendered by the plugin manager's per-bundle configuration entry, so
-      // this card only ever appears on this bundle's own detail page.
       const choices = [];
       for (let value = MIN_VISIBLE; value <= MAX_VISIBLE; value += 1) choices.push(value);
 
       return h(
-        'section',
+        'div',
         {
-          className: 'dnh-cfg',
+          className: 'dnt-settings',
           'data-dsh-nav-history-config': '',
           'aria-label': t('config.title'),
         },
         h(
           'div',
-          { className: 'dnh-cfg-head' },
-          h('h3', { className: 'dnh-cfg-title' }, t('config.title')),
-          h('p', { className: 'dnh-cfg-desc' }, t('config.desc')),
-        ),
-        h(
-          'div',
-          { className: 'dnh-cfg-row' },
-          h('span', { className: 'dnh-cfg-label' }, t('config.maxVisible')),
+          { className: 'dnt-group' },
+          h('h4', { className: 'dnt-group-title' }, t('config.groupDisplay')),
           h(
             'div',
-            { className: 'dnh-cfg-choices', role: 'radiogroup', 'aria-label': t('config.maxVisible') },
-            ...choices.map((value) =>
-              h(
-                'button',
-                {
-                  key: String(value),
-                  type: 'button',
-                  role: 'radio',
-                  'aria-checked': value === maxVisible,
-                  className: `dnh-choice${value === maxVisible ? ' dnh-choice-active' : ''}`,
-                  onClick: () => controller.setMaxVisible(value),
-                },
-                String(value),
+            { className: 'dnt-row-inline' },
+            h('span', { className: 'dnt-label' }, t('config.maxVisible')),
+            h(
+              'div',
+              { className: 'dnh-cfg-choices', role: 'radiogroup', 'aria-label': t('config.maxVisible') },
+              ...choices.map((value) =>
+                h(
+                  'button',
+                  {
+                    key: String(value),
+                    type: 'button',
+                    role: 'radio',
+                    'aria-checked': value === maxVisible,
+                    className: `dnh-choice${value === maxVisible ? ' dnh-choice-active' : ''}`,
+                    onClick: () => controller.setMaxVisible(value),
+                  },
+                  String(value),
+                ),
               ),
             ),
           ),
-        ),
-        h('p', { className: 'dnh-cfg-hint' }, t('config.hint')),
-        h(
-          'div',
-          { className: 'dnh-cfg-row' },
-          h('span', { className: 'dnh-cfg-label' }, t('config.entryWidth')),
+          h('p', { className: 'dnt-hint' }, t('config.hint')),
           h(
             'div',
-            { className: 'dnh-cfg-width' },
-            h('input', {
-              type: 'range',
-              min: MIN_ENTRY_WIDTH,
-              max: MAX_ENTRY_WIDTH,
-              step: WIDTH_STEP,
-              value: entryWidth,
-              'aria-label': t('config.entryWidth'),
-              onChange: (event) => controller.setEntryWidth(Number(event.target.value)),
-            }),
-            h('span', { className: 'dnh-cfg-value' }, t('config.widthValue').replace('{width}', String(entryWidth))),
+            { className: 'dnt-row-inline' },
+            h('span', { className: 'dnt-label' }, t('config.entryWidth')),
+            h(
+              'div',
+              { className: 'dnh-cfg-width' },
+              h('input', {
+                type: 'range',
+                min: MIN_ENTRY_WIDTH,
+                max: MAX_ENTRY_WIDTH,
+                step: WIDTH_STEP,
+                value: entryWidth,
+                'aria-label': t('config.entryWidth'),
+                onChange: (event) => controller.setEntryWidth(Number(event.target.value)),
+              }),
+              h('span', { className: 'dnh-cfg-value' }, t('config.widthValue').replace('{width}', String(entryWidth))),
+            ),
+          ),
+          h('p', { className: 'dnt-hint' }, t('config.widthHint')),
+        ),
+        h(
+          'div',
+          { className: 'dnt-group' },
+          h('h4', { className: 'dnt-group-title' }, t('config.groupShortcuts')),
+          h('p', { className: 'dnt-hint' }, t('config.shortcuts')),
+        ),
+        h(
+          'div',
+          { className: 'dnt-footer' },
+          h(
+            'button',
+            {
+              type: 'button',
+              className: 'dnt-link',
+              onClick: () => {
+                controller.setMaxVisible(DEFAULT_VISIBLE);
+                controller.setEntryWidth(DEFAULT_ENTRY_WIDTH);
+              },
+            },
+            t('config.reset'),
           ),
         ),
-        h('p', { className: 'dnh-cfg-hint' }, t('config.widthHint')),
-        h('p', { className: 'dnh-cfg-hint' }, t('config.shortcuts')),
-        ...extras.map((Extra, index) => h(Extra, { key: `extra-${index}` })),
       );
     };
   }
@@ -1903,8 +2839,13 @@ window.__ModuleLoader__.load({
     };
   }
 
-  /** Bottom history strip: arrows, the visible window of pages and the n/m counter. */
-  function createNavBar(React, controller, fallbackT) {
+  /**
+   * Bottom history strip: arrows, the visible window of pages and the n/m counter.
+   * `gate` carries the tool's on/off state: when the navigation tool is switched
+   * off the strip renders nothing, but the slot stays registered so flipping the
+   * switch back on restores it without a reload.
+   */
+  function createNavBar(React, controller, fallbackT, gate) {
     const h = React.createElement;
     const NavIcon = createNavIcon(React);
     // The ref callback is created once so React only calls it on mount/unmount;
@@ -1942,6 +2883,7 @@ window.__ModuleLoader__.load({
     };
     return function NavBar(props) {
       const t = props && typeof props.t === 'function' ? props.t : fallbackT;
+      const [enabled, setEnabled] = React.useState(() => (gate ? gate.enabled() : true));
       const [snapshot, setSnapshot] = React.useState(controller.getSnapshot());
       React.useEffect(() => {
         let alive = true;
@@ -1949,12 +2891,16 @@ window.__ModuleLoader__.load({
           if (alive) setSnapshot(controller.getSnapshot());
         };
         const off = controller.subscribe(refresh);
+        const offGate = gate ? gate.subscribe(() => setEnabled(gate.enabled())) : null;
         refresh();
         return () => {
           alive = false;
           off();
+          if (typeof offGate === 'function') offGate();
         };
       }, []);
+
+      if (!enabled) return null;
 
       const mac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/i.test(navigator.platform || '');
       const backKey = mac ? '⌘[' : 'Alt+←';
@@ -2063,21 +3009,31 @@ window.__ModuleLoader__.load({
   const MP_MODIFIERS = ['alt', 'shift'];
 
   /**
+   * Host command id of one slot. Every dot-separated segment must start with a
+   * letter (host pattern `/^[a-z][a-zA-Z0-9-]*(?:\.[a-zA-Z][a-zA-Z0-9-]*)+$/u`),
+   * so the slot number is prefixed as `slotN`; a bare `.1` segment would make the
+   * desktop bridge reject the whole shortcut catalog.
+   */
+  function presetCommandId(slot) {
+    return `nav-history.preset.slot${Number(slot)}`;
+  }
+
+  /**
    * Bilingual copy. Keys are read through `ctx.locale.bind('model-presets')`;
    * `{slot}`, `{label}`, `{effort}` and `{message}` are replaced by the caller so
    * the dictionary never depends on the locale service's interpolation rules.
    */
   const mpZh = {
-    'presets.title': '常用配置',
-    'presets.empty': '还没有常用配置',
-    'presets.save': '保存当前设置为常用配置',
+    'presets.title': '常用模型配置',
+    'presets.empty': '还没有常用模型配置',
+    'presets.save': '保存当前设置为常用模型配置',
     'presets.savedAs': '已保存为 {slot}',
-    'presets.current': '当前',
     'presets.defaultEffort': '默认',
     'presets.remember': '切换模型时恢复各自档位',
 
-    'config.title': '模型常用配置',
-    'config.desc': '把常用的「模型 + 思考档位」保存成槽位，在输入框的模型菜单里点一下即可切换；槽位对应的快捷键可在「设置 → 快捷键」里修改。',
+    'config.title': '常用模型配置',
+    'config.groupSlots': '槽位',
+    'config.groupBehavior': '行为',
     'config.namePlaceholder': '名称（可选）',
     'config.none': '暂无配置。先选好模型和档位，再在输入框的模型菜单里点「保存当前设置为常用配置」。',
     'config.clear': '清空全部配置',
@@ -2086,9 +3042,25 @@ window.__ModuleLoader__.load({
     'config.remember': '切换模型时恢复该模型上次的档位',
     'config.rememberHint': '开启后，从一个模型切回来会恢复你上次为该模型显式选择的档位；关闭则一律使用模型的默认档位（DSH 原生行为）。',
     'config.toast': '快捷键切换后显示提示',
-    'config.shortcutsHint': '快捷键默认 Alt+Shift+1…9 对应槽位 ①…⑨，Alt+Shift+↑/↓ 调整思考档位。全部可在「设置 → 快捷键」里搜索 Model Presets 重新绑定。',
+    'config.shortcutsHint': '每行可以单独录制快捷键（默认 Alt+Shift+槽位号），✕ 清除、↺ 恢复默认；也能在「设置 → 通用 → 快捷键」里搜索 Nav History 统一修改。',
+    'config.moveUp': '上移',
+    'config.moveDown': '下移',
+    'config.shortcutRecord': '点击修改快捷键',
+    'config.recording': '按下快捷键…',
+    'config.recordingHint': '按 Esc 取消',
+    'config.unbound': '未绑定',
+    'config.clearShortcut': '清除快捷键',
+    'config.resetShortcut': '恢复默认快捷键',
+    'config.needModifier': '需要至少一个修饰键（Ctrl / Alt / Shift）',
+    'config.shortcutUnavailable': '这个组合不可用',
+    'config.shortcutConflict': '与 {names} 冲突',
+    'config.shortcutFailed': '快捷键保存失败，请重试',
+    'config.issue.reserved': '这个组合被系统保留',
+    'config.issue.unsupported-browser': '浏览器不支持这个组合',
+    'config.issue.modifier-required': '需要至少一个修饰键',
+    'config.issue.unsupported-key': '这个键不支持组合',
 
-    'shortcut.preset': '切换到常用配置 {slot}',
+    'shortcut.preset': '切换到常用模型配置 {slot}',
     'shortcut.effortUp': '提高思考档位',
     'shortcut.effortDown': '降低思考档位',
 
@@ -2113,15 +3085,15 @@ window.__ModuleLoader__.load({
 
   const mpEn = {
     'presets.title': 'Model presets',
-    'presets.empty': 'No presets yet',
-    'presets.save': 'Save current settings as a preset',
+    'presets.empty': 'No model presets yet',
+    'presets.save': 'Save current settings as a model preset',
     'presets.savedAs': 'Saved as {slot}',
-    'presets.current': 'Current',
     'presets.defaultEffort': 'Default',
     'presets.remember': 'Restore each model\'s effort',
 
     'config.title': 'Model presets',
-    'config.desc': 'Save frequent model + thinking-effort pairs as slots and switch them from the composer model menu. Every slot shortcut is rebindable in Settings → Shortcuts.',
+    'config.groupSlots': 'Slots',
+    'config.groupBehavior': 'Behaviour',
     'config.namePlaceholder': 'Name (optional)',
     'config.none': 'No presets yet. Pick a model and effort, then choose "Save current settings as a preset" in the composer model menu.',
     'config.clear': 'Clear all presets',
@@ -2130,9 +3102,25 @@ window.__ModuleLoader__.load({
     'config.remember': 'Restore the last effort of each model when switching',
     'config.rememberHint': 'When on, switching back to a model restores the effort you explicitly chose for it last time. When off, every switch uses the model default (native DSH behaviour).',
     'config.toast': 'Show a toast after a shortcut switch',
-    'config.shortcutsHint': 'Defaults: Alt+Shift+1…9 for slots ①…⑨, Alt+Shift+↑/↓ for the thinking effort. Search "Model Presets" in Settings → Shortcuts to rebind any of them.',
+    'config.shortcutsHint': 'Record per-slot shortcuts right here (default Alt+Shift+slot number); ✕ clears one, ↺ restores the default. Search "Nav History" in Settings → General → Shortcuts to edit them all in one place.',
+    'config.moveUp': 'Move up',
+    'config.moveDown': 'Move down',
+    'config.shortcutRecord': 'Change shortcut',
+    'config.recording': 'Press a shortcut…',
+    'config.recordingHint': 'Press Esc to cancel',
+    'config.unbound': 'Unbound',
+    'config.clearShortcut': 'Clear shortcut',
+    'config.resetShortcut': 'Restore default shortcut',
+    'config.needModifier': 'Hold at least one modifier (Ctrl / Alt / Shift)',
+    'config.shortcutUnavailable': 'That combination is not available',
+    'config.shortcutConflict': 'Conflicts with {names}',
+    'config.shortcutFailed': 'Saving the shortcut failed — try again',
+    'config.issue.reserved': 'That combination is reserved by the system',
+    'config.issue.unsupported-browser': 'The browser does not deliver that combination',
+    'config.issue.modifier-required': 'At least one modifier is required',
+    'config.issue.unsupported-key': 'That key cannot be combined',
 
-    'shortcut.preset': 'Switch to preset {slot}',
+    'shortcut.preset': 'Switch to model preset {slot}',
     'shortcut.effortUp': 'Raise thinking effort',
     'shortcut.effortDown': 'Lower thinking effort',
 
@@ -2308,22 +3296,6 @@ window.__ModuleLoader__.load({
       text-overflow: ellipsis;
       pointer-events: none;
     }
-    .dmp-settings {
-      display: flex;
-      flex-direction: column;
-      gap: 10px;
-      margin-top: 4px;
-      padding-top: 12px;
-      border-top: 1px solid var(--dsw-alias-border-l1);
-    }
-    .dmp-settings-title {
-      margin: 0;
-      font-size: 13px;
-      line-height: 1.35;
-      font-weight: 600;
-      color: var(--dsw-alias-label-primary);
-    }
-    .dmp-desc,
     .dmp-hint {
       margin: 0;
       font-size: 12px;
@@ -2342,11 +3314,14 @@ window.__ModuleLoader__.load({
       display: flex;
       align-items: center;
       gap: 8px;
+      row-gap: 6px;
+      flex-wrap: wrap;
       padding: 4px 2px;
     }
     .dmp-input {
-      flex: 0 1 160px;
-      min-width: 80px;
+      flex: 1 1 130px;
+      min-width: 90px;
+      max-width: 190px;
       padding: 4px 8px;
       border: 1px solid var(--dsw-alias-border-l1);
       border-radius: 6px;
@@ -2397,6 +3372,78 @@ window.__ModuleLoader__.load({
     .dmp-cfg-label {
       font-size: 12.5px;
       color: var(--dsw-alias-label-primary);
+    }
+    /* Per-slot shortcut chip and its clear / reset / reorder controls. */
+    .dmp-shortcut {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      flex: 0 0 auto;
+    }
+    .dmp-key {
+      appearance: none;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-height: 24px;
+      padding: 0 8px;
+      border: 1px solid var(--dsw-alias-border-l1);
+      border-radius: 6px;
+      background: var(--dsw-alias-bg-base);
+      color: var(--dsw-alias-label-secondary);
+      font: inherit;
+      font-size: 11.5px;
+      line-height: 1;
+      white-space: nowrap;
+      cursor: pointer;
+    }
+    .dmp-key:hover {
+      background: var(--dsw-alias-bg-layer-2);
+      color: var(--dsw-alias-label-primary);
+    }
+    .dmp-key-recording {
+      border-color: var(--dsw-alias-brand-primary);
+      color: var(--dsw-alias-label-primary);
+    }
+    .dmp-icon-btn {
+      appearance: none;
+      width: 22px;
+      height: 22px;
+      padding: 0;
+      border: 0;
+      border-radius: 6px;
+      background: transparent;
+      color: var(--dsw-alias-label-tertiary);
+      font: inherit;
+      font-size: 12px;
+      line-height: 1;
+      cursor: pointer;
+    }
+    .dmp-icon-btn:hover:not(:disabled) {
+      background: var(--dsw-alias-bg-layer-2);
+      color: var(--dsw-alias-label-primary);
+    }
+    .dmp-icon-btn:disabled {
+      opacity: 0.35;
+      cursor: default;
+    }
+    .dmp-key:focus-visible,
+    .dmp-icon-btn:focus-visible {
+      outline: 2px solid var(--dsw-alias-brand-primary);
+      outline-offset: 1px;
+    }
+    .dmp-move {
+      display: inline-flex;
+      align-items: center;
+      gap: 2px;
+      flex: 0 0 auto;
+    }
+    .dmp-error {
+      margin: 0;
+      padding: 2px 2px 0;
+      font-size: 11.5px;
+      line-height: 1.5;
+      color: var(--dsw-alias-label-error, #d9534f);
     }
   `;
 
@@ -2532,6 +3579,39 @@ window.__ModuleLoader__.load({
     return Object.keys(state.slots)
       .map(Number)
       .sort((left, right) => left - right);
+  }
+
+  /**
+   * The nearest occupied slot in one direction, or null at the edge. Reordering
+   * walks occupied slots only, so gaps left by deletions never become rows.
+   */
+  function neighborSlot(state, slot, delta) {
+    const occupied = orderedPresetSlots(state);
+    const index = occupied.indexOf(Number(slot));
+    if (index < 0) return null;
+    const target = index + (delta < 0 ? -1 : 1);
+    if (target < 0 || target >= occupied.length) return null;
+    return occupied[target];
+  }
+
+  /**
+   * Swap the presets of two slots; every other slot keeps its position. Slot
+   * numbers are positional identities (their shortcut defaults follow the
+   * number), so a reorder moves content between them and never renames a slot.
+   */
+  function swapPresetSlots(state, left, right) {
+    const first = presetSlotKey(left);
+    const second = presetSlotKey(right);
+    if (first === null || second === null || first === second) return state;
+    const leftPreset = state.slots[first];
+    const rightPreset = state.slots[second];
+    if (leftPreset === undefined && rightPreset === undefined) return state;
+    const slots = { ...state.slots };
+    delete slots[first];
+    delete slots[second];
+    if (rightPreset !== undefined) slots[first] = rightPreset;
+    if (leftPreset !== undefined) slots[second] = leftPreset;
+    return { ...state, slots };
   }
 
   /** Immutable write of one slot. */
@@ -2672,6 +3752,8 @@ window.__ModuleLoader__.load({
   function createPresetController(options) {
     const ctx = options.ctx;
     const t = options.t;
+    /** Tool on/off switch owned by the toolset card; disabled means "hands off". */
+    const isEnabled = typeof options.isEnabled === 'function' ? options.isEnabled : () => true;
 
     let state = loadPresetState();
     const listeners = new Set();
@@ -2680,6 +3762,8 @@ window.__ModuleLoader__.load({
     let bound = null;
     let lastRoute = null;
     let lastEffort = null;
+    /** A restore that was skipped because the tool was off, awaiting resolution. */
+    let deferredRestore = null;
     let priming = false;
     let restoring = false;
     let toast = null;
@@ -2825,6 +3909,7 @@ window.__ModuleLoader__.load({
       priming = true;
       lastRoute = null;
       lastEffort = null;
+      deferredRestore = null;
       onStore();
     }
 
@@ -2840,6 +3925,7 @@ window.__ModuleLoader__.load({
       priming = false;
       lastRoute = null;
       lastEffort = null;
+      deferredRestore = null;
     }
 
     /** The first snapshot of a binding only seeds bookkeeping; it never restores. */
@@ -2869,10 +3955,24 @@ window.__ModuleLoader__.load({
         enabled: state.rememberEffort,
       });
       if (decision.route === undefined) return;
-      lastRoute = decision.route;
-      lastEffort = decision.effort;
+      if (deferredRestore !== null && deferredRestore.route !== decision.route) deferredRestore = null;
 
       if (decision.action === 'remember') {
+        /* A disabled tool defers the restore instead of performing it, so the
+         * next publish is usually the provider resolving that model's default
+         * effort. That is not an explicit choice and must not be remembered;
+         * only a change away from the deferred baseline is. */
+        const resolution = deferredRestore !== null
+          && deferredRestore.route === decision.route
+          && (deferredRestore.from === null || decision.effort === deferredRestore.from);
+        deferredRestore = null;
+        lastRoute = decision.route;
+        lastEffort = decision.effort;
+        if (resolution) return;
+
+        /* Remembering keeps working while the tool is off: the promise is "this
+         * model's last explicit effort", and dropping those edits would make a
+         * re-enabled tool restore a staler value than the user last chose. */
         if (state.memory[decision.route] !== decision.effort) {
           state = { ...state, memory: { ...state.memory, [decision.route]: decision.effort } };
           persist();
@@ -2881,13 +3981,23 @@ window.__ModuleLoader__.load({
         return;
       }
 
+      lastRoute = decision.route;
+      /* Track the effort the session actually shows, not the one we wanted to
+       * restore: a skipped restore must not look like an explicit change later. */
+      lastEffort = decision.action === 'restore' ? (decision.from === undefined ? null : decision.from) : decision.effort;
+
       if (decision.action === 'restore') {
+        if (!isEnabled()) {
+          deferredRestore = { route: decision.route, from: lastEffort, target: decision.effort };
+          return;
+        }
         const model = findModel(snapshot.groups, selection.provider, selection.model);
         if (!model) return;
         const levels = effortLevels(model);
         if (!levels.some((level) => level && level.id === decision.effort)) return;
         /* The host already landed on the same effective level: nothing to do. */
         if (effectiveEffort(model, selection) === decision.effort) return;
+        lastEffort = decision.effort;
         void restore(bound.directory, selection, decision.effort);
       }
     }
@@ -3157,6 +4267,123 @@ window.__ModuleLoader__.load({
       publish();
     }
 
+    /** Reorder: swap this slot's preset with the nearest occupied neighbour. */
+    function moveSlot(slot, delta) {
+      const target = neighborSlot(state, slot, delta);
+      if (target === null) return false;
+      const next = swapPresetSlots(state, slot, target);
+      if (next === state) return false;
+      state = next;
+      persist();
+      publish();
+      return true;
+    }
+
+    function shortcutsService() {
+      const shortcuts = service('shortcuts');
+      return shortcuts && typeof shortcuts.edit === 'function' ? shortcuts : null;
+    }
+
+    /** Effective binding of one slot command, or null when the service is absent. */
+    function slotShortcut(slot) {
+      const shortcuts = shortcutsService();
+      if (!shortcuts || !shortcuts.catalog || typeof shortcuts.catalog.getSnapshot !== 'function') return null;
+      const id = presetCommandId(slot);
+      let rows = [];
+      try {
+        rows = shortcuts.catalog.getSnapshot() || [];
+      } catch (error) {
+        return null;
+      }
+      const row = (Array.isArray(rows) ? rows : []).find((item) => item && item.id === id);
+      if (!row) return null;
+      return {
+        id,
+        binding: row.binding,
+        keys: Array.isArray(row.keys) ? row.keys : [],
+        issue: row.issue || null,
+        conflicts: Array.isArray(row.conflicts) ? row.conflicts : [],
+        modified: Boolean(row.modified),
+      };
+    }
+
+    /** Re-render the settings page when the shortcut catalog changes. */
+    function subscribeShortcuts(listener) {
+      const shortcuts = shortcutsService();
+      if (!shortcuts || !shortcuts.catalog || typeof shortcuts.catalog.subscribe !== 'function') return () => {};
+      try {
+        return shortcuts.catalog.subscribe(listener);
+      } catch (error) {
+        return () => {};
+      }
+    }
+
+    /** Validate a candidate physical binding through the host (issues/conflicts). */
+    function describeShortcut(binding) {
+      const shortcuts = shortcutsService();
+      if (!shortcuts || typeof shortcuts.describeBinding !== 'function') return null;
+      try {
+        return shortcuts.describeBinding(binding);
+      } catch (error) {
+        return null;
+      }
+    }
+
+    async function editSlotShortcut(edit) {
+      const shortcuts = shortcutsService();
+      if (!shortcuts || typeof shortcuts.edit !== 'function') return { status: 'unavailable' };
+      let revision = null;
+      try {
+        revision = shortcuts.config.getSnapshot().revision;
+      } catch (error) {
+        revision = null;
+      }
+      if (!revision) return { status: 'not-ready' };
+      try {
+        return await shortcuts.edit(edit, revision);
+      } catch (error) {
+        return { status: 'write-failed', error: String(error) };
+      }
+    }
+
+    /** Assign a custom binding for one slot command. */
+    function setSlotShortcut(slot, binding) {
+      return editSlotShortcut({ type: 'set', id: presetCommandId(slot), binding });
+    }
+
+    /** Explicitly unbind one slot command (the override stores null). */
+    function clearSlotShortcut(slot) {
+      return editSlotShortcut({ type: 'set', id: presetCommandId(slot), binding: null });
+    }
+
+    /** Drop the override so the registered default applies again. */
+    function resetSlotShortcut(slot) {
+      return editSlotShortcut({ type: 'reset', id: presetCommandId(slot) });
+    }
+
+    /** Suppress host shortcut dispatch while the recorder owns the keyboard. */
+    function beginShortcutRecording() {
+      const shortcuts = shortcutsService();
+      if (!shortcuts || typeof shortcuts.recording !== 'function') return;
+      try {
+        const task = shortcuts.recording(true);
+        if (task && typeof task.catch === 'function') task.catch(() => {});
+      } catch (error) {
+        /* web builds and older hosts keep recording local-only */
+      }
+    }
+
+    function endShortcutRecording() {
+      const shortcuts = shortcutsService();
+      if (!shortcuts || typeof shortcuts.recording !== 'function') return;
+      try {
+        const task = shortcuts.recording(false);
+        if (task && typeof task.catch === 'function') task.catch(() => {});
+      } catch (error) {
+        /* ignore */
+      }
+    }
+
     function dispose() {
       if (toastTimer !== null) {
         clearTimeout(toastTimer);
@@ -3187,8 +4414,17 @@ window.__ModuleLoader__.load({
       setLabel,
       deleteSlot,
       clearAll,
+      moveSlot,
       setRemember,
       setShowToast,
+      slotShortcut,
+      subscribeShortcuts,
+      describeShortcut,
+      setSlotShortcut,
+      clearSlotShortcut,
+      resetSlotShortcut,
+      beginShortcutRecording,
+      endShortcutRecording,
     };
   }
 
@@ -3255,7 +4491,7 @@ window.__ModuleLoader__.load({
       add(
         `nav-history.preset.slot${slot}`,
         () => `${LABEL_PREFIX}${t('shortcut.preset').split('{slot}').join(slotBadge(slot))}`,
-        ['model preset', 'switch model preset', 'preset', '常用配置', '模型常用配置', `preset ${slot}`],
+        ['model preset', 'switch model preset', 'preset', '常用配置', '模型常用配置', '常用模型配置', 'model presets', `preset ${slot}`],
         `Digit${slot}`,
         () => runSlot(slot),
       );
@@ -3446,8 +4682,11 @@ window.__ModuleLoader__.load({
       const tr = props && typeof props.t === 'function' ? props.t : t;
       const [, bump] = React.useState(0);
       const [confirming, setConfirming] = React.useState(false);
+      const [recording, setRecording] = React.useState(null);
+      const [recordError, setRecordError] = React.useState('');
 
       React.useEffect(() => controller.subscribe(() => bump((value) => value + 1)), []);
+      React.useEffect(() => controller.subscribeShortcuts(() => bump((value) => value + 1)), []);
 
       React.useEffect(() => {
         if (!confirming) return undefined;
@@ -3455,10 +4694,153 @@ window.__ModuleLoader__.load({
         return () => clearTimeout(timer);
       }, [confirming]);
 
+      /* Keyboard recorder. While it is active the host suppresses its own
+       * shortcut dispatch, so the next complete chord is captured here instead of
+       * firing the action it is currently bound to. */
+      React.useEffect(() => {
+        if (recording === null) return undefined;
+        const slot = recording;
+        const stop = () => {
+          setRecording(null);
+          setRecordError('');
+        };
+        controller.beginShortcutRecording();
+        const onKeyDown = (event) => {
+          if (!event || typeof event !== 'object') return;
+          const code = typeof event.code === 'string' ? event.code : '';
+          if (event.key === 'Escape') {
+            if (event.preventDefault) event.preventDefault();
+            if (event.stopPropagation) event.stopPropagation();
+            stop();
+            return;
+          }
+          if (!code || /^(Control|Alt|Shift|Meta)(Left|Right)$/.test(code)) return;
+          if (event.isComposing || event.defaultPrevented) return;
+          if (event.preventDefault) event.preventDefault();
+          if (event.stopPropagation) event.stopPropagation();
+          const modifiers = [];
+          if (event.ctrlKey) modifiers.push('control');
+          if (event.altKey) modifiers.push('alt');
+          if (event.shiftKey) modifiers.push('shift');
+          if (event.metaKey) modifiers.push('meta');
+          if (modifiers.length === 0) {
+            setRecordError(tr('config.needModifier'));
+            return;
+          }
+          const info = controller.describeShortcut({ code, modifiers });
+          if (!info || !info.binding) {
+            setRecordError(tr('config.shortcutUnavailable'));
+            return;
+          }
+          if (info.issue) {
+            setRecordError(tr(`config.issue.${info.issue}`));
+            return;
+          }
+          const conflicts = Array.isArray(info.conflicts) ? info.conflicts : [];
+          if (conflicts.length > 0) {
+            setRecordError(mpWithVars(tr, 'config.shortcutConflict', { names: conflicts.join(', ') }));
+            return;
+          }
+          stop();
+          const task = controller.setSlotShortcut(slot, info.binding);
+          if (task && typeof task.then === 'function') {
+            task.then((result) => {
+              if (!result || result.status !== 'saved') controller.notify(tr('config.shortcutFailed'));
+            }, () => controller.notify(tr('config.shortcutFailed')));
+          }
+        };
+        const onBlur = () => stop();
+        const dom = typeof document !== 'undefined' ? document : null;
+        const win = typeof window !== 'undefined' ? window : null;
+        if (dom && typeof dom.addEventListener === 'function') dom.addEventListener('keydown', onKeyDown, true);
+        if (win && typeof win.addEventListener === 'function') win.addEventListener('blur', onBlur);
+        return () => {
+          if (dom && typeof dom.removeEventListener === 'function') dom.removeEventListener('keydown', onKeyDown, true);
+          if (win && typeof win.removeEventListener === 'function') win.removeEventListener('blur', onBlur);
+          controller.endShortcutRecording();
+        };
+      }, [recording]);
+
       const state = controller.getSnapshot();
       const slots = orderedPresetSlots(state);
 
-      const items = slots.map((slot) => {
+      /** The slot's current binding as the host reports it (keys, default state). */
+      const shortcutValue = (slot) => {
+        const row = controller.slotShortcut(slot);
+        if (!row) return null;
+        const keys = Array.isArray(row.keys) ? row.keys.join('') : '';
+        return { row, keys };
+      };
+
+      const shortcutControl = (slot) => {
+        const value = shortcutValue(slot);
+        const isRecording = recording === slot;
+        const bound = value !== null && value.keys !== '';
+        const children = [
+          h('button', {
+            key: 'keys',
+            type: 'button',
+            className: `dmp-key${isRecording ? ' dmp-key-recording' : ''}`,
+            title: isRecording ? tr('config.recordingHint') : tr('config.shortcutRecord'),
+            'aria-label': tr('config.shortcutRecord'),
+            'aria-pressed': isRecording ? 'true' : undefined,
+            onClick: () => {
+              setRecordError('');
+              setRecording(isRecording ? null : slot);
+            },
+          }, isRecording ? tr('config.recording') : (bound ? value.keys : tr('config.unbound'))),
+        ];
+        if (bound && !isRecording) {
+          children.push(h('button', {
+            key: 'clear',
+            type: 'button',
+            className: 'dmp-icon-btn',
+            title: tr('config.clearShortcut'),
+            'aria-label': tr('config.clearShortcut'),
+            onClick: () => {
+              const task = controller.clearSlotShortcut(slot);
+              if (task && typeof task.catch === 'function') task.catch(() => {});
+            },
+          }, '✕'));
+        }
+        if (!isRecording && value !== null && value.row.modified) {
+          children.push(h('button', {
+            key: 'reset',
+            type: 'button',
+            className: 'dmp-icon-btn',
+            title: tr('config.resetShortcut'),
+            'aria-label': tr('config.resetShortcut'),
+            onClick: () => {
+              const task = controller.resetSlotShortcut(slot);
+              if (task && typeof task.catch === 'function') task.catch(() => {});
+            },
+          }, '↺'));
+        }
+        return h('span', { key: 'shortcut', className: 'dmp-shortcut' }, children);
+      };
+
+      const moveControl = (slot, index) => h('span', { key: 'move', className: 'dmp-move' }, [
+        h('button', {
+          key: 'up',
+          type: 'button',
+          className: 'dmp-icon-btn',
+          title: tr('config.moveUp'),
+          'aria-label': tr('config.moveUp'),
+          disabled: index === 0,
+          onClick: () => controller.moveSlot(slot, -1),
+        }, '↑'),
+        h('button', {
+          key: 'down',
+          type: 'button',
+          className: 'dmp-icon-btn',
+          title: tr('config.moveDown'),
+          'aria-label': tr('config.moveDown'),
+          disabled: index === slots.length - 1,
+          onClick: () => controller.moveSlot(slot, 1),
+        }, '↓'),
+      ]);
+
+      const items = slots.map((slot, index) => {
         const preset = state.slots[String(slot)];
         const meta = preset.effort
           ? `${preset.model} · ${preset.effort}`
@@ -3479,6 +4861,8 @@ window.__ModuleLoader__.load({
             },
           }),
           h('span', { key: 'meta', className: 'dmp-cfg-meta', title: meta }, meta),
+          shortcutControl(slot),
+          moveControl(slot, index),
           h('button', {
             key: 'delete',
             type: 'button',
@@ -3489,11 +4873,11 @@ window.__ModuleLoader__.load({
       });
 
       const clearRow = slots.length > 0
-        ? h('div', { key: 'clear', className: 'dmp-cfg-row' }, [
+        ? h('div', { key: 'clear', className: 'dnt-footer' }, [
           h('button', {
             key: 'button',
             type: 'button',
-            className: 'dmp-link',
+            className: 'dnt-link',
             onClick: () => {
               if (confirming) {
                 setConfirming(false);
@@ -3507,36 +4891,43 @@ window.__ModuleLoader__.load({
         : null;
 
       return h('div', {
-        className: 'dmp-settings',
+        className: 'dnt-settings',
         'data-dsh-nav-history': 'model-presets-settings',
         'aria-label': tr('config.title'),
       }, [
-        h('h4', { key: 'title', className: 'dmp-settings-title' }, tr('config.title')),
-        h('p', { key: 'desc', className: 'dmp-desc' }, tr('config.desc')),
-        slots.length === 0
-          ? h('p', { key: 'none', className: 'dmp-hint' }, tr('config.none'))
-          : h('div', { key: 'list', className: 'dmp-cfg-list' }, items),
-        h('div', { key: 'remember', className: 'dmp-cfg-row' }, [
-          h('span', { key: 'label', className: 'dmp-cfg-label' }, tr('config.remember')),
-          h(PresetSwitch, {
-            key: 'switch',
-            checked: state.rememberEffort,
-            label: tr('config.remember'),
-            onChange: (value) => controller.setRemember(value),
-          }),
+        h('div', { key: 'slots', className: 'dnt-group' }, [
+          h('h4', { key: 'title', className: 'dnt-group-title' }, tr('config.groupSlots')),
+          slots.length === 0
+            ? h('p', { key: 'none', className: 'dmp-hint' }, tr('config.none'))
+            : h('div', { key: 'list', className: 'dmp-cfg-list' }, items),
+          recordError === ''
+            ? null
+            : h('p', { key: 'recordError', className: 'dmp-error', role: 'status' }, recordError),
         ]),
-        h('p', { key: 'rememberHint', className: 'dmp-hint' }, tr('config.rememberHint')),
-        h('div', { key: 'toast', className: 'dmp-cfg-row' }, [
-          h('span', { key: 'label', className: 'dmp-cfg-label' }, tr('config.toast')),
-          h(PresetSwitch, {
-            key: 'switch',
-            checked: state.showToast,
-            label: tr('config.toast'),
-            onChange: (value) => controller.setShowToast(value),
-          }),
+        h('div', { key: 'behavior', className: 'dnt-group' }, [
+          h('h4', { key: 'title', className: 'dnt-group-title' }, tr('config.groupBehavior')),
+          h('div', { key: 'remember', className: 'dmp-cfg-row' }, [
+            h('span', { key: 'label', className: 'dmp-cfg-label' }, tr('config.remember')),
+            h(PresetSwitch, {
+              key: 'switch',
+              checked: state.rememberEffort,
+              label: tr('config.remember'),
+              onChange: (value) => controller.setRemember(value),
+            }),
+          ]),
+          h('p', { key: 'rememberHint', className: 'dmp-hint' }, tr('config.rememberHint')),
+          h('div', { key: 'toast', className: 'dmp-cfg-row' }, [
+            h('span', { key: 'label', className: 'dmp-cfg-label' }, tr('config.toast')),
+            h(PresetSwitch, {
+              key: 'switch',
+              checked: state.showToast,
+              label: tr('config.toast'),
+              onChange: (value) => controller.setShowToast(value),
+            }),
+          ]),
+          h('p', { key: 'hint', className: 'dmp-hint' }, tr('config.shortcutsHint')),
         ]),
         clearRow,
-        h('p', { key: 'hint', className: 'dmp-hint' }, tr('config.shortcutsHint')),
       ]);
     };
   }
@@ -3560,6 +4951,11 @@ window.__ModuleLoader__.load({
   /**
    * Build the client half of the plugin. React is injected instead of required
    * here so the whole module graph can be imported and tested without a bundler.
+   *
+   * The bundle ships several capabilities ("tools"). They share one plugin-detail
+   * configuration slot — the host keys `plugins.bundle.config` by package name —
+   * so the slot renders a toolset card that lists the tools and opens one page per
+   * tool instead of stacking every field on the bundle page.
    */
   function createClientModule(React) {
     function apply(ctx) {
@@ -3578,7 +4974,10 @@ window.__ModuleLoader__.load({
         return disposer;
       };
 
-      keep(ctx.effect(() => ctx.locale.register(NS, { zh, en }), 'nav-history: dictionaries'));
+      keep(ctx.effect(
+        () => ctx.locale.register(NS, { zh: { ...zh, ...toolZh }, en: { ...en, ...toolEn } }),
+        'nav-history: dictionaries',
+      ));
       keep(ctx.effect(() => ctx.locale.register(MP_NS, { zh: mpZh, en: mpEn }), 'nav-history: model-presets dictionaries'));
       const fallbackT = (key) => {
         try {
@@ -3600,12 +4999,14 @@ window.__ModuleLoader__.load({
       keep(ctx.effect(() => {
         const style = document.createElement('style');
         style.setAttribute('data-dsh-nav-history', '');
-        style.textContent = CSS + MP_CSS;
+        style.textContent = CSS + MP_CSS + TS_CSS;
         document.head.appendChild(style);
         return () => style.remove();
       }, 'nav-history: styles'));
 
       const settings = loadSettings();
+      const toolStore = createToolStore([TOOL_NAV, TOOL_PRESETS]);
+      keep(ctx.effect(() => () => toolStore.dispose(), 'nav-history: tool store'));
       const controller = createNavHistory({
         limit: LIMIT,
         maxVisible: settings.maxVisible,
@@ -3629,12 +5030,81 @@ window.__ModuleLoader__.load({
         onError: (error) => console.warn('[nav-history] restore dropped one entry:', error),
       });
 
-      const presets = createPresetController({ ctx, t: presetT });
+      const presets = createPresetController({
+        ctx,
+        t: presetT,
+        isEnabled: () => toolStore.getEnabled(TOOL_PRESETS),
+      });
 
-      const NavBar = createNavBar(React, controller, fallbackT);
-      const ConfigSection = createConfigSection(React, controller, fallbackT, [
-        createPresetSettingsBlock(React, presets, presetT),
-      ]);
+      /** One gate per tool: every user-facing surface and shortcut checks it. */
+      const navGate = {
+        enabled: () => toolStore.getEnabled(TOOL_NAV),
+        subscribe: (listener) => toolStore.subscribe(listener),
+      };
+      const presetsGate = {
+        enabled: () => toolStore.getEnabled(TOOL_PRESETS),
+        subscribe: (listener) => toolStore.subscribe(listener),
+      };
+
+      const countPresets = () => {
+        try {
+          return orderedPresetSlots(presets.getSnapshot()).length;
+        } catch (error) {
+          return 0;
+        }
+      };
+
+      /** The preset tool can only act when the client's model directory exists. */
+      const modelDirectoryAvailable = () => {
+        try {
+          return Boolean(ctx.get && ctx.get('modelDirectories'));
+        } catch (error) {
+          return false;
+        }
+      };
+
+      const NavBar = createNavBar(React, controller, fallbackT, navGate);
+      const NavSettings = createNavHistorySettings(React, controller, fallbackT);
+      const PresetSettings = createPresetSettingsBlock(React, presets, presetT);
+      const PresetMenuSurface = createPresetMenuSection(React, presets, presetT);
+      const PresetMenu = createToolGate(React, PresetMenuSurface, presetsGate);
+      const PresetToastSurface = createPresetToast(React, presets);
+      const PresetToast = createToolGate(React, PresetToastSurface, presetsGate);
+
+      const tools = [
+        {
+          id: TOOL_NAV,
+          order: 10,
+          Icon: createToolIcon(React, TOOL_NAV),
+          titleKey: 'tool.nav.title',
+          descKey: 'tool.nav.desc',
+          summaryKey: 'tool.nav.summary',
+          summaryVars: () => ({
+            count: controller.getMaxVisible(),
+            width: controller.getEntryWidth(),
+          }),
+          status: () => STATUS_RUNNING,
+          subscribe: (listener) => controller.subscribe(listener),
+          Settings: NavSettings,
+        },
+        {
+          id: TOOL_PRESETS,
+          order: 20,
+          Icon: createToolIcon(React, TOOL_PRESETS),
+          titleKey: 'tool.presets.title',
+          descKey: 'tool.presets.desc',
+          summaryKey: () => (countPresets() === 0 ? 'tool.presets.summaryEmpty' : 'tool.presets.summary'),
+          summaryVars: () => ({ count: countPresets() }),
+          status: () => {
+            if (!modelDirectoryAvailable()) return STATUS_UNAVAILABLE;
+            return countPresets() === 0 ? STATUS_NEEDS_CONFIG : STATUS_RUNNING;
+          },
+          subscribe: (listener) => presets.subscribe(listener),
+          Settings: PresetSettings,
+        },
+      ];
+
+      const ToolsetCard = createToolsetCard(React, { tools, store: toolStore, t: fallbackT });
 
       // Same call the chat's own "load earlier" button makes: session.loadOlder().
       // Preferring the service over a guessed DOM button removes a whole class of
@@ -3681,23 +5151,102 @@ window.__ModuleLoader__.load({
         }
       };
 
+      /**
+       * Install a group of listeners/shortcuts atomically: when one installer
+       * throws, the ones already installed are rolled back, so a half-applied
+       * tool can never leave a live listener without a disposer.
+       */
+      const installSequence = (installers) => {
+        const disposers = [];
+        try {
+          for (const install of installers) {
+            const disposer = install();
+            if (typeof disposer === 'function') disposers.push(disposer);
+          }
+        } catch (error) {
+          for (const dispose of disposers.splice(0).reverse()) {
+            try {
+              dispose();
+            } catch (failure) {
+              // ignore
+            }
+          }
+          throw error;
+        }
+        return () => {
+          for (const dispose of disposers.splice(0)) {
+            try {
+              dispose();
+            } catch (error) {
+              // ignore
+            }
+          }
+        };
+      };
+
+      /** Install a capability while its tool is on, dispose it while the tool is off. */
+      const installGated = (gate, install) => {
+        let dispose = null;
+        const sync = () => {
+          const wanted = gate.enabled();
+          if (wanted && dispose === null) {
+            try {
+              dispose = install() || (() => {});
+            } catch (error) {
+              console.warn('[nav-history] tool install failed:', error);
+              dispose = () => {};
+            }
+          } else if (!wanted && dispose !== null) {
+            try {
+              dispose();
+            } catch (error) {
+              // ignore
+            }
+            dispose = null;
+          }
+        };
+        const offGate = gate.subscribe(sync);
+        sync();
+        return () => {
+          try {
+            offGate();
+          } catch (error) {
+            // ignore
+          }
+          if (dispose !== null) {
+            try {
+              dispose();
+            } catch (error) {
+              // ignore
+            }
+            dispose = null;
+          }
+        };
+      };
+
       keep(ctx.slots.inject('shell.bottom', () =>
         registerIntoSlot('shell.bottom', { locale: NS, registrant: PKG }, NavBar),
       ));
 
       keep(ctx.slots.inject('plugins.bundle.config', () =>
-        registerIntoSlot('plugins.bundle.config', { key: PKG, order: 10, locale: NS, registrant: PKG }, ConfigSection),
+        registerIntoSlot('plugins.bundle.config', { key: PKG, order: 10, locale: NS, registrant: PKG }, ToolsetCard),
       ));
 
       // Model presets live in the composer's model menu and in the frame-wide
       // overlay (its confirmation toast); both are owned by this same bundle.
-      const PresetMenu = createPresetMenuSection(React, presets, presetT);
-      const PresetToast = createPresetToast(React, presets);
       keep(ctx.slots.inject('conversation.input.model.options', () =>
-        registerIntoSlot('conversation.input.model.options', { id: 'nav-history.model-presets', locale: MP_NS }, PresetMenu),
+        registerIntoSlot(
+          'conversation.input.model.options',
+          { id: 'nav-history.model-presets', locale: MP_NS },
+          PresetMenu,
+        ),
       ));
       keep(ctx.slots.inject('shell.overlay', () =>
-        registerIntoSlot('shell.overlay', { id: 'nav-history.model-presets.toast', locale: MP_NS }, PresetToast),
+        registerIntoSlot(
+          'shell.overlay',
+          { id: 'nav-history.model-presets.toast', locale: MP_NS },
+          PresetToast,
+        ),
       ));
 
       keep(ctx.effect(() => {
@@ -3724,10 +5273,15 @@ window.__ModuleLoader__.load({
         } catch (error) {
           console.warn('[nav-history] session labels unavailable:', error);
         }
-        disposers.push(installMouseButtons(controller));
-        disposers.push(installRepeatNavigation(ctx));
-        disposers.push(registerShortcuts(ctx, controller, fallbackT));
-        disposers.push(registerPresetShortcuts(ctx.shortcuts, presets, presetT));
+        disposers.push(installGated(navGate, () => installSequence([
+          () => installMouseButtons(controller),
+          () => installRepeatNavigation(ctx),
+          () => registerShortcuts(ctx, controller, fallbackT),
+        ])));
+        disposers.push(installGated(
+          presetsGate,
+          () => registerPresetShortcuts(ctx.shortcuts, presets, presetT),
+        ));
         return () => {
           for (const dispose of disposers) {
             try {
@@ -3779,6 +5333,7 @@ window.__ModuleLoader__.load({
         entries: controller.getSnapshot().length,
         maxVisible: controller.getMaxVisible(),
         entryWidth: controller.getEntryWidth(),
+        tools: toolStore.snapshot(),
       });
       if (typeof window !== 'undefined') {
         try {
@@ -3795,6 +5350,10 @@ window.__ModuleLoader__.load({
             forward: controller.forward,
             messageNav: (direction) => navigateUserMessage(direction),
             state: () => messageNavState(),
+            tools: {
+              snapshot: () => toolStore.snapshot(),
+              set: (id, value) => toolStore.setEnabled(id, value),
+            },
             presets: {
               dump: () => presets.getSnapshot(),
               diag: () => ({

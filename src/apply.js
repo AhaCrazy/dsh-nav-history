@@ -25,21 +25,32 @@ import {
 } from './utils.js';
 import { loadHistory, loadSettings, saveHistory, saveSettings } from './storage.js';
 import { installMouseButtons, installRepeatNavigation, registerShortcuts } from './shortcuts.js';
-import { createConfigSection, createNavBar } from './view.js';
+import { createNavBar, createNavHistorySettings } from './view.js';
 import { MP_NS } from './model-presets/constants.js';
 import { MP_CSS } from './model-presets/styles.js';
 import { mpEn, mpZh } from './model-presets/locales.js';
 import { createPresetController } from './model-presets/controller.js';
 import { registerPresetShortcuts } from './model-presets/shortcuts.js';
+import { orderedPresetSlots } from './model-presets/engine.js';
 import {
   createPresetMenuSection,
   createPresetSettingsBlock,
   createPresetToast,
 } from './model-presets/view.js';
+import { TS_CSS } from './toolset/styles.js';
+import { toolEn, toolZh } from './toolset/locales.js';
+import { STATUS_NEEDS_CONFIG, STATUS_RUNNING, STATUS_UNAVAILABLE, TOOL_NAV, TOOL_PRESETS } from './toolset/constants.js';
+import { createToolStore } from './toolset/store.js';
+import { createToolGate, createToolIcon, createToolsetCard } from './toolset/view.js';
 
 /**
  * Build the client half of the plugin. React is injected instead of required
  * here so the whole module graph can be imported and tested without a bundler.
+ *
+ * The bundle ships several capabilities ("tools"). They share one plugin-detail
+ * configuration slot — the host keys `plugins.bundle.config` by package name —
+ * so the slot renders a toolset card that lists the tools and opens one page per
+ * tool instead of stacking every field on the bundle page.
  */
 export function createClientModule(React) {
   function apply(ctx) {
@@ -58,7 +69,10 @@ export function createClientModule(React) {
       return disposer;
     };
 
-    keep(ctx.effect(() => ctx.locale.register(NS, { zh, en }), 'nav-history: dictionaries'));
+    keep(ctx.effect(
+      () => ctx.locale.register(NS, { zh: { ...zh, ...toolZh }, en: { ...en, ...toolEn } }),
+      'nav-history: dictionaries',
+    ));
     keep(ctx.effect(() => ctx.locale.register(MP_NS, { zh: mpZh, en: mpEn }), 'nav-history: model-presets dictionaries'));
     const fallbackT = (key) => {
       try {
@@ -80,12 +94,14 @@ export function createClientModule(React) {
     keep(ctx.effect(() => {
       const style = document.createElement('style');
       style.setAttribute('data-dsh-nav-history', '');
-      style.textContent = CSS + MP_CSS;
+      style.textContent = CSS + MP_CSS + TS_CSS;
       document.head.appendChild(style);
       return () => style.remove();
     }, 'nav-history: styles'));
 
     const settings = loadSettings();
+    const toolStore = createToolStore([TOOL_NAV, TOOL_PRESETS]);
+    keep(ctx.effect(() => () => toolStore.dispose(), 'nav-history: tool store'));
     const controller = createNavHistory({
       limit: LIMIT,
       maxVisible: settings.maxVisible,
@@ -109,12 +125,81 @@ export function createClientModule(React) {
       onError: (error) => console.warn('[nav-history] restore dropped one entry:', error),
     });
 
-    const presets = createPresetController({ ctx, t: presetT });
+    const presets = createPresetController({
+      ctx,
+      t: presetT,
+      isEnabled: () => toolStore.getEnabled(TOOL_PRESETS),
+    });
 
-    const NavBar = createNavBar(React, controller, fallbackT);
-    const ConfigSection = createConfigSection(React, controller, fallbackT, [
-      createPresetSettingsBlock(React, presets, presetT),
-    ]);
+    /** One gate per tool: every user-facing surface and shortcut checks it. */
+    const navGate = {
+      enabled: () => toolStore.getEnabled(TOOL_NAV),
+      subscribe: (listener) => toolStore.subscribe(listener),
+    };
+    const presetsGate = {
+      enabled: () => toolStore.getEnabled(TOOL_PRESETS),
+      subscribe: (listener) => toolStore.subscribe(listener),
+    };
+
+    const countPresets = () => {
+      try {
+        return orderedPresetSlots(presets.getSnapshot()).length;
+      } catch (error) {
+        return 0;
+      }
+    };
+
+    /** The preset tool can only act when the client's model directory exists. */
+    const modelDirectoryAvailable = () => {
+      try {
+        return Boolean(ctx.get && ctx.get('modelDirectories'));
+      } catch (error) {
+        return false;
+      }
+    };
+
+    const NavBar = createNavBar(React, controller, fallbackT, navGate);
+    const NavSettings = createNavHistorySettings(React, controller, fallbackT);
+    const PresetSettings = createPresetSettingsBlock(React, presets, presetT);
+    const PresetMenuSurface = createPresetMenuSection(React, presets, presetT);
+    const PresetMenu = createToolGate(React, PresetMenuSurface, presetsGate);
+    const PresetToastSurface = createPresetToast(React, presets);
+    const PresetToast = createToolGate(React, PresetToastSurface, presetsGate);
+
+    const tools = [
+      {
+        id: TOOL_NAV,
+        order: 10,
+        Icon: createToolIcon(React, TOOL_NAV),
+        titleKey: 'tool.nav.title',
+        descKey: 'tool.nav.desc',
+        summaryKey: 'tool.nav.summary',
+        summaryVars: () => ({
+          count: controller.getMaxVisible(),
+          width: controller.getEntryWidth(),
+        }),
+        status: () => STATUS_RUNNING,
+        subscribe: (listener) => controller.subscribe(listener),
+        Settings: NavSettings,
+      },
+      {
+        id: TOOL_PRESETS,
+        order: 20,
+        Icon: createToolIcon(React, TOOL_PRESETS),
+        titleKey: 'tool.presets.title',
+        descKey: 'tool.presets.desc',
+        summaryKey: () => (countPresets() === 0 ? 'tool.presets.summaryEmpty' : 'tool.presets.summary'),
+        summaryVars: () => ({ count: countPresets() }),
+        status: () => {
+          if (!modelDirectoryAvailable()) return STATUS_UNAVAILABLE;
+          return countPresets() === 0 ? STATUS_NEEDS_CONFIG : STATUS_RUNNING;
+        },
+        subscribe: (listener) => presets.subscribe(listener),
+        Settings: PresetSettings,
+      },
+    ];
+
+    const ToolsetCard = createToolsetCard(React, { tools, store: toolStore, t: fallbackT });
 
     // Same call the chat's own "load earlier" button makes: session.loadOlder().
     // Preferring the service over a guessed DOM button removes a whole class of
@@ -161,23 +246,102 @@ export function createClientModule(React) {
       }
     };
 
+    /**
+     * Install a group of listeners/shortcuts atomically: when one installer
+     * throws, the ones already installed are rolled back, so a half-applied
+     * tool can never leave a live listener without a disposer.
+     */
+    const installSequence = (installers) => {
+      const disposers = [];
+      try {
+        for (const install of installers) {
+          const disposer = install();
+          if (typeof disposer === 'function') disposers.push(disposer);
+        }
+      } catch (error) {
+        for (const dispose of disposers.splice(0).reverse()) {
+          try {
+            dispose();
+          } catch (failure) {
+            // ignore
+          }
+        }
+        throw error;
+      }
+      return () => {
+        for (const dispose of disposers.splice(0)) {
+          try {
+            dispose();
+          } catch (error) {
+            // ignore
+          }
+        }
+      };
+    };
+
+    /** Install a capability while its tool is on, dispose it while the tool is off. */
+    const installGated = (gate, install) => {
+      let dispose = null;
+      const sync = () => {
+        const wanted = gate.enabled();
+        if (wanted && dispose === null) {
+          try {
+            dispose = install() || (() => {});
+          } catch (error) {
+            console.warn('[nav-history] tool install failed:', error);
+            dispose = () => {};
+          }
+        } else if (!wanted && dispose !== null) {
+          try {
+            dispose();
+          } catch (error) {
+            // ignore
+          }
+          dispose = null;
+        }
+      };
+      const offGate = gate.subscribe(sync);
+      sync();
+      return () => {
+        try {
+          offGate();
+        } catch (error) {
+          // ignore
+        }
+        if (dispose !== null) {
+          try {
+            dispose();
+          } catch (error) {
+            // ignore
+          }
+          dispose = null;
+        }
+      };
+    };
+
     keep(ctx.slots.inject('shell.bottom', () =>
       registerIntoSlot('shell.bottom', { locale: NS, registrant: PKG }, NavBar),
     ));
 
     keep(ctx.slots.inject('plugins.bundle.config', () =>
-      registerIntoSlot('plugins.bundle.config', { key: PKG, order: 10, locale: NS, registrant: PKG }, ConfigSection),
+      registerIntoSlot('plugins.bundle.config', { key: PKG, order: 10, locale: NS, registrant: PKG }, ToolsetCard),
     ));
 
     // Model presets live in the composer's model menu and in the frame-wide
     // overlay (its confirmation toast); both are owned by this same bundle.
-    const PresetMenu = createPresetMenuSection(React, presets, presetT);
-    const PresetToast = createPresetToast(React, presets);
     keep(ctx.slots.inject('conversation.input.model.options', () =>
-      registerIntoSlot('conversation.input.model.options', { id: 'nav-history.model-presets', locale: MP_NS }, PresetMenu),
+      registerIntoSlot(
+        'conversation.input.model.options',
+        { id: 'nav-history.model-presets', locale: MP_NS },
+        PresetMenu,
+      ),
     ));
     keep(ctx.slots.inject('shell.overlay', () =>
-      registerIntoSlot('shell.overlay', { id: 'nav-history.model-presets.toast', locale: MP_NS }, PresetToast),
+      registerIntoSlot(
+        'shell.overlay',
+        { id: 'nav-history.model-presets.toast', locale: MP_NS },
+        PresetToast,
+      ),
     ));
 
     keep(ctx.effect(() => {
@@ -204,10 +368,15 @@ export function createClientModule(React) {
       } catch (error) {
         console.warn('[nav-history] session labels unavailable:', error);
       }
-      disposers.push(installMouseButtons(controller));
-      disposers.push(installRepeatNavigation(ctx));
-      disposers.push(registerShortcuts(ctx, controller, fallbackT));
-      disposers.push(registerPresetShortcuts(ctx.shortcuts, presets, presetT));
+      disposers.push(installGated(navGate, () => installSequence([
+        () => installMouseButtons(controller),
+        () => installRepeatNavigation(ctx),
+        () => registerShortcuts(ctx, controller, fallbackT),
+      ])));
+      disposers.push(installGated(
+        presetsGate,
+        () => registerPresetShortcuts(ctx.shortcuts, presets, presetT),
+      ));
       return () => {
         for (const dispose of disposers) {
           try {
@@ -259,6 +428,7 @@ export function createClientModule(React) {
       entries: controller.getSnapshot().length,
       maxVisible: controller.getMaxVisible(),
       entryWidth: controller.getEntryWidth(),
+      tools: toolStore.snapshot(),
     });
     if (typeof window !== 'undefined') {
       try {
@@ -275,6 +445,10 @@ export function createClientModule(React) {
           forward: controller.forward,
           messageNav: (direction) => navigateUserMessage(direction),
           state: () => messageNavState(),
+          tools: {
+            snapshot: () => toolStore.snapshot(),
+            set: (id, value) => toolStore.setEnabled(id, value),
+          },
           presets: {
             dump: () => presets.getSnapshot(),
             diag: () => ({

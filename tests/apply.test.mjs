@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createClientModule } from '../src/apply.js';
-import { ReactStub, resetStorage, storage } from './support.mjs';
+import { ReactStub, findAll, renderNode, resetStorage, storage } from './support.mjs';
 
 test('apply registers the bottom bar, shortcuts and tracking subscriptions', () => {
   resetStorage();
@@ -15,6 +15,10 @@ test('apply registers the bottom bar, shortcuts and tracking subscriptions', () 
   const listSubs = new Set();
   const registeredSlots = [];
   const registeredShortcuts = [];
+  // A real registry contract: duplicate command ids throw, and the disposer
+  // actually removes the command. Without it the tool-switch lifecycle
+  // (installGated) could regress without any test noticing.
+  const shortcutRegistry = new Map();
   const effectLabels = [];
 
   const ctx = {
@@ -41,8 +45,14 @@ test('apply registers the bottom bar, shortcuts and tracking subscriptions', () 
     },
     shortcuts: {
       register(options) {
+        if (shortcutRegistry.has(options.id)) {
+          throw new Error(`duplicate shortcut command id: ${options.id}`);
+        }
+        shortcutRegistry.set(options.id, options);
         registeredShortcuts.push(options);
-        return () => {};
+        return () => {
+          shortcutRegistry.delete(options.id);
+        };
       },
     },
     layout: {
@@ -198,35 +208,100 @@ test('apply registers the bottom bar, shortcuts and tracking subscriptions', () 
   assert.equal(state.panelId, null);
   assert.equal(state.sessionId, 's1');
 
-  // The per-bundle configuration card: 1..7 choices, persisted on click.
-  const config = configSlot.component({
-    t: (key) => (key === 'config.maxVisible' ? 'max' : key),
-    view: 'page',
-  });
+  // The per-bundle configuration card is a toolset: a list of tools, not a dump
+  // of every field the bundle owns.
+  const config = configSlot.component({ view: 'page' });
   assert.equal(config[0], 'section');
-  const choices = config[3][3];
-  const choiceButtons = choices.slice(2);
-  assert.equal(choiceButtons.length, 7);
-  const choiceFive = choiceButtons.find((button) => button[2] === '5');
-  assert.ok(choiceFive);
+  assert.equal(config[1]['data-dsh-nav-history'], 'toolset');
+  assert.equal(config[1]['data-view'], 'list');
+  const rows = findAll(config, (node) => node[1] && node[1].className === 'dnt-row');
+  assert.equal(rows.length, 2, 'both tools are listed');
+  const toolNames = findAll(config, (node) => node[1] && node[1].className === 'dnt-name')
+    .map((node) => node[2]);
+  assert.deepEqual(toolNames, ['tool.nav.title', 'tool.presets.title']);
+
+  // Without the model-directory service the preset tool reports "unavailable"
+  // rather than pretending it can switch models.
+  const savedDirectories = ctx.modelDirectories;
+  delete ctx.modelDirectories;
+  const unavailableLabels = findAll(
+    configSlot.component({ view: 'page' }),
+    (node) => node[1] && node[1].className === 'dnt-status-text',
+  ).map((node) => node[2]);
+  assert.ok(unavailableLabels.includes('tools.status.unavailable'));
+  ctx.modelDirectories = savedDirectories;
+
+  // Tool switches are independent and persist through their own store.
+  const switches = findAll(
+    config,
+    (node) => typeof node[0] === 'function' && node[1] && node[1].onChange && node[1].label,
+  );
+  assert.equal(switches.length, 2);
+  assert.equal(switches[0][1].checked, true);
+  switches[1][1].onChange(false);
+  assert.equal(JSON.parse(storage.get('dsh.nav-history.tools.v1'))['model-presets'], false);
+  assert.equal(
+    shortcutRegistry.has('nav-history.preset.slot1'),
+    false,
+    'switching the preset tool off removes its shortcut commands',
+  );
+  const afterToggle = configSlot.component({ view: 'page' });
+  const statusLabels = findAll(
+    afterToggle,
+    (node) => node[1] && node[1].className === 'dnt-status-text',
+  ).map((node) => node[2]);
+  assert.deepEqual(statusLabels, ['tools.status.running', 'tools.status.disabled']);
+
+  // A tool page carries that tool's own settings; the choice row still writes
+  // through the navigation controller.
+  const navPage = () => {
+    const page = configSlot.component({ view: 'page', initialView: { kind: 'tool', id: 'nav-history' } });
+    assert.equal(page[1]['data-view'], 'tool');
+    const settingsNode = findAll(
+      page,
+      (node) => typeof node[0] === 'function' && node[1] && node[1].toolId === 'nav-history',
+    )[0];
+    assert.ok(settingsNode, 'the navigation tool page renders its settings');
+    return renderNode(settingsNode);
+  };
+  const settings = navPage();
+  const radios = findAll(settings, (node) => node[1] && node[1].role === 'radio');
+  assert.equal(radios.length, 7);
+  const choiceFive = radios.find((node) => node[2] === '5');
   choiceFive[1].onClick();
   assert.equal(JSON.parse(storage.get('dsh.nav-history.settings.v1')).maxVisible, 5);
-  const rerendered = configSlot.component({
-    t: (key) => (key === 'config.maxVisible' ? 'max' : key),
-    view: 'page',
-  });
-  const checked = rerendered[3][3].slice(2).find((button) => button[2] === '5');
-  assert.equal(checked[1]['aria-checked'], true);
+  const checkedFive = findAll(
+    navPage(),
+    (node) => node[1] && node[1].role === 'radio' && node[2] === '5',
+  )[0];
+  assert.equal(checkedFive[1]['aria-checked'], true);
 
   // The entry-width slider clamps through the controller and repaints the bar.
-  const widthRow = rerendered[5];
-  const widthInput = widthRow[3][2];
-  assert.equal(widthInput[1].type, 'range');
-  assert.equal(widthInput[1].min, 64);
-  assert.equal(widthInput[1].max, 320);
-  assert.equal(widthInput[1].value, 160);
-  widthInput[1].onChange({ target: { value: '240' } });
+  const widthNode = findAll(settings, (node) => node[1] && node[1].type === 'range')[0];
+  assert.equal(widthNode[1].min, 64);
+  assert.equal(widthNode[1].max, 320);
+  assert.equal(widthNode[1].value, 160);
+  widthNode[1].onChange({ target: { value: '240' } });
   assert.equal(JSON.parse(storage.get('dsh.nav-history.settings.v1')).entryWidth, 240);
   const barAfterWidth = barSlot.component({ t: (key) => key });
   assert.equal(barAfterWidth[5][1].style.maxWidth, '240px');
+
+  // Switching the navigation tool off hides its surface without unregistering
+  // the slot, and drops its shortcut commands; switching it back on restores
+  // both exactly once (a duplicate registration would throw in the fake host).
+  switches[0][1].onChange(false);
+  assert.equal(shortcutRegistry.has('nav-history.back'), false);
+  assert.equal(shortcutRegistry.has('nav-history.forward'), false);
+  assert.equal(shortcutRegistry.has('nav-history.prev-message'), false);
+  assert.equal(barSlot.component({ t: (key) => key }), null);
+  switches[0][1].onChange(true);
+  assert.equal(shortcutRegistry.has('nav-history.back'), true);
+  assert.equal(shortcutRegistry.has('nav-history.forward'), true);
+  assert.equal(shortcutRegistry.has('nav-history.prev-message'), true);
+  assert.ok(barSlot.component({ t: (key) => key }));
+
+  // The preset tool can be switched back on, restoring its commands too.
+  switches[1][1].onChange(true);
+  assert.equal(shortcutRegistry.has('nav-history.preset.slot1'), true);
+  assert.equal(shortcutRegistry.has('nav-history.effort.up'), true);
 });

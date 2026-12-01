@@ -8,8 +8,10 @@ import {
   matchPresetSlot,
   normalizePreset,
   normalizePresetState,
+  neighborSlot,
   nudgeEffort,
   orderedPresetSlots,
+  swapPresetSlots,
   removePresetSlot,
   setPreset,
   presetSlotKey,
@@ -227,4 +229,30 @@ test('both dictionaries stay in sync and carry the slot placeholder', async () =
       assert.ok(value.length > 0, key);
     }
   }
+});
+
+test('neighborSlot walks occupied slots and stops at the edges', () => {
+  let state = normalizePresetState(null);
+  state = setPreset(state, 1, { provider: 'p', model: 'a' });
+  state = setPreset(state, 4, { provider: 'p', model: 'd' });
+  assert.equal(neighborSlot(state, 4, -1), 1);
+  assert.equal(neighborSlot(state, 1, 1), 4);
+  assert.equal(neighborSlot(state, 1, -1), null);
+  assert.equal(neighborSlot(state, 4, 1), null);
+  assert.equal(neighborSlot(state, 2, 1), null, 'empty slots are not rows');
+});
+
+test('swapPresetSlots swaps contents without mutating the input', () => {
+  let state = normalizePresetState(null);
+  state = setPreset(state, 1, { provider: 'p', model: 'a' });
+  state = setPreset(state, 3, { provider: 'p', model: 'c' });
+  const swapped = swapPresetSlots(state, 1, 3);
+  assert.equal(swapped.slots['1'].model, 'c');
+  assert.equal(swapped.slots['3'].model, 'a');
+  assert.equal(state.slots['1'].model, 'a', 'the original state is untouched');
+  const moved = swapPresetSlots(state, 2, 3);
+  assert.equal(moved.slots['2'].model, 'c');
+  assert.equal(moved.slots['3'], undefined, 'moving into a gap shifts the preset');
+  assert.equal(swapPresetSlots(state, 1, 1), state);
+  assert.equal(swapPresetSlots(state, 0, 3), state);
 });

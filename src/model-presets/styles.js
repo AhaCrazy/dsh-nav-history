@@ -151,22 +151,6 @@ const MP_CSS = `
     text-overflow: ellipsis;
     pointer-events: none;
   }
-  .dmp-settings {
-    display: flex;
-    flex-direction: column;
-    gap: 10px;
-    margin-top: 4px;
-    padding-top: 12px;
-    border-top: 1px solid var(--dsw-alias-border-l1);
-  }
-  .dmp-settings-title {
-    margin: 0;
-    font-size: 13px;
-    line-height: 1.35;
-    font-weight: 600;
-    color: var(--dsw-alias-label-primary);
-  }
-  .dmp-desc,
   .dmp-hint {
     margin: 0;
     font-size: 12px;
@@ -185,11 +169,14 @@ const MP_CSS = `
     display: flex;
     align-items: center;
     gap: 8px;
+    row-gap: 6px;
+    flex-wrap: wrap;
     padding: 4px 2px;
   }
   .dmp-input {
-    flex: 0 1 160px;
-    min-width: 80px;
+    flex: 1 1 130px;
+    min-width: 90px;
+    max-width: 190px;
     padding: 4px 8px;
     border: 1px solid var(--dsw-alias-border-l1);
     border-radius: 6px;
@@ -240,6 +227,78 @@ const MP_CSS = `
   .dmp-cfg-label {
     font-size: 12.5px;
     color: var(--dsw-alias-label-primary);
+  }
+  /* Per-slot shortcut chip and its clear / reset / reorder controls. */
+  .dmp-shortcut {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    flex: 0 0 auto;
+  }
+  .dmp-key {
+    appearance: none;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 24px;
+    padding: 0 8px;
+    border: 1px solid var(--dsw-alias-border-l1);
+    border-radius: 6px;
+    background: var(--dsw-alias-bg-base);
+    color: var(--dsw-alias-label-secondary);
+    font: inherit;
+    font-size: 11.5px;
+    line-height: 1;
+    white-space: nowrap;
+    cursor: pointer;
+  }
+  .dmp-key:hover {
+    background: var(--dsw-alias-bg-layer-2);
+    color: var(--dsw-alias-label-primary);
+  }
+  .dmp-key-recording {
+    border-color: var(--dsw-alias-brand-primary);
+    color: var(--dsw-alias-label-primary);
+  }
+  .dmp-icon-btn {
+    appearance: none;
+    width: 22px;
+    height: 22px;
+    padding: 0;
+    border: 0;
+    border-radius: 6px;
+    background: transparent;
+    color: var(--dsw-alias-label-tertiary);
+    font: inherit;
+    font-size: 12px;
+    line-height: 1;
+    cursor: pointer;
+  }
+  .dmp-icon-btn:hover:not(:disabled) {
+    background: var(--dsw-alias-bg-layer-2);
+    color: var(--dsw-alias-label-primary);
+  }
+  .dmp-icon-btn:disabled {
+    opacity: 0.35;
+    cursor: default;
+  }
+  .dmp-key:focus-visible,
+  .dmp-icon-btn:focus-visible {
+    outline: 2px solid var(--dsw-alias-brand-primary);
+    outline-offset: 1px;
+  }
+  .dmp-move {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    flex: 0 0 auto;
+  }
+  .dmp-error {
+    margin: 0;
+    padding: 2px 2px 0;
+    font-size: 11.5px;
+    line-height: 1.5;
+    color: var(--dsw-alias-label-error, #d9534f);
   }
 `;
 

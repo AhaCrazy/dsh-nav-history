@@ -107,44 +107,6 @@ const CSS = `
     font-variant-numeric: tabular-nums;
     opacity: 0.6;
   }
-  .dnh-cfg {
-    box-sizing: border-box;
-    display: flex;
-    flex-direction: column;
-    gap: 10px;
-    padding: 14px 16px;
-    border: 1px solid var(--dsw-alias-border-l1);
-    border-radius: 10px;
-    background: var(--dsw-alias-bg-layer-1);
-  }
-  .dnh-cfg-title {
-    margin: 0;
-    font-size: 14px;
-    line-height: 1.3;
-    font-weight: 600;
-    color: var(--dsw-alias-label-primary);
-  }
-  .dnh-cfg-desc,
-  .dnh-cfg-hint {
-    margin: 0;
-    font-size: 12px;
-    line-height: 1.6;
-    color: var(--dsw-alias-label-secondary);
-  }
-  .dnh-cfg-hint {
-    opacity: 0.85;
-  }
-  .dnh-cfg-row {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 12px;
-    flex-wrap: wrap;
-  }
-  .dnh-cfg-label {
-    font-size: 12.5px;
-    color: var(--dsw-alias-label-primary);
-  }
   .dnh-cfg-choices {
     display: inline-flex;
     align-items: center;

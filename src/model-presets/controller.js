@@ -4,16 +4,18 @@
  * shortcuts invoke. Services are resolved lazily through `ctx.get`, so the
  * plugin keeps working (in reduced form) when an optional service is absent.
  */
-import { MP_TOAST_MS } from './constants.js';
+import { MP_TOAST_MS, presetCommandId } from './constants.js';
 import { loadPresetState, savePresetState } from './storage.js';
 import {
   clearPresets,
   decidePresetSync,
   firstEmptyPresetSlot,
   matchPresetSlot,
+  neighborSlot,
   nudgeEffort,
   removePresetSlot,
   setPreset,
+  swapPresetSlots,
 } from './engine.js';
 import {
   defaultEffort,
@@ -29,6 +31,8 @@ import {
 function createPresetController(options) {
   const ctx = options.ctx;
   const t = options.t;
+  /** Tool on/off switch owned by the toolset card; disabled means "hands off". */
+  const isEnabled = typeof options.isEnabled === 'function' ? options.isEnabled : () => true;
 
   let state = loadPresetState();
   const listeners = new Set();
@@ -37,6 +41,8 @@ function createPresetController(options) {
   let bound = null;
   let lastRoute = null;
   let lastEffort = null;
+  /** A restore that was skipped because the tool was off, awaiting resolution. */
+  let deferredRestore = null;
   let priming = false;
   let restoring = false;
   let toast = null;
@@ -182,6 +188,7 @@ function createPresetController(options) {
     priming = true;
     lastRoute = null;
     lastEffort = null;
+    deferredRestore = null;
     onStore();
   }
 
@@ -197,6 +204,7 @@ function createPresetController(options) {
     priming = false;
     lastRoute = null;
     lastEffort = null;
+    deferredRestore = null;
   }
 
   /** The first snapshot of a binding only seeds bookkeeping; it never restores. */
@@ -226,10 +234,24 @@ function createPresetController(options) {
       enabled: state.rememberEffort,
     });
     if (decision.route === undefined) return;
-    lastRoute = decision.route;
-    lastEffort = decision.effort;
+    if (deferredRestore !== null && deferredRestore.route !== decision.route) deferredRestore = null;
 
     if (decision.action === 'remember') {
+      /* A disabled tool defers the restore instead of performing it, so the
+       * next publish is usually the provider resolving that model's default
+       * effort. That is not an explicit choice and must not be remembered;
+       * only a change away from the deferred baseline is. */
+      const resolution = deferredRestore !== null
+        && deferredRestore.route === decision.route
+        && (deferredRestore.from === null || decision.effort === deferredRestore.from);
+      deferredRestore = null;
+      lastRoute = decision.route;
+      lastEffort = decision.effort;
+      if (resolution) return;
+
+      /* Remembering keeps working while the tool is off: the promise is "this
+       * model's last explicit effort", and dropping those edits would make a
+       * re-enabled tool restore a staler value than the user last chose. */
       if (state.memory[decision.route] !== decision.effort) {
         state = { ...state, memory: { ...state.memory, [decision.route]: decision.effort } };
         persist();
@@ -238,13 +260,23 @@ function createPresetController(options) {
       return;
     }
 
+    lastRoute = decision.route;
+    /* Track the effort the session actually shows, not the one we wanted to
+     * restore: a skipped restore must not look like an explicit change later. */
+    lastEffort = decision.action === 'restore' ? (decision.from === undefined ? null : decision.from) : decision.effort;
+
     if (decision.action === 'restore') {
+      if (!isEnabled()) {
+        deferredRestore = { route: decision.route, from: lastEffort, target: decision.effort };
+        return;
+      }
       const model = findModel(snapshot.groups, selection.provider, selection.model);
       if (!model) return;
       const levels = effortLevels(model);
       if (!levels.some((level) => level && level.id === decision.effort)) return;
       /* The host already landed on the same effective level: nothing to do. */
       if (effectiveEffort(model, selection) === decision.effort) return;
+      lastEffort = decision.effort;
       void restore(bound.directory, selection, decision.effort);
     }
   }
@@ -514,6 +546,123 @@ function createPresetController(options) {
     publish();
   }
 
+  /** Reorder: swap this slot's preset with the nearest occupied neighbour. */
+  function moveSlot(slot, delta) {
+    const target = neighborSlot(state, slot, delta);
+    if (target === null) return false;
+    const next = swapPresetSlots(state, slot, target);
+    if (next === state) return false;
+    state = next;
+    persist();
+    publish();
+    return true;
+  }
+
+  function shortcutsService() {
+    const shortcuts = service('shortcuts');
+    return shortcuts && typeof shortcuts.edit === 'function' ? shortcuts : null;
+  }
+
+  /** Effective binding of one slot command, or null when the service is absent. */
+  function slotShortcut(slot) {
+    const shortcuts = shortcutsService();
+    if (!shortcuts || !shortcuts.catalog || typeof shortcuts.catalog.getSnapshot !== 'function') return null;
+    const id = presetCommandId(slot);
+    let rows = [];
+    try {
+      rows = shortcuts.catalog.getSnapshot() || [];
+    } catch (error) {
+      return null;
+    }
+    const row = (Array.isArray(rows) ? rows : []).find((item) => item && item.id === id);
+    if (!row) return null;
+    return {
+      id,
+      binding: row.binding,
+      keys: Array.isArray(row.keys) ? row.keys : [],
+      issue: row.issue || null,
+      conflicts: Array.isArray(row.conflicts) ? row.conflicts : [],
+      modified: Boolean(row.modified),
+    };
+  }
+
+  /** Re-render the settings page when the shortcut catalog changes. */
+  function subscribeShortcuts(listener) {
+    const shortcuts = shortcutsService();
+    if (!shortcuts || !shortcuts.catalog || typeof shortcuts.catalog.subscribe !== 'function') return () => {};
+    try {
+      return shortcuts.catalog.subscribe(listener);
+    } catch (error) {
+      return () => {};
+    }
+  }
+
+  /** Validate a candidate physical binding through the host (issues/conflicts). */
+  function describeShortcut(binding) {
+    const shortcuts = shortcutsService();
+    if (!shortcuts || typeof shortcuts.describeBinding !== 'function') return null;
+    try {
+      return shortcuts.describeBinding(binding);
+    } catch (error) {
+      return null;
+    }
+  }
+
+  async function editSlotShortcut(edit) {
+    const shortcuts = shortcutsService();
+    if (!shortcuts || typeof shortcuts.edit !== 'function') return { status: 'unavailable' };
+    let revision = null;
+    try {
+      revision = shortcuts.config.getSnapshot().revision;
+    } catch (error) {
+      revision = null;
+    }
+    if (!revision) return { status: 'not-ready' };
+    try {
+      return await shortcuts.edit(edit, revision);
+    } catch (error) {
+      return { status: 'write-failed', error: String(error) };
+    }
+  }
+
+  /** Assign a custom binding for one slot command. */
+  function setSlotShortcut(slot, binding) {
+    return editSlotShortcut({ type: 'set', id: presetCommandId(slot), binding });
+  }
+
+  /** Explicitly unbind one slot command (the override stores null). */
+  function clearSlotShortcut(slot) {
+    return editSlotShortcut({ type: 'set', id: presetCommandId(slot), binding: null });
+  }
+
+  /** Drop the override so the registered default applies again. */
+  function resetSlotShortcut(slot) {
+    return editSlotShortcut({ type: 'reset', id: presetCommandId(slot) });
+  }
+
+  /** Suppress host shortcut dispatch while the recorder owns the keyboard. */
+  function beginShortcutRecording() {
+    const shortcuts = shortcutsService();
+    if (!shortcuts || typeof shortcuts.recording !== 'function') return;
+    try {
+      const task = shortcuts.recording(true);
+      if (task && typeof task.catch === 'function') task.catch(() => {});
+    } catch (error) {
+      /* web builds and older hosts keep recording local-only */
+    }
+  }
+
+  function endShortcutRecording() {
+    const shortcuts = shortcutsService();
+    if (!shortcuts || typeof shortcuts.recording !== 'function') return;
+    try {
+      const task = shortcuts.recording(false);
+      if (task && typeof task.catch === 'function') task.catch(() => {});
+    } catch (error) {
+      /* ignore */
+    }
+  }
+
   function dispose() {
     if (toastTimer !== null) {
       clearTimeout(toastTimer);
@@ -544,8 +693,17 @@ function createPresetController(options) {
     setLabel,
     deleteSlot,
     clearAll,
+    moveSlot,
     setRemember,
     setShowToast,
+    slotShortcut,
+    subscribeShortcuts,
+    describeShortcut,
+    setSlotShortcut,
+    clearSlotShortcut,
+    resetSlotShortcut,
+    beginShortcutRecording,
+    endShortcutRecording,
   };
 }
 

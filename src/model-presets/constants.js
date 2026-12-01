@@ -14,3 +14,13 @@ export const MP_TOAST_MS = 1600;
 export const MP_REGIONS = ['page', 'editable'];
 /** Physical-key defaults; users can rebind every one of them in Settings → Shortcuts. */
 export const MP_MODIFIERS = ['alt', 'shift'];
+
+/**
+ * Host command id of one slot. Every dot-separated segment must start with a
+ * letter (host pattern `/^[a-z][a-zA-Z0-9-]*(?:\.[a-zA-Z][a-zA-Z0-9-]*)+$/u`),
+ * so the slot number is prefixed as `slotN`; a bare `.1` segment would make the
+ * desktop bridge reject the whole shortcut catalog.
+ */
+export function presetCommandId(slot) {
+  return `nav-history.preset.slot${Number(slot)}`;
+}

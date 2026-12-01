@@ -27,6 +27,10 @@ test('the generated bundle registers the client module without ESM syntax', () =
   // The bottom bar measures fixed overlays and pads in through these variables.
   assert.match(source, /installBarInsets\(/);
   assert.match(source, /var\(--dnh-inset-left, 0px\)/);
+  // The bundle page is a toolset card: a tool list plus one page per tool.
+  assert.match(source, /plugins\.bundle\.config/);
+  assert.match(source, /dnt-card/);
+  assert.match(source, /tools\.status\.running/);
   // The client loader evaluates a plain script, not a module.
   assert.doesNotMatch(source, /^import\s/m);
   assert.doesNotMatch(source, /^\s*export\s/m);
