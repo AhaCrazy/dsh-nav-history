@@ -3386,11 +3386,14 @@ window.__ModuleLoader__.load({
     .dmp-row-switch {
       cursor: default;
     }
+    .dmp-row-static {
+      color: var(--dsw-alias-label-secondary);
+    }
     .dmp-row:focus-visible {
       background: var(--dsw-alias-interactive-bg-hover);
     }
     @media (hover: hover) {
-      .dmp-row:not(:disabled):hover {
+      .dmp-row:not(:disabled):not(.dmp-row-static):hover {
         background: var(--dsw-alias-interactive-bg-hover);
       }
     }
@@ -5177,7 +5180,6 @@ window.__ModuleLoader__.load({
 
       const saveRow = activeSlot !== null
         ? h('div', { key: 'saved', className: 'dmp-row dmp-row-static' }, [
-          h('span', { key: 'badge', className: 'dmp-badge' }, slotBadge(activeSlot)),
           h('span', { key: 'text', className: 'dmp-name' }, mpWithVars(tr, 'presets.savedAs', { slot: slotBadge(activeSlot) })),
         ])
         : h('button', {

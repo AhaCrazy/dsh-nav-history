@@ -52,11 +52,14 @@ const MP_CSS = `
   .dmp-row-switch {
     cursor: default;
   }
+  .dmp-row-static {
+    color: var(--dsw-alias-label-secondary);
+  }
   .dmp-row:focus-visible {
     background: var(--dsw-alias-interactive-bg-hover);
   }
   @media (hover: hover) {
-    .dmp-row:not(:disabled):hover {
+    .dmp-row:not(:disabled):not(.dmp-row-static):hover {
       background: var(--dsw-alias-interactive-bg-hover);
     }
   }

@@ -392,6 +392,31 @@ test('the composer model menu renders the preset section', () => {
   assert.ok(badge, 'the row shows its slot badge');
 });
 
+test('the saved-as status row omits a duplicate leading slot badge', () => {
+  resetStorage();
+  storage.set('dsh.model-presets.v1', JSON.stringify({
+    version: 1,
+    slots: { 1: { provider: 'p', model: 'm2', effort: 'low' } },
+    memory: {},
+    rememberEffort: true,
+    showToast: true,
+  }));
+  const harness = applyBundle();
+  const menu = harness.registeredSlots.find((item) => item.options.name === 'conversation.input.model.options');
+  const tree = renderComponent(menu.component, {
+    t: (key) => (key === 'presets.savedAs' ? 'Saved as {slot}' : key),
+    sessionId: 's1',
+    dismiss() {},
+    locked: false,
+  });
+  const savedRow = findAll(tree, (node) => node[1] && String(node[1].className || '').includes('dmp-row-static'))[0];
+  assert.ok(savedRow, 'the menu shows the saved status row when current settings match a slot');
+  const badges = findAll(savedRow, (node) => node[1] && node[1].className === 'dmp-badge');
+  assert.equal(badges.length, 0, 'the status row does not repeat the slot badge in front');
+  const textNode = findAll(savedRow, (node) => node[1] && node[1].className === 'dmp-name')[0];
+  assert.equal(textNode[2], 'Saved as ①');
+});
+
 test('the tool settings page renders reorder and shortcut controls', () => {
   resetStorage();
   storage.set('dsh.model-presets.v1', JSON.stringify({

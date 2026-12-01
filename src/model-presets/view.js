@@ -116,7 +116,6 @@ function createPresetMenuSection(React, controller, t) {
 
     const saveRow = activeSlot !== null
       ? h('div', { key: 'saved', className: 'dmp-row dmp-row-static' }, [
-        h('span', { key: 'badge', className: 'dmp-badge' }, slotBadge(activeSlot)),
         h('span', { key: 'text', className: 'dmp-name' }, mpWithVars(tr, 'presets.savedAs', { slot: slotBadge(activeSlot) })),
       ])
       : h('button', {
