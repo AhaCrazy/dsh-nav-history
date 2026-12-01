@@ -16,7 +16,5 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - name: Bundle is generated from src/
-        run: node scripts/build.mjs --check
-      - name: Tests
-        run: node --test tests/history.test.mjs tests/conversation.test.mjs tests/apply.test.mjs tests/build.test.mjs
+      - name: Bundle is generated from src/ and every test passes
+        run: npm test
