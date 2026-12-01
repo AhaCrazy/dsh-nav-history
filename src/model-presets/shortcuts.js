@@ -96,7 +96,7 @@ function registerPresetShortcuts(shortcuts, controller, t) {
     'nav-history.effort.up',
     () => `${LABEL_PREFIX}${t('shortcut.effortUp')}`,
     ['raise effort', 'effort up', 'thinking effort', '提高思考档位', '思考档位'],
-    presetDefaultBinding('ArrowUp'),
+    presetDefaultBinding('ArrowDown'),
     () => runEffort(1),
   );
 
@@ -104,7 +104,7 @@ function registerPresetShortcuts(shortcuts, controller, t) {
     'nav-history.effort.down',
     () => `${LABEL_PREFIX}${t('shortcut.effortDown')}`,
     ['lower effort', 'effort down', 'thinking effort', '降低思考档位', '思考档位'],
-    presetDefaultBinding('ArrowDown'),
+    presetDefaultBinding('ArrowUp'),
     () => runEffort(-1),
   );
 

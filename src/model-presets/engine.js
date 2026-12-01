@@ -201,7 +201,10 @@ function nudgeEffort(levels, current, delta) {
   if (list.length === 0) return { id: null, atEnd: true, reason: 'empty' };
   if (list.length === 1) return { id: list[0].id, atEnd: true, reason: 'single' };
   let index = list.findIndex((level) => level.id === current);
-  if (index < 0) index = delta > 0 ? -1 : list.length;
+  /* An unknown effort is the provider default: it has no position in the list,
+     so start from the middle. Stepping from either extreme instead would jump
+     to the far end and read as an inverted direction. */
+  if (index < 0) index = Math.floor((list.length - 1) / 2);
   const next = index + delta;
   if (next < 0 || next >= list.length) return { id: null, atEnd: true, reason: 'edge' };
   return { id: list[next].id, atEnd: false, reason: '' };

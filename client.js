@@ -3886,7 +3886,10 @@ window.__ModuleLoader__.load({
     if (list.length === 0) return { id: null, atEnd: true, reason: 'empty' };
     if (list.length === 1) return { id: list[0].id, atEnd: true, reason: 'single' };
     let index = list.findIndex((level) => level.id === current);
-    if (index < 0) index = delta > 0 ? -1 : list.length;
+    /* An unknown effort is the provider default: it has no position in the list,
+       so start from the middle. Stepping from either extreme instead would jump
+       to the far end and read as an inverted direction. */
+    if (index < 0) index = Math.floor((list.length - 1) / 2);
     const next = index + delta;
     if (next < 0 || next >= list.length) return { id: null, atEnd: true, reason: 'edge' };
     return { id: list[next].id, atEnd: false, reason: '' };
@@ -4812,7 +4815,7 @@ window.__ModuleLoader__.load({
       'nav-history.effort.up',
       () => `${LABEL_PREFIX}${t('shortcut.effortUp')}`,
       ['raise effort', 'effort up', 'thinking effort', '提高思考档位', '思考档位'],
-      presetDefaultBinding('ArrowUp'),
+      presetDefaultBinding('ArrowDown'),
       () => runEffort(1),
     );
 
@@ -4820,7 +4823,7 @@ window.__ModuleLoader__.load({
       'nav-history.effort.down',
       () => `${LABEL_PREFIX}${t('shortcut.effortDown')}`,
       ['lower effort', 'effort down', 'thinking effort', '降低思考档位', '思考档位'],
-      presetDefaultBinding('ArrowDown'),
+      presetDefaultBinding('ArrowUp'),
       () => runEffort(-1),
     );
 

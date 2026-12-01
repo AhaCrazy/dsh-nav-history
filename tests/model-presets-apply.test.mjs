@@ -197,11 +197,15 @@ test('preset shortcuts are ordinary nav-history commands with default bindings',
   const first = shortcut(harness, 'nav-history.preset.slot1');
   const ninth = shortcut(harness, 'nav-history.preset.slot9');
   const up = shortcut(harness, 'nav-history.effort.up');
+  const down = shortcut(harness, 'nav-history.effort.down');
   assert.match(first.label(), /^Nav History: /);
   assert.match(ninth.label(), /^Nav History: /);
   assert.match(up.label(), /^Nav History: /);
   assert.deepEqual(first.defaults['desktop:windows'], { code: 'Digit1', modifiers: ['alt', 'shift'] });
-  assert.deepEqual(up.defaults['desktop:windows'], { code: 'ArrowUp', modifiers: ['alt', 'shift'] });
+  /* The effort keys follow the catalog's list direction: the effort menu runs
+     low → high top to bottom, so Down raises and Up lowers. */
+  assert.deepEqual(up.defaults['desktop:windows'], { code: 'ArrowDown', modifiers: ['alt', 'shift'] });
+  assert.deepEqual(down.defaults['desktop:windows'], { code: 'ArrowUp', modifiers: ['alt', 'shift'] });
   // The browser runtime admits a two-modifier chord only when it contains the
   // platform primary, so slots get Ctrl/Cmd+Alt defaults instead of Alt+Shift.
   assert.deepEqual(first.defaults['web:windows'], { code: 'Digit1', modifiers: ['primary', 'alt'] });

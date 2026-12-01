@@ -137,8 +137,8 @@ test('nudgeEffort walks the declared levels', () => {
   assert.equal(nudgeEffort(levels, 'high', 1).reason, 'edge');
   assert.deepEqual(nudgeEffort([], 'low', 1), { id: null, atEnd: true, reason: 'empty' });
   assert.deepEqual(nudgeEffort([{ id: 'only', name: 'Only' }], 'only', 1), { id: 'only', atEnd: true, reason: 'single' });
-  assert.equal(nudgeEffort(levels, 'unknown', 1).id, 'low', 'unknown current steps from below the list');
-  assert.equal(nudgeEffort(levels, 'unknown', -1).id, 'high', 'unknown current steps from above the list');
+  assert.equal(nudgeEffort(levels, 'unknown', 1).id, 'high', 'unknown current starts in the middle');
+  assert.equal(nudgeEffort(levels, 'unknown', -1).id, 'low', 'unknown current starts in the middle');
 });
 
 test('decidePresetSync restores a remembered effort on a route change', () => {
