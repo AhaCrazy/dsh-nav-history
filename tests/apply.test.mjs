@@ -5,6 +5,18 @@ import { ReactStub, findAll, renderNode, resetStorage, storage } from './support
 
 test('apply registers the bottom bar, shortcuts and tracking subscriptions', () => {
   resetStorage();
+  /* Slot commands only exist for occupied slots; seed all nine so this
+     integration test keeps covering the full preset catalog. */
+  storage.set('dsh.model-presets.v1', JSON.stringify({
+    version: 1,
+    slots: Object.fromEntries(Array.from({ length: 9 }, (_, index) => [
+      index + 1,
+      { provider: 'p', model: `m${index + 1}`, effort: 'high' },
+    ])),
+    memory: {},
+    rememberEffort: true,
+    showToast: true,
+  }));
   const plugin = createClientModule(ReactStub);
   assert.equal(plugin.name, 'dsh-nav-history');
   assert.deepEqual(plugin.inject, ['slots', 'locale', 'layout', 'uiWorkspace', 'sessions', 'shortcuts']);

@@ -185,23 +185,61 @@ test('every shortcut id satisfies the desktop bridge pattern', () => {
     assert.match(command.id, HOST_COMMAND_PATTERN, `${command.id} must be accepted by the host`);
   }
 });
-test('preset shortcuts are ordinary nav-history commands with default bindings', () => {
+test('only occupied slots register preset shortcut commands', () => {
   resetStorage();
+  const empty = applyBundle();
+  const emptyIds = empty.registeredShortcuts.map((item) => item.id);
+  assert.equal(
+    emptyIds.filter((id) => id.startsWith('nav-history.presets.slot')).length,
+    0,
+    'an empty preset list must not show any slot shortcut',
+  );
+  assert.ok(emptyIds.includes('nav-history.presets.effort.up'));
+  assert.ok(emptyIds.includes('nav-history.presets.effort.down'));
+
+  resetStorage();
+  storage.set('dsh.model-presets.v1', JSON.stringify({
+    version: 1,
+    slots: {
+      1: { provider: 'p', model: 'm', effort: 'high' },
+      2: { provider: 'p', model: 'm2', effort: 'low' },
+    },
+    memory: {},
+    rememberEffort: true,
+    showToast: true,
+  }));
   const harness = applyBundle();
   const ids = harness.registeredShortcuts.map((item) => item.id);
-  for (let slot = 1; slot <= 9; slot += 1) assert.ok(ids.includes(`nav-history.presets.slot${slot}`));
-  assert.ok(ids.includes('nav-history.presets.effort.up'));
-  assert.ok(ids.includes('nav-history.presets.effort.down'));
-  assert.equal(new Set(ids).size, ids.length, 'command ids stay unique');
+  assert.ok(ids.includes('nav-history.presets.slot1'));
+  assert.ok(ids.includes('nav-history.presets.slot2'));
+  assert.equal(ids.includes('nav-history.presets.slot3'), false, 'only existing slots register commands');
+  assert.equal(ids.includes('nav-history.presets.slot9'), false);
+});
 
+test('preset shortcut commands carry desktop and browser defaults', () => {
+  resetStorage();
+  storage.set('dsh.model-presets.v1', JSON.stringify({
+    version: 1,
+    slots: {
+      1: { provider: 'p', model: 'm', effort: 'high' },
+      2: { provider: 'p', model: 'm2', effort: 'low' },
+    },
+    memory: {},
+    rememberEffort: true,
+    showToast: true,
+  }));
+  const harness = applyBundle();
   const first = shortcut(harness, 'nav-history.presets.slot1');
-  const ninth = shortcut(harness, 'nav-history.presets.slot9');
+  const second = shortcut(harness, 'nav-history.presets.slot2');
   const up = shortcut(harness, 'nav-history.presets.effort.up');
   const down = shortcut(harness, 'nav-history.presets.effort.down');
+  assert.equal(new Set(harness.registeredShortcuts.map((item) => item.id)).size, harness.registeredShortcuts.length, 'command ids stay unique');
+
   assert.match(first.label(), /^Nav History: /);
-  assert.match(ninth.label(), /^Nav History: /);
+  assert.match(second.label(), /^Nav History: /);
   assert.match(up.label(), /^Nav History: /);
   assert.deepEqual(first.defaults['desktop:windows'], { code: 'Digit1', modifiers: ['alt', 'shift'] });
+  assert.deepEqual(second.defaults['desktop:windows'], { code: 'Digit2', modifiers: ['alt', 'shift'] });
   /* The effort keys follow the catalog's list direction: the effort menu runs
      low → high top to bottom, so Down raises and Up lowers. */
   assert.deepEqual(up.defaults['desktop:windows'], { code: 'ArrowDown', modifiers: ['alt', 'shift'] });
@@ -209,9 +247,9 @@ test('preset shortcuts are ordinary nav-history commands with default bindings',
   // The browser runtime admits a two-modifier chord only when it contains the
   // platform primary, so slots get Ctrl/Cmd+Alt defaults instead of Alt+Shift.
   assert.deepEqual(first.defaults['web:windows'], { code: 'Digit1', modifiers: ['primary', 'alt'] });
-  assert.deepEqual(ninth.defaults['web:macos'], { code: 'Digit9', modifiers: ['primary', 'alt'] });
+  assert.deepEqual(second.defaults['web:macos'], { code: 'Digit2', modifiers: ['primary', 'alt'] });
   assert.equal(up.defaults['web:windows'], undefined, 'effort keeps its desktop-only default');
-  for (const command of [first, ninth, up, shortcut(harness, 'nav-history.presets.effort.down')]) {
+  for (const command of [first, second, up, down]) {
     assert.ok(command.defaults['desktop:macos']);
   }
 });
