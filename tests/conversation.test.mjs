@@ -214,8 +214,8 @@ test('at the earliest loaded turn, Up clicks the chat load-older control', () =>
 
 test('repeatDirection only accepts key repeats of the message shortcuts', () => {
   const rows = [
-    { id: 'nav-history.prev-message', binding: { code: 'ArrowUp', modifiers: ['alt'] } },
-    { id: 'nav-history.next-message', binding: { code: 'ArrowDown', modifiers: ['alt'] } },
+    { id: 'nav-history.history.prev-message', binding: { code: 'ArrowUp', modifiers: ['alt'] } },
+    { id: 'nav-history.history.next-message', binding: { code: 'ArrowDown', modifiers: ['alt'] } },
   ];
   assert.equal(repeatDirection(rows, { kind: 'keyboard', repeat: true, code: 'ArrowUp', alt: true }), 'up');
   assert.equal(repeatDirection(rows, { kind: 'keyboard', repeat: true, code: 'ArrowDown', alt: true }), 'down');

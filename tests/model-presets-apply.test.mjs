@@ -189,15 +189,15 @@ test('preset shortcuts are ordinary nav-history commands with default bindings',
   resetStorage();
   const harness = applyBundle();
   const ids = harness.registeredShortcuts.map((item) => item.id);
-  for (let slot = 1; slot <= 9; slot += 1) assert.ok(ids.includes(`nav-history.preset.slot${slot}`));
-  assert.ok(ids.includes('nav-history.effort.up'));
-  assert.ok(ids.includes('nav-history.effort.down'));
+  for (let slot = 1; slot <= 9; slot += 1) assert.ok(ids.includes(`nav-history.presets.slot${slot}`));
+  assert.ok(ids.includes('nav-history.presets.effort.up'));
+  assert.ok(ids.includes('nav-history.presets.effort.down'));
   assert.equal(new Set(ids).size, ids.length, 'command ids stay unique');
 
-  const first = shortcut(harness, 'nav-history.preset.slot1');
-  const ninth = shortcut(harness, 'nav-history.preset.slot9');
-  const up = shortcut(harness, 'nav-history.effort.up');
-  const down = shortcut(harness, 'nav-history.effort.down');
+  const first = shortcut(harness, 'nav-history.presets.slot1');
+  const ninth = shortcut(harness, 'nav-history.presets.slot9');
+  const up = shortcut(harness, 'nav-history.presets.effort.up');
+  const down = shortcut(harness, 'nav-history.presets.effort.down');
   assert.match(first.label(), /^Nav History: /);
   assert.match(ninth.label(), /^Nav History: /);
   assert.match(up.label(), /^Nav History: /);
@@ -211,7 +211,7 @@ test('preset shortcuts are ordinary nav-history commands with default bindings',
   assert.deepEqual(first.defaults['web:windows'], { code: 'Digit1', modifiers: ['primary', 'alt'] });
   assert.deepEqual(ninth.defaults['web:macos'], { code: 'Digit9', modifiers: ['primary', 'alt'] });
   assert.equal(up.defaults['web:windows'], undefined, 'effort keeps its desktop-only default');
-  for (const command of [first, ninth, up, shortcut(harness, 'nav-history.effort.down')]) {
+  for (const command of [first, ninth, up, shortcut(harness, 'nav-history.presets.effort.down')]) {
     assert.ok(command.defaults['desktop:macos']);
   }
 });
@@ -226,7 +226,7 @@ test('a preset shortcut switches the session model and effort', async () => {
     showToast: true,
   }));
   const harness = applyBundle();
-  const command = shortcut(harness, 'nav-history.preset.slot1');
+  const command = shortcut(harness, 'nav-history.presets.slot1');
   assert.equal(command.resolve({ region: 'editable' }).status, 'handled');
   command.resolve({ region: 'page' }).run();
   await tick();
@@ -240,14 +240,14 @@ test('a preset shortcut switches the session model and effort', async () => {
 test('effort shortcuts walk the declared levels and stop at the edge', async () => {
   resetStorage();
   const harness = applyBundle();
-  shortcut(harness, 'nav-history.effort.up').resolve({ region: 'editable' }).run();
+  shortcut(harness, 'nav-history.presets.effort.up').resolve({ region: 'editable' }).run();
   await tick();
   assert.deepEqual(JSON.parse(JSON.stringify(harness.selections[0])), {
     provider: 'p',
     model: 'm2',
     reasoningEffort: 'high',
   });
-  shortcut(harness, 'nav-history.effort.up').resolve({ region: 'editable' }).run();
+  shortcut(harness, 'nav-history.presets.effort.up').resolve({ region: 'editable' }).run();
   await tick();
   assert.equal(harness.selections.length, 1, 'already at the highest level');
 });
@@ -404,6 +404,6 @@ test('the tool settings page renders reorder and shortcut controls', () => {
   assert.ok(clears.length >= 1, 'a bound slot offers a clear control');
   clears[0][1].onClick();
   const edit = harness.shortcutEdits[harness.shortcutEdits.length - 1];
-  assert.deepEqual(edit.edit, { type: 'set', id: 'nav-history.preset.slot1', binding: null });
+  assert.deepEqual(edit.edit, { type: 'set', id: 'nav-history.presets.slot1', binding: null });
   assert.equal(edit.revision, 'rev-1');
 });

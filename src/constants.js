@@ -19,3 +19,23 @@ export const DEFAULT_ENTRY_WIDTH = 160;
 
 /** Client services this plugin reads; kept next to the constants for one place to change. */
 export const INJECT = ['slots', 'locale', 'layout', 'uiWorkspace', 'sessions', 'shortcuts'];
+
+/**
+ * Command ids follow `nav-history.<tool>.<action>`. The settings list sorts by
+ * id, so the tool segment keeps every shortcut of one tool adjacent to the
+ * others (navigation history first, then model presets).
+ */
+export const COMMAND_IDS = {
+  back: 'nav-history.history.back',
+  forward: 'nav-history.history.forward',
+  prevMessage: 'nav-history.history.prev-message',
+  nextMessage: 'nav-history.history.next-message',
+};
+
+/** Ids used before the per-tool prefix: their stored overrides are migrated once. */
+export const LEGACY_COMMAND_IDS = {
+  back: 'nav-history.back',
+  forward: 'nav-history.forward',
+  prevMessage: 'nav-history.prev-message',
+  nextMessage: 'nav-history.next-message',
+};

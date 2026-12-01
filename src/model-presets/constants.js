@@ -16,11 +16,24 @@ export const MP_REGIONS = ['page', 'editable'];
 export const MP_MODIFIERS = ['alt', 'shift'];
 
 /**
- * Host command id of one slot. Every dot-separated segment must start with a
- * letter (host pattern `/^[a-z][a-zA-Z0-9-]*(?:\.[a-zA-Z][a-zA-Z0-9-]*)+$/u`),
- * so the slot number is prefixed as `slotN`; a bare `.1` segment would make the
- * desktop bridge reject the whole shortcut catalog.
+ * Host command id of one slot. Ids follow `nav-history.presets.<action>` so the
+ * settings list (sorted by id) keeps the whole model-presets tool adjacent;
+ * every dot-separated segment must start with a letter (host pattern
+ * `/^[a-z][a-zA-Z0-9-]*(?:\.[a-zA-Z][a-zA-Z0-9-]*)+$/u`), so the slot number is
+ * prefixed as `slotN`.
  */
 export function presetCommandId(slot) {
+  return `nav-history.presets.slot${Number(slot)}`;
+}
+
+/** Effort commands of the same tool. */
+export const MP_EFFORT_UP_ID = 'nav-history.presets.effort.up';
+export const MP_EFFORT_DOWN_ID = 'nav-history.presets.effort.down';
+
+/** Ids used before the per-tool prefix: their stored overrides are migrated once. */
+export function legacyPresetCommandId(slot) {
   return `nav-history.preset.slot${Number(slot)}`;
 }
+
+export const MP_LEGACY_EFFORT_UP_ID = 'nav-history.effort.up';
+export const MP_LEGACY_EFFORT_DOWN_ID = 'nav-history.effort.down';

@@ -26,6 +26,26 @@ window.__ModuleLoader__.load({
   const INJECT = ['slots', 'locale', 'layout', 'uiWorkspace', 'sessions', 'shortcuts'];
 
   /**
+   * Command ids follow `nav-history.<tool>.<action>`. The settings list sorts by
+   * id, so the tool segment keeps every shortcut of one tool adjacent to the
+   * others (navigation history first, then model presets).
+   */
+  const COMMAND_IDS = {
+    back: 'nav-history.history.back',
+    forward: 'nav-history.history.forward',
+    prevMessage: 'nav-history.history.prev-message',
+    nextMessage: 'nav-history.history.next-message',
+  };
+
+  /** Ids used before the per-tool prefix: their stored overrides are migrated once. */
+  const LEGACY_COMMAND_IDS = {
+    back: 'nav-history.back',
+    forward: 'nav-history.forward',
+    prevMessage: 'nav-history.prev-message',
+    nextMessage: 'nav-history.next-message',
+  };
+
+  /**
    * Bilingual copy for the navigation tool and its settings page.
    *
    * DSH's locale contract is a flat `Record<key, template>` map — `lookup()` does
@@ -2143,6 +2163,131 @@ window.__ModuleLoader__.load({
     return handled;
   }
 
+  /**
+   * Command-id migration.
+   *
+   * DSH persists keybinding overrides per command id, so renaming a command would
+   * silently drop the user's rebind. On load we copy an override stored under a
+   * legacy id onto its current id exactly once; a current-id override always wins.
+   *
+   * The migration is best effort: the shortcut configuration can still be loading
+   * while the plugin applies, so it waits for the ready snapshot. A refused edit
+   * leaves the legacy entry in place so the next load retries; leftovers are
+   * dormant and invisible in the shortcuts list.
+   */
+
+  /**
+   * Move stored overrides from legacy command ids onto their current ids.
+   * @param shortcuts - `ctx.shortcuts` service (runtime, platform, config, edit).
+   * @param mapping - legacy id → current id pairs.
+   * @returns disposer that stops waiting for the configuration snapshot.
+   */
+  function migrateLegacyCommandIds(shortcuts, mapping) {
+    const noop = () => {};
+    const config = shortcuts && shortcuts.config;
+    if (!shortcuts || typeof shortcuts.edit !== 'function'
+      || !config || typeof config.getSnapshot !== 'function') return noop;
+    const runtime = shortcuts.runtime;
+    const platform = shortcuts.platform;
+    if (typeof runtime !== 'string' || typeof platform !== 'string') return noop;
+    const pairs = Array.isArray(mapping)
+      ? mapping.filter((pair) => Array.isArray(pair)
+        && typeof pair[0] === 'string' && typeof pair[1] === 'string' && pair[0] !== pair[1])
+      : [];
+    if (pairs.length === 0) return noop;
+
+    const attempted = new Set();
+    let stopped = false;
+    let unsubscribe = null;
+    const finish = () => {
+      if (stopped) return;
+      stopped = true;
+      if (typeof unsubscribe === 'function') {
+        try {
+          unsubscribe();
+        } catch (error) {
+          /* ignore */
+        }
+        unsubscribe = null;
+      }
+    };
+
+    const readOverrides = () => {
+      let snapshot = null;
+      try {
+        snapshot = config.getSnapshot();
+      } catch (error) {
+        return null;
+      }
+      if (!snapshot || snapshot.status !== 'ready' || !snapshot.document) return null;
+      const profiles = snapshot.document.profiles;
+      const overrides = profiles && typeof profiles === 'object'
+        ? profiles[`${runtime}:${platform}`]
+        : null;
+      if (!overrides || typeof overrides !== 'object') {
+        return { overrides: {}, revision: snapshot.revision };
+      }
+      return { overrides, revision: snapshot.revision };
+    };
+
+    const apply = async (pending, revision) => {
+      for (const entry of pending) {
+        let expected = revision;
+        for (let attempt = 0; attempt < 3; attempt += 1) {
+          let result = null;
+          try {
+            result = await shortcuts.edit({ type: 'set', id: entry.id, binding: entry.binding }, expected);
+          } catch (error) {
+            result = null;
+          }
+          if (result && result.status === 'saved') break;
+          if (!result || result.status !== 'stale') break;
+          let latest = null;
+          try {
+            latest = config.getSnapshot();
+          } catch (error) {
+            latest = null;
+          }
+          expected = latest && latest.revision;
+          if (expected === undefined) break;
+        }
+      }
+    };
+
+    const run = () => {
+      if (stopped) return;
+      const read = readOverrides();
+      if (read === null) return;
+      const pending = [];
+      for (const [legacyId, currentId] of pairs) {
+        if (attempted.has(currentId)) continue;
+        if (!Object.prototype.hasOwnProperty.call(read.overrides, legacyId)) {
+          attempted.add(currentId);
+          continue;
+        }
+        if (Object.prototype.hasOwnProperty.call(read.overrides, currentId)) {
+          attempted.add(currentId);
+          continue;
+        }
+        pending.push({ id: currentId, binding: read.overrides[legacyId] });
+      }
+      finish();
+      if (pending.length === 0) return;
+      for (const entry of pending) attempted.add(entry.id);
+      void apply(pending, read.revision);
+    };
+
+    run();
+    if (!stopped && typeof config.subscribe === 'function') {
+      try {
+        unsubscribe = config.subscribe(run);
+      } catch (error) {
+        unsubscribe = null;
+      }
+    }
+    return () => finish();
+  }
+
   function installMouseButtons(controller) {
     if (typeof window === 'undefined' || typeof window.addEventListener !== 'function') return () => {};
     const onDown = (event) => {
@@ -2184,7 +2329,7 @@ window.__ModuleLoader__.load({
     const disposers = [];
     const bindings = [
       {
-        id: 'nav-history.back',
+        id: COMMAND_IDS.back,
         labelKey: 'back',
         aliases: ['back', 'go back', 'previous page', 'nav history back'],
         win: { code: 'ArrowLeft', modifiers: ['alt'] },
@@ -2192,7 +2337,7 @@ window.__ModuleLoader__.load({
         run: () => controller.back(),
       },
       {
-        id: 'nav-history.forward',
+        id: COMMAND_IDS.forward,
         labelKey: 'forward',
         aliases: ['forward', 'go forward', 'next page', 'nav history forward'],
         win: { code: 'ArrowRight', modifiers: ['alt'] },
@@ -2200,7 +2345,7 @@ window.__ModuleLoader__.load({
         run: () => controller.forward(),
       },
       {
-        id: 'nav-history.prev-message',
+        id: COMMAND_IDS.prevMessage,
         labelKey: 'prevMessage',
         aliases: ['previous message', 'prev message', '上一条用户消息', '上一条消息', 'nav history previous message'],
         win: { code: 'ArrowUp', modifiers: ['alt'] },
@@ -2208,7 +2353,7 @@ window.__ModuleLoader__.load({
         run: () => navigateUserMessage('up'),
       },
       {
-        id: 'nav-history.next-message',
+        id: COMMAND_IDS.nextMessage,
         labelKey: 'nextMessage',
         aliases: ['next message', '下一条用户消息', '下一条消息', 'nav history next message'],
         win: { code: 'ArrowDown', modifiers: ['alt'] },
@@ -2230,7 +2375,7 @@ window.__ModuleLoader__.load({
             regions: ['page', 'editable'],
             modals: [],
             resolve: (context) => {
-              if (binding.id === 'nav-history.prev-message' || binding.id === 'nav-history.next-message') {
+              if (binding.id === COMMAND_IDS.prevMessage || binding.id === COMMAND_IDS.nextMessage) {
                 try {
                   console.info('[nav-history] shortcut dispatched', binding.id, context && context.region);
                 } catch (error) {
@@ -2245,6 +2390,13 @@ window.__ModuleLoader__.load({
         console.warn(`[nav-history] shortcut ${binding.id} registration failed:`, error);
       }
     }
+    /* One-time copy of overrides saved under the pre-tool-prefix ids. */
+    disposers.push(migrateLegacyCommandIds(shortcuts, [
+      [LEGACY_COMMAND_IDS.back, COMMAND_IDS.back],
+      [LEGACY_COMMAND_IDS.forward, COMMAND_IDS.forward],
+      [LEGACY_COMMAND_IDS.prevMessage, COMMAND_IDS.prevMessage],
+      [LEGACY_COMMAND_IDS.nextMessage, COMMAND_IDS.nextMessage],
+    ]));
     return () => {
       for (const dispose of disposers) {
         try {
@@ -2271,8 +2423,8 @@ window.__ModuleLoader__.load({
     for (const row of Array.isArray(rows) ? rows : []) {
       if (!row || !row.binding) continue;
       if (!bindingMatchesInput(row.binding, input)) continue;
-      if (row.id === 'nav-history.prev-message') return 'up';
-      if (row.id === 'nav-history.next-message') return 'down';
+      if (row.id === COMMAND_IDS.prevMessage) return 'up';
+      if (row.id === COMMAND_IDS.nextMessage) return 'down';
     }
     return null;
   }
@@ -3009,14 +3161,27 @@ window.__ModuleLoader__.load({
   const MP_MODIFIERS = ['alt', 'shift'];
 
   /**
-   * Host command id of one slot. Every dot-separated segment must start with a
-   * letter (host pattern `/^[a-z][a-zA-Z0-9-]*(?:\.[a-zA-Z][a-zA-Z0-9-]*)+$/u`),
-   * so the slot number is prefixed as `slotN`; a bare `.1` segment would make the
-   * desktop bridge reject the whole shortcut catalog.
+   * Host command id of one slot. Ids follow `nav-history.presets.<action>` so the
+   * settings list (sorted by id) keeps the whole model-presets tool adjacent;
+   * every dot-separated segment must start with a letter (host pattern
+   * `/^[a-z][a-zA-Z0-9-]*(?:\.[a-zA-Z][a-zA-Z0-9-]*)+$/u`), so the slot number is
+   * prefixed as `slotN`.
    */
   function presetCommandId(slot) {
+    return `nav-history.presets.slot${Number(slot)}`;
+  }
+
+  /** Effort commands of the same tool. */
+  const MP_EFFORT_UP_ID = 'nav-history.presets.effort.up';
+  const MP_EFFORT_DOWN_ID = 'nav-history.presets.effort.down';
+
+  /** Ids used before the per-tool prefix: their stored overrides are migrated once. */
+  function legacyPresetCommandId(slot) {
     return `nav-history.preset.slot${Number(slot)}`;
   }
+
+  const MP_LEGACY_EFFORT_UP_ID = 'nav-history.effort.up';
+  const MP_LEGACY_EFFORT_DOWN_ID = 'nav-history.effort.down';
 
   /**
    * Bilingual copy. Keys are read through `ctx.locale.bind('model-presets')`;
@@ -4726,6 +4891,7 @@ window.__ModuleLoader__.load({
 
 
 
+
   /**
    * Command ids must satisfy the host's pattern
    * `/^[a-z][a-zA-Z0-9-]*(?:\.[a-zA-Z][a-zA-Z0-9-]*)+$/u`: every dot-separated
@@ -4803,7 +4969,7 @@ window.__ModuleLoader__.load({
 
     for (let slot = 1; slot <= 9; slot += 1) {
       add(
-        `nav-history.preset.slot${slot}`,
+        presetCommandId(slot),
         () => `${LABEL_PREFIX}${t('shortcut.preset').split('{slot}').join(slotBadge(slot))}`,
         ['model preset', 'switch model preset', 'preset', '常用配置', '模型常用配置', '常用模型配置', 'model presets', `preset ${slot}`],
         presetSlotBinding(`Digit${slot}`),
@@ -4812,7 +4978,7 @@ window.__ModuleLoader__.load({
     }
 
     add(
-      'nav-history.effort.up',
+      MP_EFFORT_UP_ID,
       () => `${LABEL_PREFIX}${t('shortcut.effortUp')}`,
       ['raise effort', 'effort up', 'thinking effort', '提高思考档位', '思考档位'],
       presetDefaultBinding('ArrowDown'),
@@ -4820,12 +4986,22 @@ window.__ModuleLoader__.load({
     );
 
     add(
-      'nav-history.effort.down',
+      MP_EFFORT_DOWN_ID,
       () => `${LABEL_PREFIX}${t('shortcut.effortDown')}`,
       ['lower effort', 'effort down', 'thinking effort', '降低思考档位', '思考档位'],
       presetDefaultBinding('ArrowUp'),
       () => runEffort(-1),
     );
+
+    /* One-time copy of overrides saved under the pre-tool-prefix ids. */
+    const migrations = [
+      [MP_LEGACY_EFFORT_UP_ID, MP_EFFORT_UP_ID],
+      [MP_LEGACY_EFFORT_DOWN_ID, MP_EFFORT_DOWN_ID],
+    ];
+    for (let slot = 1; slot <= 9; slot += 1) {
+      migrations.push([legacyPresetCommandId(slot), presetCommandId(slot)]);
+    }
+    disposers.push(migrateLegacyCommandIds(shortcuts, migrations));
 
     return () => {
       for (const dispose of disposers) {

@@ -62,6 +62,6 @@
   },
   "scripts": {
     "build": "node scripts/build.mjs",
-    "test": "node scripts/build.mjs --check && node --test tests/history.test.mjs tests/conversation.test.mjs tests/apply.test.mjs tests/insets.test.mjs tests/toolset.test.mjs tests/model-presets-engine.test.mjs tests/model-presets-controller.test.mjs tests/model-presets-storage.test.mjs tests/model-presets-apply.test.mjs tests/build.test.mjs"
+    "test": "node scripts/build.mjs --check && node --test tests/history.test.mjs tests/conversation.test.mjs tests/apply.test.mjs tests/insets.test.mjs tests/toolset.test.mjs tests/model-presets-engine.test.mjs tests/model-presets-controller.test.mjs tests/shortcut-migration.test.mjs tests/model-presets-storage.test.mjs tests/model-presets-apply.test.mjs tests/build.test.mjs"
   }
 }

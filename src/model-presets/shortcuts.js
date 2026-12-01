@@ -4,7 +4,17 @@
  * there, and follows the device's binding file like the rest of the app.
  */
 import { LABEL_PREFIX } from '../constants.js';
-import { MP_MODIFIERS, MP_REGIONS } from './constants.js';
+import { migrateLegacyCommandIds } from '../shortcut-migration.js';
+import {
+  legacyPresetCommandId,
+  MP_EFFORT_DOWN_ID,
+  MP_EFFORT_UP_ID,
+  MP_LEGACY_EFFORT_DOWN_ID,
+  MP_LEGACY_EFFORT_UP_ID,
+  MP_MODIFIERS,
+  MP_REGIONS,
+  presetCommandId,
+} from './constants.js';
 import { slotBadge } from './utils.js';
 
 /**
@@ -84,7 +94,7 @@ function registerPresetShortcuts(shortcuts, controller, t) {
 
   for (let slot = 1; slot <= 9; slot += 1) {
     add(
-      `nav-history.preset.slot${slot}`,
+      presetCommandId(slot),
       () => `${LABEL_PREFIX}${t('shortcut.preset').split('{slot}').join(slotBadge(slot))}`,
       ['model preset', 'switch model preset', 'preset', '常用配置', '模型常用配置', '常用模型配置', 'model presets', `preset ${slot}`],
       presetSlotBinding(`Digit${slot}`),
@@ -93,7 +103,7 @@ function registerPresetShortcuts(shortcuts, controller, t) {
   }
 
   add(
-    'nav-history.effort.up',
+    MP_EFFORT_UP_ID,
     () => `${LABEL_PREFIX}${t('shortcut.effortUp')}`,
     ['raise effort', 'effort up', 'thinking effort', '提高思考档位', '思考档位'],
     presetDefaultBinding('ArrowDown'),
@@ -101,12 +111,22 @@ function registerPresetShortcuts(shortcuts, controller, t) {
   );
 
   add(
-    'nav-history.effort.down',
+    MP_EFFORT_DOWN_ID,
     () => `${LABEL_PREFIX}${t('shortcut.effortDown')}`,
     ['lower effort', 'effort down', 'thinking effort', '降低思考档位', '思考档位'],
     presetDefaultBinding('ArrowUp'),
     () => runEffort(-1),
   );
+
+  /* One-time copy of overrides saved under the pre-tool-prefix ids. */
+  const migrations = [
+    [MP_LEGACY_EFFORT_UP_ID, MP_EFFORT_UP_ID],
+    [MP_LEGACY_EFFORT_DOWN_ID, MP_EFFORT_DOWN_ID],
+  ];
+  for (let slot = 1; slot <= 9; slot += 1) {
+    migrations.push([legacyPresetCommandId(slot), presetCommandId(slot)]);
+  }
+  disposers.push(migrateLegacyCommandIds(shortcuts, migrations));
 
   return () => {
     for (const dispose of disposers) {

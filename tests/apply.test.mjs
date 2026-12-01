@@ -145,44 +145,44 @@ test('apply registers the bottom bar, shortcuts and tracking subscriptions', () 
   assert.equal(typeof configSlot.component, 'function');
 
   assert.deepEqual(registeredShortcuts.map((item) => item.id).sort(), [
-    'nav-history.back',
-    'nav-history.effort.down',
-    'nav-history.effort.up',
-    'nav-history.forward',
-    'nav-history.next-message',
-    'nav-history.preset.slot1',
-    'nav-history.preset.slot2',
-    'nav-history.preset.slot3',
-    'nav-history.preset.slot4',
-    'nav-history.preset.slot5',
-    'nav-history.preset.slot6',
-    'nav-history.preset.slot7',
-    'nav-history.preset.slot8',
-    'nav-history.preset.slot9',
-    'nav-history.prev-message',
+    'nav-history.history.back',
+    'nav-history.history.forward',
+    'nav-history.history.next-message',
+    'nav-history.history.prev-message',
+    'nav-history.presets.effort.down',
+    'nav-history.presets.effort.up',
+    'nav-history.presets.slot1',
+    'nav-history.presets.slot2',
+    'nav-history.presets.slot3',
+    'nav-history.presets.slot4',
+    'nav-history.presets.slot5',
+    'nav-history.presets.slot6',
+    'nav-history.presets.slot7',
+    'nav-history.presets.slot8',
+    'nav-history.presets.slot9',
   ]);
   const shortcutLabels = Object.fromEntries(registeredShortcuts.map((item) => [item.id, item.label()]));
-  assert.equal(shortcutLabels['nav-history.back'], 'Nav History: back');
-  assert.equal(shortcutLabels['nav-history.forward'], 'Nav History: forward');
-  assert.equal(shortcutLabels['nav-history.prev-message'], 'Nav History: prevMessage');
-  assert.equal(shortcutLabels['nav-history.next-message'], 'Nav History: nextMessage');
-  assert.equal(shortcutLabels['nav-history.preset.slot1'], 'Nav History: shortcut.preset');
-  assert.equal(shortcutLabels['nav-history.effort.up'], 'Nav History: shortcut.effortUp');
+  assert.equal(shortcutLabels['nav-history.history.back'], 'Nav History: back');
+  assert.equal(shortcutLabels['nav-history.history.forward'], 'Nav History: forward');
+  assert.equal(shortcutLabels['nav-history.history.prev-message'], 'Nav History: prevMessage');
+  assert.equal(shortcutLabels['nav-history.history.next-message'], 'Nav History: nextMessage');
+  assert.equal(shortcutLabels['nav-history.presets.slot1'], 'Nav History: shortcut.preset');
+  assert.equal(shortcutLabels['nav-history.presets.effort.up'], 'Nav History: shortcut.effortUp');
   for (const shortcut of registeredShortcuts) {
     assert.ok(shortcut.defaults['desktop:windows']);
     assert.ok(shortcut.defaults['desktop:macos']);
     assert.equal(shortcut.defaults['desktop:linux'], undefined);
     // Arrow-key commands stay desktop-only (those keys are reserved in the
     // browser), while preset slots add the browser-safe Ctrl/Cmd+Alt default.
-    if (/^nav-history\.preset\.slot[1-9]$/u.test(shortcut.id)) {
+    if (/^nav-history\.presets\.slot[1-9]$/u.test(shortcut.id)) {
       assert.ok(shortcut.defaults['web:windows']);
       assert.ok(shortcut.defaults['web:macos']);
     } else {
       assert.equal(shortcut.defaults['web:windows'], undefined);
     }
   }
-  const prevMessage = registeredShortcuts.find((item) => item.id === 'nav-history.prev-message');
-  const nextMessage = registeredShortcuts.find((item) => item.id === 'nav-history.next-message');
+  const prevMessage = registeredShortcuts.find((item) => item.id === 'nav-history.history.prev-message');
+  const nextMessage = registeredShortcuts.find((item) => item.id === 'nav-history.history.next-message');
   assert.deepEqual(prevMessage.defaults['desktop:windows'], { code: 'ArrowUp', modifiers: ['alt'] });
   assert.deepEqual(nextMessage.defaults['desktop:windows'], { code: 'ArrowDown', modifiers: ['alt'] });
   assert.ok(prevMessage.aliases.includes('nav history previous message'));
@@ -246,7 +246,7 @@ test('apply registers the bottom bar, shortcuts and tracking subscriptions', () 
   switches[1][1].onChange(false);
   assert.equal(JSON.parse(storage.get('dsh.nav-history.tools.v1'))['model-presets'], false);
   assert.equal(
-    shortcutRegistry.has('nav-history.preset.slot1'),
+    shortcutRegistry.has('nav-history.presets.slot1'),
     false,
     'switching the preset tool off removes its shortcut commands',
   );
@@ -295,18 +295,18 @@ test('apply registers the bottom bar, shortcuts and tracking subscriptions', () 
   // the slot, and drops its shortcut commands; switching it back on restores
   // both exactly once (a duplicate registration would throw in the fake host).
   switches[0][1].onChange(false);
-  assert.equal(shortcutRegistry.has('nav-history.back'), false);
-  assert.equal(shortcutRegistry.has('nav-history.forward'), false);
-  assert.equal(shortcutRegistry.has('nav-history.prev-message'), false);
+  assert.equal(shortcutRegistry.has('nav-history.history.back'), false);
+  assert.equal(shortcutRegistry.has('nav-history.history.forward'), false);
+  assert.equal(shortcutRegistry.has('nav-history.history.prev-message'), false);
   assert.equal(barSlot.component({ t: (key) => key }), null);
   switches[0][1].onChange(true);
-  assert.equal(shortcutRegistry.has('nav-history.back'), true);
-  assert.equal(shortcutRegistry.has('nav-history.forward'), true);
-  assert.equal(shortcutRegistry.has('nav-history.prev-message'), true);
+  assert.equal(shortcutRegistry.has('nav-history.history.back'), true);
+  assert.equal(shortcutRegistry.has('nav-history.history.forward'), true);
+  assert.equal(shortcutRegistry.has('nav-history.history.prev-message'), true);
   assert.ok(barSlot.component({ t: (key) => key }));
 
   // The preset tool can be switched back on, restoring its commands too.
   switches[1][1].onChange(true);
-  assert.equal(shortcutRegistry.has('nav-history.preset.slot1'), true);
-  assert.equal(shortcutRegistry.has('nav-history.effort.up'), true);
+  assert.equal(shortcutRegistry.has('nav-history.presets.slot1'), true);
+  assert.equal(shortcutRegistry.has('nav-history.presets.effort.up'), true);
 });

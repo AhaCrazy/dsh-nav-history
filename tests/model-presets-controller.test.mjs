@@ -122,7 +122,7 @@ test('slotShortcut maps the host catalog row', () => {
   });
   const controller = makeController(stub.shortcuts);
   assert.deepEqual(controller.slotShortcut(2), {
-    id: 'nav-history.preset.slot2',
+    id: 'nav-history.presets.slot2',
     binding: { code: 'KeyX', modifiers: ['alt'] },
     keys: ['Alt', '+', 'Shift', '+', '2'],
     issue: null,
@@ -139,12 +139,12 @@ test('set, clear and reset write host edits with the accepted revision', async (
   const controller = makeController(stub.shortcuts);
   await controller.setSlotShortcut(2, { code: 'KeyX', modifiers: ['alt'] });
   assert.deepEqual(stub.edits[0], {
-    edit: { type: 'set', id: 'nav-history.preset.slot2', binding: { code: 'KeyX', modifiers: ['alt'] } },
+    edit: { type: 'set', id: 'nav-history.presets.slot2', binding: { code: 'KeyX', modifiers: ['alt'] } },
     revision: 'rev-1',
   });
   await controller.clearSlotShortcut(2);
   assert.equal(stub.edits[1].edit.binding, null);
-  assert.equal(stub.edits[1].edit.id, 'nav-history.preset.slot2');
+  assert.equal(stub.edits[1].edit.id, 'nav-history.presets.slot2');
   await controller.resetSlotShortcut(2);
   assert.deepEqual(stub.edits[2].edit, { type: 'reset', id: presetCommandId(2) });
   controller.dispose();

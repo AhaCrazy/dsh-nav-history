@@ -1,5 +1,6 @@
-import { LABEL_PREFIX } from './constants.js';
+import { COMMAND_IDS, LABEL_PREFIX, LEGACY_COMMAND_IDS } from './constants.js';
 import { navigateUserMessage } from './conversation.js';
+import { migrateLegacyCommandIds } from './shortcut-migration.js';
 
 function installMouseButtons(controller) {
   if (typeof window === 'undefined' || typeof window.addEventListener !== 'function') return () => {};
@@ -42,7 +43,7 @@ function registerShortcuts(ctx, controller, t) {  const shortcuts = ctx.shortcut
   const disposers = [];
   const bindings = [
     {
-      id: 'nav-history.back',
+      id: COMMAND_IDS.back,
       labelKey: 'back',
       aliases: ['back', 'go back', 'previous page', 'nav history back'],
       win: { code: 'ArrowLeft', modifiers: ['alt'] },
@@ -50,7 +51,7 @@ function registerShortcuts(ctx, controller, t) {  const shortcuts = ctx.shortcut
       run: () => controller.back(),
     },
     {
-      id: 'nav-history.forward',
+      id: COMMAND_IDS.forward,
       labelKey: 'forward',
       aliases: ['forward', 'go forward', 'next page', 'nav history forward'],
       win: { code: 'ArrowRight', modifiers: ['alt'] },
@@ -58,7 +59,7 @@ function registerShortcuts(ctx, controller, t) {  const shortcuts = ctx.shortcut
       run: () => controller.forward(),
     },
     {
-      id: 'nav-history.prev-message',
+      id: COMMAND_IDS.prevMessage,
       labelKey: 'prevMessage',
       aliases: ['previous message', 'prev message', '上一条用户消息', '上一条消息', 'nav history previous message'],
       win: { code: 'ArrowUp', modifiers: ['alt'] },
@@ -66,7 +67,7 @@ function registerShortcuts(ctx, controller, t) {  const shortcuts = ctx.shortcut
       run: () => navigateUserMessage('up'),
     },
     {
-      id: 'nav-history.next-message',
+      id: COMMAND_IDS.nextMessage,
       labelKey: 'nextMessage',
       aliases: ['next message', '下一条用户消息', '下一条消息', 'nav history next message'],
       win: { code: 'ArrowDown', modifiers: ['alt'] },
@@ -88,7 +89,7 @@ function registerShortcuts(ctx, controller, t) {  const shortcuts = ctx.shortcut
           regions: ['page', 'editable'],
           modals: [],
           resolve: (context) => {
-            if (binding.id === 'nav-history.prev-message' || binding.id === 'nav-history.next-message') {
+            if (binding.id === COMMAND_IDS.prevMessage || binding.id === COMMAND_IDS.nextMessage) {
               try {
                 console.info('[nav-history] shortcut dispatched', binding.id, context && context.region);
               } catch (error) {
@@ -103,6 +104,13 @@ function registerShortcuts(ctx, controller, t) {  const shortcuts = ctx.shortcut
       console.warn(`[nav-history] shortcut ${binding.id} registration failed:`, error);
     }
   }
+  /* One-time copy of overrides saved under the pre-tool-prefix ids. */
+  disposers.push(migrateLegacyCommandIds(shortcuts, [
+    [LEGACY_COMMAND_IDS.back, COMMAND_IDS.back],
+    [LEGACY_COMMAND_IDS.forward, COMMAND_IDS.forward],
+    [LEGACY_COMMAND_IDS.prevMessage, COMMAND_IDS.prevMessage],
+    [LEGACY_COMMAND_IDS.nextMessage, COMMAND_IDS.nextMessage],
+  ]));
   return () => {
     for (const dispose of disposers) {
       try {
@@ -129,8 +137,8 @@ export function repeatDirection(rows, input) {
   for (const row of Array.isArray(rows) ? rows : []) {
     if (!row || !row.binding) continue;
     if (!bindingMatchesInput(row.binding, input)) continue;
-    if (row.id === 'nav-history.prev-message') return 'up';
-    if (row.id === 'nav-history.next-message') return 'down';
+    if (row.id === COMMAND_IDS.prevMessage) return 'up';
+    if (row.id === COMMAND_IDS.nextMessage) return 'down';
   }
   return null;
 }

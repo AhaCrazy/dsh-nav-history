@@ -31,6 +31,7 @@ const MODULES = [
   'src/toolset/view.js',
   'src/history.js',
   'src/conversation.js',
+  'src/shortcut-migration.js',
   'src/shortcuts.js',
   'src/insets.js',
   'src/view.js',
