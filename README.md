@@ -8,7 +8,7 @@ DSH 本身没有 URL 路由，也没有浏览历史：切换会话或整页面�
 
 第二块能力（1.0.0 起）：DSH 切换模型时思考档位总被重置回默认。本插件提供 9 个「常用模型配置」槽位、可改的快捷键，并按模型记住你显式选过的档位，切回该模型时自动恢复。
 
-![dsh-nav-history 导航条示意：底部显示前后多个页面记录，右侧为历史位置计数](https://raw.githubusercontent.com/AhaCrazy/dsh-nav-history/main/docs/screenshots/navigation-bar.png)
+![dsh-nav-history 导航条示意：底部显示前后多个页面记录，右侧为历史位置计数](docs/screenshots/navigation-bar.png)
 
 *示例中底栏一次显示 4 个页面记录（可在 1–7 之间配置），右侧 `45/45` 为当前历史栈位置；点击任意条目可直接跳转。*
 
@@ -134,7 +134,7 @@ window.__dshNavHistory.presets.apply(3) // 等价于点第 ③ 个槽位
 
 ## 更新记录
 
-- **1.0.0**：首个**工具集**版本：插件详情页改为工具列表 + 单工具设置页（面包屑返回、Esc 返回），每项能力可独立开关（导航历史 / 常用模型配置）；并入「常用模型配置」——最多 9 个「模型 + 思考档位」槽位、按模型记住上次显式选择的档位、输入框模型菜单一键切换、可录制 / 清除 / 恢复默认快捷键；槽位支持拖动排序、编号自动保持连续、新增选择器带搜索（`↑`/`↓`/`Enter`/`Esc`）；槽位标题自动沿用 DSH 的「模型 + 档位」拼接，不再配置名称；槽位快捷键改为按实际存在的槽位动态注册（空槽位不出现在快捷键列表，增删槽位即时生效）；快捷键命令 id 统一为 `nav-history.<工具>.<动作>` 三段式（`history.*` / `presets.*`），设置列表按 id 排序、同一工具的快捷键相邻成块，旧 id 的自定义绑定加载时自动迁移；浏览器端槽位默认 `Ctrl+Alt+1…9`，桌面端 `Alt+Shift+1…9`；`Alt+Shift+↓` / `Alt+Shift+↑` 提高 / 降低思考档位（方向与档位菜单一致）；补齐上架所需的中英 `locale` 元数据与详情页、主题安全图标、`engines.dsh` 兼容声明、CI 全量测试与发布前校验。
+- **1.0.0**：首个**工具集**版本：插件详情页改为工具列表 + 单工具设置页（面包屑返回、Esc 返回），每项能力可独立开关（导航历史 / 常用模型配置）；并入「常用模型配置」——最多 9 个「模型 + 思考档位」槽位、按模型记住上次显式选择的档位、输入框模型菜单一键切换、可录制 / 清除 / 恢复默认快捷键；槽位支持拖动排序、编号自动保持连续、新增选择器带搜索（`↑`/`↓`/`Enter`/`Esc`）；槽位标题自动沿用 DSH 的「模型 + 档位」拼接，不再配置名称；槽位快捷键改为按实际存在的槽位动态注册（空槽位不出现在快捷键列表，增删槽位即时生效）；快捷键命令 id 统一为 `nav-history.<工具>.<动作>` 三段式（`history.*` / `presets.*`），设置列表按 id 排序、同一工具的快捷键相邻成块，旧 id 的自定义绑定加载时自动迁移；浏览器端槽位默认 `Ctrl+Alt+1…9`，桌面端 `Alt+Shift+1…9`；`Alt+Shift+↓` / `Alt+Shift+↑` 提高 / 降低思考档位（方向与档位菜单一致）；补齐上架所需的中英 `locale` 元数据、主题安全图标、`engines.dsh` 兼容声明、CI 全量测试与发布前校验。
 - **0.4.2**：修复两处问题。一是导航条在切换到有固定侧栏的界面后（例如 Bot 模式的左侧列表、右侧面板）会被侧栏压住一部分，现在导航条会实时测量主内容区的位置并自动让开，侧栏出现、收起、切换模式或拖动宽度时都保持对齐，量不到位置或窗口过窄时保持原样。二是侧边栏打开、原生消息定位栏被隐藏时，`Alt+↑` 走到对话最顶部会卡住，现在能正常触发「加载更早」。
 - **0.4.1**：消息定位改为复用右侧原生 TurnNavigator——快捷键激活相邻的 mark，与鼠标点击小杠同一条原生路径（未加载回合会按需加载、精确对齐、更新阅读位置），不再用 `scrollTop` 近似，并移除自定义高亮；同时支持焦点位于输入框时触发，且不改变焦点（该组合键在输入框中不再执行编辑器的段落移动）。
 - **0.4.0**：新增「上一条 / 下一条用户消息」定位（`Alt+↑` / `Alt+↓`）：直接滚动到对话中相邻的 user turn 并短暂高亮，输入框内让位给编辑器；测试新增 conversation 组。
@@ -190,6 +190,6 @@ scripts/build.mjs  零依赖打包：拼装为 window.__ModuleLoader__ 形式的
 
 工具的开关状态由 `src/toolset/store.js` 统一存进 `dsh.nav-history.tools.v1`；界面侧的入口用 `createToolGate(React, Component, gate)` 包一层，快捷键等副作用用 `installGated(gate, install)` 安装/卸载。新工具的开关键默认是开启的（存储里没有该 id 即视为开启），所以升级不会把已有能力关掉。新文件记得加进 `scripts/build.mjs` 的模块清单。
 
-上架元数据放在 `locale/en.json` / `locale/zh.json` 的 `meta` 字段（`title`、`description`、`detail`），详情文档在 `docs/DETAIL.md` / `docs/DETAIL.zh.md`，列表与详情页共用 `docs/preview.svg`；新增语言或资源时同步 `package.json` 的 `exports` 与 `files`。`npm test` 里的 `package-manifest` 用例会校验这些文件、图标尺寸与 `engines.dsh` 声明。
+上架元数据放在 `locale/en.json` / `locale/zh.json` 的 `meta` 字段（`title`、`description`），不声明 `meta.detail` 以便插件详情页直接展示带真实截图的 `README.md`；新增语言或截图资源时同步 `package.json` 的 `exports`、`files` 与 `screenshots.json`。`npm test` 里的 `package-manifest` 用例会校验这些文件、图标尺寸与 `engines.dsh` 声明。
 
 `client.js` 是生成产物（不要手改）；DSH 客户端加载器只接受单个普通脚本，所以构建脚本把 `src/` 下的 ES 模块按依赖顺序内联进 loader factory，再交给 `createClientModule(React)`。

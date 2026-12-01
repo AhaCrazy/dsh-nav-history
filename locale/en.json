@@ -1,7 +1,6 @@
 {
   "meta": {
     "title": "Nav History",
-    "description": "Adds browser-style back and forward history to the DSH Web GUI: the bottom bar records every session and full-page panel you visit, and Alt+← / Alt+→ (⌘[ / ⌘]) step through them. Alt+↑ / Alt+↓ jump between user messages. The embedded Model presets tool stores up to nine model + reasoning-effort slots, switches them from the model menu or with rebindable shortcuts, and restores each model's last explicit effort. Toggle each tool in its settings card; history, presets and preferences stay in this browser, and the plugin never opens a network connection.",
-    "detail": "docs/DETAIL.md"
+    "description": "Adds browser-style back and forward history to the DSH Web GUI: the bottom bar records every session and full-page panel you visit, and Alt+← / Alt+→ (⌘[ / ⌘]) step through them. Alt+↑ / Alt+↓ jump between user messages. The embedded Model presets tool stores up to nine model + reasoning-effort slots, switches them from the model menu or with rebindable shortcuts, and restores each model's last explicit effort. Toggle each tool in its settings card; history, presets and preferences stay in this browser, and the plugin never opens a network connection."
   }
 }
