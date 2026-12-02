@@ -3355,14 +3355,14 @@ window.__ModuleLoader__.load({
     'config.remember': '切换模型时恢复该模型上次的档位',
     'config.rememberHint': '开启后，从一个模型切回来会恢复你上次为该模型显式选择的档位；关闭则一律使用模型的默认档位（DSH 原生行为）。',
     'config.toast': '快捷键切换后显示提示',
-    'config.shortcutsHint': '每行可以单独录制快捷键（默认未绑定，可不配；菜单里可用 Alt+M + 数字选择），✕ 清除、↺ 重置为未绑定；也能在「设置 → 通用 → 快捷键」里搜索 Nav History 统一修改。',
+    'config.shortcutsHint': '每行可以单独录制快捷键（默认未绑定，可不配；菜单里可用 Alt+M + 数字选择），✕ 清除、↺ 跟随槽位（使用该槽位号的组合键）；也能在「设置 → 通用 → 快捷键」里搜索 Nav History 统一修改。',
     'config.dragHint': '拖动排序',
     'config.shortcutRecord': '点击修改快捷键',
     'config.recording': '按下快捷键…',
     'config.recordingHint': '按 Esc 取消',
     'config.unbound': '未绑定',
     'config.clearShortcut': '清除快捷键',
-    'config.resetShortcut': '重置为未绑定',
+    'config.followSlot': '跟随槽位（使用该槽位号的组合键）',
     'config.needModifier': '需要至少一个修饰键（Ctrl / Alt / Shift）',
     'config.shortcutUnavailable': '这个组合不可用',
     'config.shortcutConflict': '与 {names} 冲突',
@@ -3429,14 +3429,14 @@ window.__ModuleLoader__.load({
     'config.remember': 'Restore the last effort of each model when switching',
     'config.rememberHint': 'When on, switching back to a model restores the effort you explicitly chose for it last time. When off, every switch uses the model default (native DSH behaviour).',
     'config.toast': 'Show a toast after a shortcut switch',
-    'config.shortcutsHint': 'Record per-slot shortcuts right here (unbound by default; Alt+M plus a digit picks them from the menu); ✕ clears one, ↺ resets to unbound. Search "Nav History" in Settings → General → Shortcuts to edit them all in one place.',
+    'config.shortcutsHint': 'Record per-slot shortcuts right here (unbound by default; Alt+M plus a digit picks them from the menu); ✕ clears one, ↺ follows the slot number. Search "Nav History" in Settings → General → Shortcuts to edit them all in one place.',
     'config.dragHint': 'Drag to reorder',
     'config.shortcutRecord': 'Change shortcut',
     'config.recording': 'Press a shortcut…',
     'config.recordingHint': 'Press Esc to cancel',
     'config.unbound': 'Unbound',
     'config.clearShortcut': 'Clear shortcut',
-    'config.resetShortcut': 'Reset to unbound',
+    'config.followSlot': 'Follow the slot number',
     'config.needModifier': 'Hold at least one modifier (Ctrl / Alt / Shift)',
     'config.shortcutUnavailable': 'That combination is not available',
     'config.shortcutConflict': 'Conflicts with {names}',
@@ -4930,6 +4930,30 @@ window.__ModuleLoader__.load({
     }
 
     /**
+     * The built-in "follow the slot number" chord for the current runtime, or
+     * null when the browser runtime cannot deliver a digit chord.
+     */
+    function slotChord(slot) {
+      const shortcuts = shortcutsService();
+      const runtime = shortcuts && shortcuts.runtime;
+      const platform = shortcuts && shortcuts.platform;
+      const code = `Digit${Number(slot)}`;
+      if (runtime === 'web') {
+        if (platform === 'macos') return { code, modifiers: ['meta', 'alt'] };
+        if (platform === 'windows') return { code, modifiers: ['control', 'alt'] };
+        return null;
+      }
+      return { code, modifiers: ['alt', 'shift'] };
+    }
+
+    /** Opt one slot into its slot-number chord (an explicit override). */
+    async function followSlotShortcut(slot) {
+      const binding = slotChord(slot);
+      if (binding === null) return { status: 'unavailable' };
+      return setSlotShortcut(slot, binding);
+    }
+
+    /**
      * Return the keyboard to the session composer. The composer restores its last
      * caret, so a menu pick that took focus leaves the caret where the user had
      * it instead of parking it on the model trigger.
@@ -5061,6 +5085,8 @@ window.__ModuleLoader__.load({
       slotShortcut,
       subscribeShortcuts,
       describeShortcut,
+      slotChord,
+      followSlotShortcut,
       focusComposer,
       setSlotShortcut,
       clearSlotShortcut,
@@ -5834,10 +5860,21 @@ window.__ModuleLoader__.load({
         return { row, keys };
       };
 
+      /** Whether a binding already is the slot-number chord for this runtime. */
+      const followsSlotChord = (binding, chord) => {
+        if (!binding || !chord) return false;
+        if (binding.code !== chord.code) return false;
+        const modifiers = Array.isArray(binding.modifiers) ? binding.modifiers : [];
+        return modifiers.length === chord.modifiers.length
+          && chord.modifiers.every((modifier) => modifiers.includes(modifier));
+      };
+
       const shortcutControl = (slot) => {
         const value = shortcutValue(slot);
         const isRecording = recording === slot;
         const bound = value !== null && value.keys !== '';
+        const chord = typeof controller.slotChord === 'function' ? controller.slotChord(slot) : null;
+        const following = value !== null && followsSlotChord(value.row.binding, chord);
         const children = [
           h('button', {
             key: 'keys',
@@ -5865,15 +5902,15 @@ window.__ModuleLoader__.load({
             },
           }, '✕'));
         }
-        if (!isRecording && value !== null && value.row.modified) {
+        if (!isRecording && chord !== null && !following) {
           children.push(h('button', {
-            key: 'reset',
+            key: 'follow',
             type: 'button',
             className: 'dmp-icon-btn',
-            title: tr('config.resetShortcut'),
-            'aria-label': tr('config.resetShortcut'),
+            title: tr('config.followSlot'),
+            'aria-label': tr('config.followSlot'),
             onClick: () => {
-              const task = controller.resetSlotShortcut(slot);
+              const task = controller.followSlotShortcut(slot);
               if (task && typeof task.catch === 'function') task.catch(() => {});
             },
           }, '↺'));

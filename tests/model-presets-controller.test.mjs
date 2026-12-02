@@ -262,3 +262,29 @@ test('addSlot drops a stored slot shortcut override so the slot starts unbound',
   assert.equal(reset.edit.id, presetCommandId(result.slot));
   controller.dispose();
 });
+
+test('followSlotShortcut binds the slot-number chord for the current runtime', async () => {
+  resetStorage();
+  const desktop = createShortcutsStub();
+  desktop.shortcuts.runtime = 'desktop';
+  desktop.shortcuts.platform = 'windows';
+  const controller = makeController(desktop.shortcuts);
+  await controller.followSlotShortcut(3);
+  const desktopEdit = desktop.edits.find((entry) => entry.edit.id === presetCommandId(3));
+  assert.deepEqual(desktopEdit.edit, {
+    type: 'set',
+    id: presetCommandId(3),
+    binding: { code: 'Digit3', modifiers: ['alt', 'shift'] },
+  });
+  controller.dispose();
+
+  resetStorage();
+  const web = createShortcutsStub();
+  web.shortcuts.runtime = 'web';
+  web.shortcuts.platform = 'windows';
+  const webController = makeController(web.shortcuts);
+  await webController.followSlotShortcut(2);
+  const webEdit = web.edits.find((entry) => entry.edit.id === presetCommandId(2));
+  assert.deepEqual(webEdit.edit.binding, { code: 'Digit2', modifiers: ['control', 'alt'] });
+  webController.dispose();
+});

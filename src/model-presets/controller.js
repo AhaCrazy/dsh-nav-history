@@ -664,6 +664,30 @@ function createPresetController(options) {
   }
 
   /**
+   * The built-in "follow the slot number" chord for the current runtime, or
+   * null when the browser runtime cannot deliver a digit chord.
+   */
+  function slotChord(slot) {
+    const shortcuts = shortcutsService();
+    const runtime = shortcuts && shortcuts.runtime;
+    const platform = shortcuts && shortcuts.platform;
+    const code = `Digit${Number(slot)}`;
+    if (runtime === 'web') {
+      if (platform === 'macos') return { code, modifiers: ['meta', 'alt'] };
+      if (platform === 'windows') return { code, modifiers: ['control', 'alt'] };
+      return null;
+    }
+    return { code, modifiers: ['alt', 'shift'] };
+  }
+
+  /** Opt one slot into its slot-number chord (an explicit override). */
+  async function followSlotShortcut(slot) {
+    const binding = slotChord(slot);
+    if (binding === null) return { status: 'unavailable' };
+    return setSlotShortcut(slot, binding);
+  }
+
+  /**
    * Return the keyboard to the session composer. The composer restores its last
    * caret, so a menu pick that took focus leaves the caret where the user had
    * it instead of parking it on the model trigger.
@@ -795,6 +819,8 @@ function createPresetController(options) {
     slotShortcut,
     subscribeShortcuts,
     describeShortcut,
+    slotChord,
+    followSlotShortcut,
     focusComposer,
     setSlotShortcut,
     clearSlotShortcut,

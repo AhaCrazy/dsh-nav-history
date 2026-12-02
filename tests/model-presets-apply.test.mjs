@@ -632,6 +632,15 @@ test('the tool settings page renders reorder and shortcut controls', () => {
   assert.equal(addButtons[0][1].disabled, false);
   const clears = findAll(panel, (node) => Array.isArray(node) && node[1] && node[1].className === 'dmp-icon-btn' && node[2] === '✕');
   assert.equal(clears.length, 1, 'only the bound slot offers a clear control');
+  const follows = findAll(panel, (node) => Array.isArray(node) && node[1] && node[1].className === 'dmp-icon-btn' && node[2] === '↺');
+  assert.equal(follows.length, 1, 'an unbound slot can opt into following its slot number');
+  follows[0][1].onClick();
+  const followEdit = harness.shortcutEdits[harness.shortcutEdits.length - 1];
+  assert.deepEqual(followEdit.edit, {
+    type: 'set',
+    id: 'nav-history.presets.slot2',
+    binding: { code: 'Digit2', modifiers: ['alt', 'shift'] },
+  });
   clears[0][1].onClick();
   const edit = harness.shortcutEdits[harness.shortcutEdits.length - 1];
   assert.deepEqual(edit.edit, { type: 'set', id: 'nav-history.presets.slot1', binding: null });

@@ -388,10 +388,21 @@ function createPresetSettingsBlock(React, controller, t) {
       return { row, keys };
     };
 
+    /** Whether a binding already is the slot-number chord for this runtime. */
+    const followsSlotChord = (binding, chord) => {
+      if (!binding || !chord) return false;
+      if (binding.code !== chord.code) return false;
+      const modifiers = Array.isArray(binding.modifiers) ? binding.modifiers : [];
+      return modifiers.length === chord.modifiers.length
+        && chord.modifiers.every((modifier) => modifiers.includes(modifier));
+    };
+
     const shortcutControl = (slot) => {
       const value = shortcutValue(slot);
       const isRecording = recording === slot;
       const bound = value !== null && value.keys !== '';
+      const chord = typeof controller.slotChord === 'function' ? controller.slotChord(slot) : null;
+      const following = value !== null && followsSlotChord(value.row.binding, chord);
       const children = [
         h('button', {
           key: 'keys',
@@ -419,15 +430,15 @@ function createPresetSettingsBlock(React, controller, t) {
           },
         }, '✕'));
       }
-      if (!isRecording && value !== null && value.row.modified) {
+      if (!isRecording && chord !== null && !following) {
         children.push(h('button', {
-          key: 'reset',
+          key: 'follow',
           type: 'button',
           className: 'dmp-icon-btn',
-          title: tr('config.resetShortcut'),
-          'aria-label': tr('config.resetShortcut'),
+          title: tr('config.followSlot'),
+          'aria-label': tr('config.followSlot'),
           onClick: () => {
-            const task = controller.resetSlotShortcut(slot);
+            const task = controller.followSlotShortcut(slot);
             if (task && typeof task.catch === 'function') task.catch(() => {});
           },
         }, '↺'));
