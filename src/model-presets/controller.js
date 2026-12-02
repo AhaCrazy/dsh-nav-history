@@ -773,6 +773,8 @@ function createPresetController(options) {
     resetSlotShortcut,
     beginShortcutRecording,
     endShortcutRecording,
+    /** Surface one already-formatted message through the transient toast. */
+    notifyUser: (text) => { notify(String(text)); },
   };
 }
 

@@ -163,6 +163,7 @@ test('apply registers the bottom bar, shortcuts and tracking subscriptions', () 
     'nav-history.history.prev-message',
     'nav-history.presets.effort.down',
     'nav-history.presets.effort.up',
+    'nav-history.presets.model-menu',
     'nav-history.presets.slot1',
     'nav-history.presets.slot2',
     'nav-history.presets.slot3',
@@ -180,13 +181,15 @@ test('apply registers the bottom bar, shortcuts and tracking subscriptions', () 
   assert.equal(shortcutLabels['nav-history.history.next-message'], 'Nav History: nextMessage');
   assert.equal(shortcutLabels['nav-history.presets.slot1'], 'Nav History: shortcut.preset');
   assert.equal(shortcutLabels['nav-history.presets.effort.up'], 'Nav History: shortcut.effortUp');
+  assert.equal(shortcutLabels['nav-history.presets.model-menu'], 'Nav History: shortcut.modelMenu');
   for (const shortcut of registeredShortcuts) {
     assert.ok(shortcut.defaults['desktop:windows']);
     assert.ok(shortcut.defaults['desktop:macos']);
     assert.equal(shortcut.defaults['desktop:linux'], undefined);
     // Arrow-key commands stay desktop-only (those keys are reserved in the
-    // browser), while preset slots add the browser-safe Ctrl/Cmd+Alt default.
-    if (/^nav-history\.presets\.slot[1-9]$/u.test(shortcut.id)) {
+    // browser), while preset slots and the model-menu opener add a
+    // browser-safe primary-modifier default.
+    if (/^nav-history\.presets\.(slot[1-9]|model-menu)$/u.test(shortcut.id)) {
       assert.ok(shortcut.defaults['web:windows']);
       assert.ok(shortcut.defaults['web:macos']);
     } else {
@@ -262,6 +265,7 @@ test('apply registers the bottom bar, shortcuts and tracking subscriptions', () 
     false,
     'switching the preset tool off removes its shortcut commands',
   );
+  assert.equal(shortcutRegistry.has('nav-history.presets.model-menu'), false);
   const afterToggle = configSlot.component({ view: 'page' });
   const statusLabels = findAll(
     afterToggle,
@@ -321,4 +325,5 @@ test('apply registers the bottom bar, shortcuts and tracking subscriptions', () 
   switches[1][1].onChange(true);
   assert.equal(shortcutRegistry.has('nav-history.presets.slot1'), true);
   assert.equal(shortcutRegistry.has('nav-history.presets.effort.up'), true);
+  assert.equal(shortcutRegistry.has('nav-history.presets.model-menu'), true);
 });

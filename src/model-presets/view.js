@@ -101,6 +101,8 @@ function createPresetMenuSection(React, controller, t) {
       return h('button', {
         key: String(slot),
         type: 'button',
+        role: 'menuitemradio',
+        'aria-checked': active ? 'true' : 'false',
         className: `dmp-row${active ? ' dmp-row-active' : ''}`,
         disabled: locked,
         title,
@@ -121,6 +123,7 @@ function createPresetMenuSection(React, controller, t) {
       : h('button', {
         key: 'save',
         type: 'button',
+        role: 'menuitem',
         className: 'dmp-row',
         disabled: locked,
         onClick: () => controller.saveCurrent(),

@@ -14,6 +14,7 @@ import {
   MP_EFFORT_UP_ID,
   MP_LEGACY_EFFORT_DOWN_ID,
   MP_LEGACY_EFFORT_UP_ID,
+  MP_MODEL_MENU_ID,
   MP_MODIFIERS,
   MP_REGIONS,
   presetCommandId,
@@ -59,6 +60,62 @@ function presetSlotBinding(code) {
   return {
     ...presetDefaultBinding(code),
     ...presetWebBinding(code),
+  };
+}
+
+/**
+ * The model menu is opened by activating DSH's own composer trigger, so its
+ * state and keyboard handling stay native. The renderer guarantees a stable
+ * `[data-slot="<key>"]` wrapper around every slot render site; the trigger is
+ * the menu button inside the `conversation.input.model` slot.
+ */
+const MODEL_TRIGGER_SELECTOR = '[data-slot="conversation.input.model"] button[aria-haspopup="menu"]';
+
+/** Click the visible native model trigger, or report why it is unavailable. */
+function openModelMenu(controller, t) {
+  const doc = typeof document === 'undefined' ? null : document;
+  const trigger = findModelTrigger(doc);
+  if (trigger === null) {
+    if (controller && typeof controller.notifyUser === 'function') {
+      controller.notifyUser(t('toast.noComposer'));
+    }
+    return;
+  }
+  try {
+    trigger.click();
+  } catch (error) {
+    console.warn('[nav-history] model menu shortcut failed:', error);
+  }
+}
+
+/** The first visible trigger of the active composer, or null when there is none. */
+function findModelTrigger(doc) {
+  if (doc === null || typeof doc.querySelectorAll !== 'function') return null;
+  let fallback = null;
+  try {
+    const anchors = doc.querySelectorAll('[data-slot="conversation.input.model"]');
+    for (const anchor of anchors) {
+      if (anchor === null || typeof anchor.querySelectorAll !== 'function') continue;
+      for (const candidate of anchor.querySelectorAll('button[aria-haspopup="menu"]')) {
+        if (candidate === null || typeof candidate.click !== 'function') continue;
+        if (fallback === null) fallback = candidate;
+        const rects = typeof candidate.getClientRects === 'function' ? candidate.getClientRects() : null;
+        if (rects === null || rects.length > 0) return candidate;
+      }
+    }
+  } catch (error) {
+    return fallback;
+  }
+  return fallback;
+}
+
+/** Desktop Alt+M; the Web runtime needs a primary-modifier chord. */
+function presetModelMenuBinding() {
+  return {
+    'desktop:windows': { code: 'KeyM', modifiers: ['alt'] },
+    'desktop:macos': { code: 'KeyM', modifiers: ['alt'] },
+    'web:windows': { code: 'KeyM', modifiers: ['primary', 'shift'] },
+    'web:macos': { code: 'KeyM', modifiers: ['primary', 'shift'] },
   };
 }
 
@@ -162,6 +219,14 @@ function registerPresetShortcuts(shortcuts, controller, t) {
     ['lower effort', 'effort down', 'thinking effort', '降低思考档位', '思考档位'],
     presetDefaultBinding('ArrowUp'),
     () => runEffort(-1),
+  );
+
+  add(
+    MP_MODEL_MENU_ID,
+    () => `${LABEL_PREFIX}${t('shortcut.modelMenu')}`,
+    ['model menu', 'open model menu', 'switch model', 'model selection', '模型菜单', '切换模型', '选择模型', '常用模型配置'],
+    presetModelMenuBinding(),
+    () => openModelMenu(controller, t),
   );
 
   /* One-time copy of overrides saved under the pre-tool-prefix ids of the

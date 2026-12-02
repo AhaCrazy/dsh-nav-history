@@ -196,6 +196,7 @@ test('only occupied slots register preset shortcut commands', () => {
   );
   assert.ok(emptyIds.includes('nav-history.presets.effort.up'));
   assert.ok(emptyIds.includes('nav-history.presets.effort.down'));
+  assert.ok(emptyIds.includes('nav-history.presets.model-menu'), 'the menu opener does not depend on saved slots');
 
   resetStorage();
   storage.set('dsh.model-presets.v1', JSON.stringify({
@@ -233,11 +234,13 @@ test('preset shortcut commands carry desktop and browser defaults', () => {
   const second = shortcut(harness, 'nav-history.presets.slot2');
   const up = shortcut(harness, 'nav-history.presets.effort.up');
   const down = shortcut(harness, 'nav-history.presets.effort.down');
+  const menu = shortcut(harness, 'nav-history.presets.model-menu');
   assert.equal(new Set(harness.registeredShortcuts.map((item) => item.id)).size, harness.registeredShortcuts.length, 'command ids stay unique');
 
   assert.match(first.label(), /^Nav History: /);
   assert.match(second.label(), /^Nav History: /);
   assert.match(up.label(), /^Nav History: /);
+  assert.match(menu.label(), /^Nav History: /);
   assert.deepEqual(first.defaults['desktop:windows'], { code: 'Digit1', modifiers: ['alt', 'shift'] });
   assert.deepEqual(second.defaults['desktop:windows'], { code: 'Digit2', modifiers: ['alt', 'shift'] });
   /* The effort keys follow the catalog's list direction: the effort menu runs
@@ -248,8 +251,10 @@ test('preset shortcut commands carry desktop and browser defaults', () => {
   // platform primary, so slots get Ctrl/Cmd+Alt defaults instead of Alt+Shift.
   assert.deepEqual(first.defaults['web:windows'], { code: 'Digit1', modifiers: ['primary', 'alt'] });
   assert.deepEqual(second.defaults['web:macos'], { code: 'Digit2', modifiers: ['primary', 'alt'] });
+  assert.deepEqual(menu.defaults['desktop:windows'], { code: 'KeyM', modifiers: ['alt'] });
+  assert.deepEqual(menu.defaults['web:windows'], { code: 'KeyM', modifiers: ['primary', 'shift'] });
   assert.equal(up.defaults['web:windows'], undefined, 'effort keeps its desktop-only default');
-  for (const command of [first, second, up, down]) {
+  for (const command of [first, second, up, down, menu]) {
     assert.ok(command.defaults['desktop:macos']);
   }
 });
@@ -388,8 +393,35 @@ test('the composer model menu renders the preset section', () => {
   if (children.length === 1 && Array.isArray(children[0])) children = children[0];
   const row = children.find((child) => Array.isArray(child) && child[1] && String(child[1].className || '').includes('dmp-row'));
   assert.ok(row, 'a preset row renders inside the menu section');
+  assert.equal(row[1].role, 'menuitemradio', 'the native menu keyboard traversal must reach preset rows');
+  assert.equal(row[1]['aria-checked'], 'false');
   const badge = (row[2] || []).find((child) => Array.isArray(child) && child[1] && child[1].className === 'dmp-badge');
   assert.ok(badge, 'the row shows its slot badge');
+  const saveRow = children.find((child) => Array.isArray(child) && child[1] && child[1].role === 'menuitem');
+  assert.ok(saveRow, 'the save row is a menu item too');
+});
+
+test('the model-menu shortcut activates the native composer trigger', () => {
+  resetStorage();
+  const clicks = [];
+  const trigger = {
+    click: () => { clicks.push('click'); },
+    getClientRects: () => [{ width: 80, height: 20 }],
+  };
+  const anchor = { querySelectorAll: () => [trigger] };
+  const originalQuerySelectorAll = globalThis.document.querySelectorAll;
+  globalThis.document.querySelectorAll = (selector) => (
+    selector === '[data-slot="conversation.input.model"]' ? [anchor] : []
+  );
+  try {
+    const harness = applyBundle();
+    const command = shortcut(harness, 'nav-history.presets.model-menu');
+    command.resolve({ region: 'editable' }).run();
+    assert.deepEqual(clicks, ['click'], 'the shortcut opens the menu through its real trigger');
+  } finally {
+    if (originalQuerySelectorAll === undefined) delete globalThis.document.querySelectorAll;
+    else globalThis.document.querySelectorAll = originalQuerySelectorAll;
+  }
 });
 
 test('the saved-as status row omits a duplicate leading slot badge', () => {

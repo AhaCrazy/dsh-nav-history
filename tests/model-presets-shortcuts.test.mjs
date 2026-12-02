@@ -84,6 +84,7 @@ test('slot commands follow the occupied slots and update live', () => {
   assert.deepEqual(shortcuts.ids().sort(), [
     'nav-history.presets.effort.down',
     'nav-history.presets.effort.up',
+    'nav-history.presets.model-menu',
     'nav-history.presets.slot1',
     'nav-history.presets.slot3',
   ]);
@@ -144,4 +145,49 @@ test('legacy effort overrides still migrate to the current commands', async () =
     false,
     'a fresh slot must not inherit a development-only legacy binding',
   );
+});
+
+test('the model-menu command uses Alt+M and activates the native trigger', () => {
+  const shortcuts = createShortcuts();
+  const controller = createController({});
+  registerPresetShortcuts(shortcuts, controller, (key) => key);
+  const command = shortcuts.get('nav-history.presets.model-menu');
+  assert.ok(command, 'the model-menu opener is registered without any saved slot');
+  assert.deepEqual(command.defaults['desktop:windows'], { code: 'KeyM', modifiers: ['alt'] });
+  assert.deepEqual(command.defaults['desktop:macos'], { code: 'KeyM', modifiers: ['alt'] });
+  assert.deepEqual(command.defaults['web:windows'], { code: 'KeyM', modifiers: ['primary', 'shift'] });
+
+  const clicks = [];
+  const trigger = {
+    click: () => { clicks.push('click'); },
+    getClientRects: () => [{ width: 80, height: 20 }],
+  };
+  const originalDocument = globalThis.document;
+  globalThis.document = {
+    querySelectorAll: () => [{ querySelectorAll: () => [trigger] }],
+  };
+  try {
+    command.resolve({ region: 'editable' }).run();
+  } finally {
+    if (originalDocument === undefined) delete globalThis.document;
+    else globalThis.document = originalDocument;
+  }
+  assert.deepEqual(clicks, ['click'], 'the shortcut opens the menu through its real trigger');
+});
+
+test('the model-menu command reports a missing composer instead of throwing', () => {
+  const shortcuts = createShortcuts();
+  const controller = createController({});
+  const messages = [];
+  controller.notifyUser = (text) => { messages.push(text); };
+  registerPresetShortcuts(shortcuts, controller, (key) => key);
+  const originalDocument = globalThis.document;
+  globalThis.document = { querySelectorAll: () => [] };
+  try {
+    shortcuts.get('nav-history.presets.model-menu').resolve({ region: 'page' }).run();
+  } finally {
+    if (originalDocument === undefined) delete globalThis.document;
+    else globalThis.document = originalDocument;
+  }
+  assert.deepEqual(messages, ['toast.noComposer']);
 });

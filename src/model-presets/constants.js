@@ -30,6 +30,9 @@ export function presetCommandId(slot) {
 export const MP_EFFORT_UP_ID = 'nav-history.presets.effort.up';
 export const MP_EFFORT_DOWN_ID = 'nav-history.presets.effort.down';
 
+/** Opens DSH's native composer model menu, where the preset rows live. */
+export const MP_MODEL_MENU_ID = 'nav-history.presets.model-menu';
+
 /** Ids used before the per-tool prefix: their stored overrides are migrated once. */
 export function legacyPresetCommandId(slot) {
   return `nav-history.preset.slot${Number(slot)}`;
