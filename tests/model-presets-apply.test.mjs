@@ -41,6 +41,7 @@ function makeSnapshotStore(initial) {
 function makeContext(initial) {
   const selectionState = { panelId: null, sessionId: 's1' };
   const selections = [];
+  const composerFocuses = [];
   const registeredSlots = [];
   const registeredShortcuts = [];
   const effectLabels = [];
@@ -133,6 +134,11 @@ function makeContext(initial) {
     sessions: {
       subagentAddress: () => undefined,
       list: { getSnapshot: () => ({ byId: {} }), subscribe: () => () => {} },
+      scope: () => ({
+        get: (name) => (name === 'conversation'
+          ? { input: { for: () => ({ focus: () => composerFocuses.push('focus') }) } }
+          : undefined),
+      }),
     },
   };
 
@@ -142,7 +148,7 @@ function makeContext(initial) {
   services.layout = ctx.layout;
   services.modelDirectories = { directoryFor: () => directory };
 
-  return { ctx, selections, registeredSlots, registeredShortcuts, effectLabels, store, shortcutEdits, shortcutRecordings, shortcutRows };
+  return { ctx, selections, composerFocuses, registeredSlots, registeredShortcuts, effectLabels, store, shortcutEdits, shortcutRecordings, shortcutRows };
 }
 
 function applyBundle(initial) {
@@ -495,6 +501,25 @@ test('the saved-as status row omits a duplicate leading slot badge', () => {
   assert.equal(badges.length, 0, 'the status row does not repeat the slot badge in front');
   const textNode = findAll(savedRow, (node) => node[1] && node[1].className === 'dmp-name')[0];
   assert.equal(textNode[2], 'Saved as ①');
+});
+
+test('picking a preset row returns focus to the composer', async () => {
+  resetStorage();
+  storage.set('dsh.model-presets.v1', JSON.stringify({
+    version: 1,
+    slots: { 1: { provider: 'p', model: 'm', effort: 'high' } },
+    memory: {},
+    rememberEffort: true,
+    showToast: true,
+  }));
+  const harness = applyBundle();
+  const menu = harness.registeredSlots.find((item) => item.options.name === 'conversation.input.model.options');
+  const tree = renderComponent(menu.component, { t: (key) => key, sessionId: 's1', dismiss() {}, locked: false });
+  const row = findAll(tree, (node) => node[1] && node[1]['data-preset-slot'] === '1')[0];
+  assert.ok(row, 'the preset row is rendered');
+  row[1].onClick();
+  await tick();
+  assert.deepEqual(harness.composerFocuses, ['focus'], 'the keyboard goes back to the composer');
 });
 
 test('the tool settings page renders reorder and shortcut controls', () => {

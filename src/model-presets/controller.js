@@ -664,6 +664,34 @@ function createPresetController(options) {
     }
   }
 
+  /**
+   * Return the keyboard to the session composer. The composer restores its last
+   * caret, so a menu pick that took focus leaves the caret where the user had
+   * it instead of parking it on the model trigger.
+   * @returns whether a session composer was reached.
+   */
+  function focusComposer() {
+    const sessionId = currentSessionId();
+    const sessions = service('sessions');
+    if (!sessionId || !sessions || typeof sessions.scope !== 'function') return false;
+    let actx = null;
+    try {
+      actx = sessions.scope(sessionId);
+    } catch (error) {
+      actx = null;
+    }
+    if (!actx || typeof actx.get !== 'function') return false;
+    try {
+      const conversation = actx.get('conversation');
+      const input = conversation && conversation.input;
+      if (!input || typeof input.for !== 'function') return false;
+      input.for(actx).focus();
+      return true;
+    } catch (error) {
+      return false;
+    }
+  }
+
   /** Validate a candidate physical binding through the host (issues/conflicts). */
   function describeShortcut(binding) {
     const shortcuts = shortcutsService();
@@ -768,6 +796,7 @@ function createPresetController(options) {
     slotShortcut,
     subscribeShortcuts,
     describeShortcut,
+    focusComposer,
     setSlotShortcut,
     clearSlotShortcut,
     resetSlotShortcut,

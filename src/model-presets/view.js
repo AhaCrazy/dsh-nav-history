@@ -85,8 +85,19 @@ function createPresetMenuSection(React, controller, t) {
       } catch (error) {
         /* the menu may already be closing */
       }
+      const restoreFocus = () => {
+        try {
+          controller.focusComposer();
+        } catch (error) {
+          /* focus restoration is best effort */
+        }
+      };
       const task = controller.applySlot(slot, { fromShortcut: false });
-      if (task && typeof task.catch === 'function') task.catch(() => {});
+      if (task && typeof task.then === 'function') {
+        task.then(restoreFocus, restoreFocus);
+      } else {
+        restoreFocus();
+      }
     };
 
     const rows = slots.map((slot) => {
