@@ -107,6 +107,7 @@ function createPresetMenuSection(React, controller, t) {
         disabled: locked,
         title,
         'aria-current': active ? 'true' : undefined,
+        'data-preset-slot': String(slot),
         onClick: () => pick(slot),
       }, [
         h('span', { key: 'badge', className: 'dmp-badge' }, slotBadge(slot)),

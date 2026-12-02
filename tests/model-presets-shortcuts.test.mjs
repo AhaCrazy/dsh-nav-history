@@ -158,13 +158,21 @@ test('the model-menu command uses Alt+M and activates the native trigger', () =>
   assert.deepEqual(command.defaults['web:windows'], { code: 'KeyM', modifiers: ['primary', 'shift'] });
 
   const clicks = [];
+  const focused = [];
   const trigger = {
     click: () => { clicks.push('click'); },
     getClientRects: () => [{ width: 80, height: 20 }],
   };
+  const activeRow = { focus: () => { focused.push('active'); } };
+  const section = {
+    closest: () => ({}),
+    querySelector: () => activeRow,
+    querySelectorAll: () => [activeRow],
+  };
   const originalDocument = globalThis.document;
   globalThis.document = {
     querySelectorAll: () => [{ querySelectorAll: () => [trigger] }],
+    querySelector: () => section,
   };
   try {
     command.resolve({ region: 'editable' }).run();
@@ -173,6 +181,34 @@ test('the model-menu command uses Alt+M and activates the native trigger', () =>
     else globalThis.document = originalDocument;
   }
   assert.deepEqual(clicks, ['click'], 'the shortcut opens the menu through its real trigger');
+  assert.deepEqual(focused, ['active'], 'the keyboard starts on the active preset row');
+});
+
+test('the menu falls back to the first preset when the current model is not saved', () => {
+  const shortcuts = createShortcuts();
+  const controller = createController({});
+  registerPresetShortcuts(shortcuts, controller, (key) => key);
+  const focused = [];
+  const first = { focus: () => { focused.push('first'); } };
+  const second = { focus: () => { focused.push('second'); } };
+  const trigger = { click: () => {}, getClientRects: () => [{ width: 80, height: 20 }] };
+  const section = {
+    closest: () => ({}),
+    querySelector: () => null,
+    querySelectorAll: () => [first, second],
+  };
+  const originalDocument = globalThis.document;
+  globalThis.document = {
+    querySelectorAll: () => [{ querySelectorAll: () => [trigger] }],
+    querySelector: () => section,
+  };
+  try {
+    shortcuts.get('nav-history.presets.model-menu').resolve({ region: 'editable' }).run();
+  } finally {
+    if (originalDocument === undefined) delete globalThis.document;
+    else globalThis.document = originalDocument;
+  }
+  assert.deepEqual(focused, ['first'], 'the first saved preset takes the keyboard');
 });
 
 test('the model-menu command reports a missing composer instead of throwing', () => {

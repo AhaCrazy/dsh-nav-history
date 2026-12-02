@@ -6,7 +6,7 @@
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { findAll, loadBundle, renderComponent, renderNode, resetStorage, storage } from './support.mjs';
+import { documentStub, findAll, loadBundle, renderComponent, renderNode, resetStorage, storage } from './support.mjs';
 
 const groups = [{
   id: 'p',
@@ -404,24 +404,72 @@ test('the composer model menu renders the preset section', () => {
 test('the model-menu shortcut activates the native composer trigger', () => {
   resetStorage();
   const clicks = [];
+  const focused = [];
   const trigger = {
     click: () => { clicks.push('click'); },
     getClientRects: () => [{ width: 80, height: 20 }],
   };
   const anchor = { querySelectorAll: () => [trigger] };
+  const activeRow = { focus: () => { focused.push('active'); } };
+  const section = {
+    closest: () => ({}),
+    querySelector: (selector) => (selector === '[data-preset-slot][aria-checked="true"]' ? activeRow : null),
+    querySelectorAll: () => [activeRow],
+  };
   const originalQuerySelectorAll = globalThis.document.querySelectorAll;
+  const originalQuerySelector = globalThis.document.querySelector;
   globalThis.document.querySelectorAll = (selector) => (
     selector === '[data-slot="conversation.input.model"]' ? [anchor] : []
+  );
+  globalThis.document.querySelector = (selector) => (
+    selector === '[data-dsh-nav-history="model-presets-menu"]' ? section : null
   );
   try {
     const harness = applyBundle();
     const command = shortcut(harness, 'nav-history.presets.model-menu');
     command.resolve({ region: 'editable' }).run();
     assert.deepEqual(clicks, ['click'], 'the shortcut opens the menu through its real trigger');
+    assert.deepEqual(focused, ['active'], 'the keyboard starts on the active preset row');
   } finally {
     if (originalQuerySelectorAll === undefined) delete globalThis.document.querySelectorAll;
     else globalThis.document.querySelectorAll = originalQuerySelectorAll;
+    if (originalQuerySelector === undefined) delete globalThis.document.querySelector;
+    else globalThis.document.querySelector = originalQuerySelector;
   }
+});
+
+test('bare digits pick preset rows while the menu is open', () => {
+  resetStorage();
+  applyBundle();
+  const clicks = [];
+  const row = { click: () => { clicks.push('row'); } };
+  const section = {
+    closest: () => ({}),
+    querySelector: (selector) => (selector === '[data-preset-slot="2"]' ? row : null),
+  };
+  const originalQuerySelector = globalThis.document.querySelector;
+  globalThis.document.querySelector = (selector) => (
+    selector === '[data-dsh-nav-history="model-presets-menu"]' ? section : null
+  );
+  const event = {
+    code: 'Digit2',
+    defaultPrevented: false,
+    isComposing: false,
+    altKey: false,
+    ctrlKey: false,
+    metaKey: false,
+    shiftKey: false,
+    preventDefault() { this.defaultPrevented = true; },
+    stopPropagation() {},
+  };
+  try {
+    documentStub.dispatch('keydown', event);
+  } finally {
+    if (originalQuerySelector === undefined) delete globalThis.document.querySelector;
+    else globalThis.document.querySelector = originalQuerySelector;
+  }
+  assert.deepEqual(clicks, ['row'], 'the digit clicks the matching preset row');
+  assert.equal(event.defaultPrevented, true, 'the menu does not also handle the digit');
 });
 
 test('the saved-as status row omits a duplicate leading slot badge', () => {

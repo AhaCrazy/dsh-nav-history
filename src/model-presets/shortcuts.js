@@ -70,8 +70,51 @@ function presetSlotBinding(code) {
  * the menu button inside the `conversation.input.model` slot.
  */
 const MODEL_TRIGGER_SELECTOR = '[data-slot="conversation.input.model"] button[aria-haspopup="menu"]';
+const PRESET_MENU_SELECTOR = '[data-dsh-nav-history="model-presets-menu"]';
 
-/** Click the visible native model trigger, or report why it is unavailable. */
+/** The visible model-menu section while it is open, or null when it is not mounted. */
+function presetMenuSection(doc) {
+  if (doc === null || typeof doc.querySelector !== 'function') return null;
+  try {
+    return doc.querySelector(PRESET_MENU_SELECTOR);
+  } catch (error) {
+    return null;
+  }
+}
+
+/**
+ * Highlight the row the menu opens on: the current preset when the active model
+ * matches one, else the first saved preset. An empty list leaves the native
+ * trigger focus alone. The menu is portaled, so a row focus also scrolls it into
+ * view.
+ */
+function focusActivePresetRow(doc) {
+  const section = presetMenuSection(doc);
+  if (section === null || typeof section.querySelector !== 'function') return false;
+  let row = null;
+  try {
+    /* Scope to preset rows: the switch row below also carries aria-checked. */
+    row = section.querySelector('[data-preset-slot][aria-checked="true"]');
+  } catch (error) {
+    row = null;
+  }
+  if (row === null && typeof section.querySelectorAll === 'function') {
+    try {
+      row = section.querySelectorAll('[data-preset-slot]')[0] || null;
+    } catch (error) {
+      row = null;
+    }
+  }
+  if (row === null || typeof row.focus !== 'function') return false;
+  try {
+    row.focus();
+    return true;
+  } catch (error) {
+    return false;
+  }
+}
+
+/** Click the visible native model trigger, then park the keyboard on the active preset. */
 function openModelMenu(controller, t) {
   const doc = typeof document === 'undefined' ? null : document;
   const trigger = findModelTrigger(doc);
@@ -85,6 +128,11 @@ function openModelMenu(controller, t) {
     trigger.click();
   } catch (error) {
     console.warn('[nav-history] model menu shortcut failed:', error);
+    return;
+  }
+  if (!focusActivePresetRow(doc) && typeof setTimeout === 'function') {
+    /* React may commit the portaled menu on a later tick; retry once. */
+    setTimeout(() => { focusActivePresetRow(doc); }, 0);
   }
 }
 
@@ -116,6 +164,52 @@ function presetModelMenuBinding() {
     'desktop:macos': { code: 'KeyM', modifiers: ['alt'] },
     'web:windows': { code: 'KeyM', modifiers: ['primary', 'shift'] },
     'web:macos': { code: 'KeyM', modifiers: ['primary', 'shift'] },
+  };
+}
+
+const DIGIT_CODE = /^(?:Digit|Numpad)([1-9])$/u;
+
+/** The preset row a bare digit selects while the menu section is open, or null. */
+function menuDigitRow(event, doc) {
+  if (!event || event.defaultPrevented || event.isComposing) return null;
+  if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return null;
+  const match = DIGIT_CODE.exec(typeof event.code === 'string' ? event.code : '');
+  if (match === null) return null;
+  const section = presetMenuSection(doc);
+  if (section === null || typeof section.querySelector !== 'function') return null;
+  /* Only intercept inside an open menu: the section is portaled with it. */
+  if (typeof section.closest === 'function' && section.closest('[role="menu"]') === null) return null;
+  let row = null;
+  try {
+    row = section.querySelector(`[data-preset-slot="${match[1]}"]`);
+  } catch (error) {
+    row = null;
+  }
+  return row !== null && typeof row.click === 'function' ? row : null;
+}
+
+/**
+ * Open menus accept bare digits 1–9 as preset picks, whether or not the slot has
+ * a global shortcut: the digit is captured before the native menu sees it and
+ * the row is clicked, so selection and menu dismissal follow the click path.
+ */
+function installMenuDigitKeys() {
+  const doc = typeof document === 'undefined' ? null : document;
+  if (doc === null || typeof doc.addEventListener !== 'function') return () => {};
+  const onKeyDown = (event) => {
+    const row = menuDigitRow(event, doc);
+    if (row === null) return;
+    event.preventDefault();
+    if (typeof event.stopPropagation === 'function') event.stopPropagation();
+    row.click();
+  };
+  doc.addEventListener('keydown', onKeyDown, true);
+  return () => {
+    try {
+      doc.removeEventListener('keydown', onKeyDown, true);
+    } catch (error) {
+      /* ignore */
+    }
   };
 }
 
@@ -237,6 +331,9 @@ function registerPresetShortcuts(shortcuts, controller, t) {
     [MP_LEGACY_EFFORT_UP_ID, MP_EFFORT_UP_ID],
     [MP_LEGACY_EFFORT_DOWN_ID, MP_EFFORT_DOWN_ID],
   ]));
+
+  /* Bare digits pick preset rows while the native menu is open. */
+  disposers.push(installMenuDigitKeys());
 
   sync();
 
