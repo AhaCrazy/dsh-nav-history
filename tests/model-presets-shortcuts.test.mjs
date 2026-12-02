@@ -159,8 +159,9 @@ test('the model-menu command uses Alt+M and activates the native trigger', () =>
 
   const clicks = [];
   const focused = [];
+  let opened = false;
   const trigger = {
-    click: () => { clicks.push('click'); },
+    click: () => { clicks.push('click'); opened = true; },
     getClientRects: () => [{ width: 80, height: 20 }],
   };
   const activeRow = { focus: () => { focused.push('active'); } };
@@ -172,7 +173,7 @@ test('the model-menu command uses Alt+M and activates the native trigger', () =>
   const originalDocument = globalThis.document;
   globalThis.document = {
     querySelectorAll: () => [{ querySelectorAll: () => [trigger] }],
-    querySelector: () => section,
+    querySelector: () => (opened ? section : null),
   };
   try {
     command.resolve({ region: 'editable' }).run();
@@ -191,7 +192,8 @@ test('the menu falls back to the first preset when the current model is not save
   const focused = [];
   const first = { focus: () => { focused.push('first'); } };
   const second = { focus: () => { focused.push('second'); } };
-  const trigger = { click: () => {}, getClientRects: () => [{ width: 80, height: 20 }] };
+  let opened = false;
+  const trigger = { click: () => { opened = true; }, getClientRects: () => [{ width: 80, height: 20 }] };
   const section = {
     closest: () => ({}),
     querySelector: () => null,
@@ -200,7 +202,7 @@ test('the menu falls back to the first preset when the current model is not save
   const originalDocument = globalThis.document;
   globalThis.document = {
     querySelectorAll: () => [{ querySelectorAll: () => [trigger] }],
-    querySelector: () => section,
+    querySelector: () => (opened ? section : null),
   };
   try {
     shortcuts.get('nav-history.presets.model-menu').resolve({ region: 'editable' }).run();

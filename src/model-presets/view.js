@@ -8,6 +8,7 @@
  *  - the transient confirmation toast (`shell.overlay`, click-through layer).
  */
 import { matchPresetSlot, orderedPresetSlots } from './engine.js';
+import { returnToComposer } from './caret.js';
 import {
   effortLabel,
   effortLevels,
@@ -87,12 +88,14 @@ function createPresetMenuSection(React, controller, t) {
       }
       const restoreFocus = () => {
         try {
-          controller.focusComposer();
+          returnToComposer(controller);
         } catch (error) {
           /* focus restoration is best effort */
         }
       };
-      const task = controller.applySlot(slot, { fromShortcut: false });
+      /* fromShortcut: the menu pick gets the same confirmation toast as a
+         global preset shortcut. */
+      const task = controller.applySlot(slot, { fromShortcut: true });
       if (task && typeof task.then === 'function') {
         task.then(restoreFocus, restoreFocus);
       } else {

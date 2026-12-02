@@ -3187,6 +3187,152 @@ window.__ModuleLoader__.load({
   const MP_LEGACY_EFFORT_DOWN_ID = 'nav-history.effort.down';
 
   /**
+   * Composer caret memory for menu interactions.
+   *
+   * Opening the model menu blurs the draft editor. Lexical restores its stored
+   * selection when the editor is focused again, but the stored selection can be
+   * stale or absent depending on when the editor last had focus. Track the native
+   * selection while it sits in a composer and re-apply that exact range after the
+   * keyboard is returned, so a menu pick resumes where the caret was left.
+   */
+  const COMPOSER_CARD = '[data-composer-card]';
+  const EDITOR = '[contenteditable="true"]';
+
+  let saved = null;
+  let target = null;
+  let installed = false;
+
+  function documentOf() {
+    return typeof document === 'undefined' ? null : document;
+  }
+
+  function windowOf() {
+    return typeof window === 'undefined' ? null : window;
+  }
+
+  /** The composer editor element a node belongs to, or null outside composers. */
+  function editorOf(node) {
+    if (node === null || node === undefined) return null;
+    const element = node.nodeType === 1 ? node : node.parentElement;
+    if (!element || typeof element.closest !== 'function') return null;
+    let editor = null;
+    try {
+      editor = element.closest(EDITOR);
+    } catch (error) {
+      return null;
+    }
+    if (!editor || typeof editor.closest !== 'function') return null;
+    try {
+      return editor.closest(COMPOSER_CARD) === null ? null : editor;
+    } catch (error) {
+      return null;
+    }
+  }
+
+  function currentSelection() {
+    const view = windowOf();
+    if (!view || typeof view.getSelection !== 'function') return null;
+    let selection = null;
+    try {
+      selection = view.getSelection();
+    } catch (error) {
+      return null;
+    }
+    return selection && selection.rangeCount > 0 ? selection : null;
+  }
+
+  function onSelectionChange() {
+    const selection = currentSelection();
+    if (selection === null) return;
+    let range = null;
+    try {
+      range = selection.getRangeAt(0);
+    } catch (error) {
+      return;
+    }
+    const editor = editorOf(range.startContainer);
+    if (editor === null || editor !== editorOf(range.endContainer)) return;
+    try {
+      saved = { editor, range: range.cloneRange() };
+    } catch (error) {
+      /* a detached range is simply not remembered */
+    }
+  }
+
+  /** Remember the composer caret while a selection moves through it. */
+  function installCaretTracking() {
+    if (installed) return () => {};
+    const document = documentOf();
+    if (document === null || typeof document.addEventListener !== 'function') return () => {};
+    installed = true;
+    document.addEventListener('selectionchange', onSelectionChange);
+    return () => {
+      installed = false;
+      saved = null;
+      target = null;
+      if (typeof document.removeEventListener !== 'function') return;
+      try {
+        document.removeEventListener('selectionchange', onSelectionChange);
+      } catch (error) {
+        /* ignore */
+      }
+    };
+  }
+
+  /** Freeze the last remembered caret so focus changes cannot overwrite it. */
+  function freezeCaret() {
+    target = saved;
+  }
+
+  /** Re-apply the remembered caret when the saved editor currently holds focus. */
+  function restoreCaret() {
+    const frozen = target !== null ? target : saved;
+    if (frozen === null) return false;
+    const document = documentOf();
+    const view = windowOf();
+    if (document === null || view === null) return false;
+    const { editor, range } = frozen;
+    if (!editor || editor.isConnected === false) return false;
+    const active = document.activeElement;
+    const focused = active === editor
+      || (active !== null && active !== undefined
+        && typeof editor.contains === 'function' && editor.contains(active));
+    if (!focused) return false;
+    const selection = currentSelection();
+    if (selection === null) return false;
+    try {
+      selection.removeAllRanges();
+      selection.addRange(range);
+      return true;
+    } catch (error) {
+      return false;
+    }
+  }
+
+  /**
+   * Focus the session composer and re-apply its remembered caret. Lexical may
+   * settle its own selection asynchronously after focus, so retry once on the
+   * next tick; the retry is harmless when the caret already matches.
+   * @returns whether the composer was focused.
+   */
+  function returnToComposer(controller) {
+    if (!controller || typeof controller.focusComposer !== 'function') return false;
+    freezeCaret();
+    let focused = false;
+    try {
+      focused = controller.focusComposer() === true;
+    } catch (error) {
+      focused = false;
+    }
+    if (!focused) return false;
+    restoreCaret();
+    if (typeof setTimeout === 'function') {
+      setTimeout(() => { restoreCaret(); }, 0);
+    }
+    return true;
+  }
+
+  /**
    * Bilingual copy. Keys are read through `ctx.locale.bind('model-presets')`;
    * `{slot}`, `{label}`, `{effort}` and `{message}` are replaced by the caller so
    * the dictionary never depends on the locale service's interpolation rules.
@@ -4938,6 +5084,7 @@ window.__ModuleLoader__.load({
 
 
 
+
   /**
    * Command ids must satisfy the host's pattern
    * `/^[a-z][a-zA-Z0-9-]*(?:\.[a-zA-Z][a-zA-Z0-9-]*)+$/u`: every dot-separated
@@ -5040,10 +5187,25 @@ window.__ModuleLoader__.load({
       }
       return;
     }
+    let wasOpen = false;
+    try {
+      wasOpen = typeof trigger.getAttribute === 'function'
+        && trigger.getAttribute('aria-expanded') === 'true';
+    } catch (error) {
+      wasOpen = false;
+    }
+    if (!wasOpen) wasOpen = presetMenuSection(doc) !== null;
     try {
       trigger.click();
     } catch (error) {
       console.warn('[nav-history] model menu shortcut failed:', error);
+      return;
+    }
+    if (wasOpen) {
+      /* The same shortcut closes an open menu: return the keyboard to the draft. */
+      if (typeof setTimeout === 'function') {
+        setTimeout(() => { returnToComposer(controller); }, 0);
+      }
       return;
     }
     if (!focusActivePresetRow(doc) && typeof setTimeout === 'function') {
@@ -5105,14 +5267,26 @@ window.__ModuleLoader__.load({
   }
 
   /**
-   * Open menus accept bare digits 1–9 as preset picks, whether or not the slot has
-   * a global shortcut: the digit is captured before the native menu sees it and
-   * the row is clicked, so selection and menu dismissal follow the click path.
+   * Keys owned by the open menu: bare digits 1–9 pick the preset with that slot
+   * number, and Escape closes the menu through the native path while returning
+   * the keyboard to the draft afterwards. Neither needs a global slot shortcut.
    */
-  function installMenuDigitKeys() {
+  function installMenuKeys(controller) {
     const doc = typeof document === 'undefined' ? null : document;
     if (doc === null || typeof doc.addEventListener !== 'function') return () => {};
     const onKeyDown = (event) => {
+      if (!event || event.isComposing) return;
+      const section = presetMenuSection(doc);
+      if (section === null) return;
+      if (typeof section.closest === 'function' && section.closest('[role="menu"]') === null) return;
+      if (event.key === 'Escape' || event.code === 'Escape') {
+        if (event.defaultPrevented) return;
+        /* Let the native menu close, then restore the composer caret. */
+        if (typeof setTimeout === 'function') {
+          setTimeout(() => { returnToComposer(controller); }, 0);
+        }
+        return;
+      }
       const row = menuDigitRow(event, doc);
       if (row === null) return;
       event.preventDefault();
@@ -5248,8 +5422,11 @@ window.__ModuleLoader__.load({
       [MP_LEGACY_EFFORT_DOWN_ID, MP_EFFORT_DOWN_ID],
     ]));
 
-    /* Bare digits pick preset rows while the native menu is open. */
-    disposers.push(installMenuDigitKeys());
+    /* Track the composer caret while the menu takes the keyboard. */
+    disposers.push(installCaretTracking());
+
+    /* Bare digits pick preset rows and Escape restores the draft focus. */
+    disposers.push(installMenuKeys(controller));
 
     sync();
 
@@ -5278,6 +5455,7 @@ window.__ModuleLoader__.load({
    *  - the settings block embedded in nav-history's plugin-detail card,
    *  - the transient confirmation toast (`shell.overlay`, click-through layer).
    */
+
 
 
   /** `t(key)` with `{name}` placeholders filled in. */
@@ -5350,12 +5528,14 @@ window.__ModuleLoader__.load({
         }
         const restoreFocus = () => {
           try {
-            controller.focusComposer();
+            returnToComposer(controller);
           } catch (error) {
             /* focus restoration is best effort */
           }
         };
-        const task = controller.applySlot(slot, { fromShortcut: false });
+        /* fromShortcut: the menu pick gets the same confirmation toast as a
+           global preset shortcut. */
+        const task = controller.applySlot(slot, { fromShortcut: true });
         if (task && typeof task.then === 'function') {
           task.then(restoreFocus, restoreFocus);
         } else {

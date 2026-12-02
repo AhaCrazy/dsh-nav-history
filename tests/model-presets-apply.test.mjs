@@ -411,8 +411,9 @@ test('the model-menu shortcut activates the native composer trigger', () => {
   resetStorage();
   const clicks = [];
   const focused = [];
+  let opened = false;
   const trigger = {
-    click: () => { clicks.push('click'); },
+    click: () => { clicks.push('click'); opened = true; },
     getClientRects: () => [{ width: 80, height: 20 }],
   };
   const anchor = { querySelectorAll: () => [trigger] };
@@ -428,7 +429,7 @@ test('the model-menu shortcut activates the native composer trigger', () => {
     selector === '[data-slot="conversation.input.model"]' ? [anchor] : []
   );
   globalThis.document.querySelector = (selector) => (
-    selector === '[data-dsh-nav-history="model-presets-menu"]' ? section : null
+    selector === '[data-dsh-nav-history="model-presets-menu"]' && opened ? section : null
   );
   try {
     const harness = applyBundle();
@@ -478,6 +479,58 @@ test('bare digits pick preset rows while the menu is open', () => {
   assert.equal(event.defaultPrevented, true, 'the menu does not also handle the digit');
 });
 
+test('closing the menu with Escape returns focus to the composer', async () => {
+  resetStorage();
+  const harness = applyBundle();
+  const section = { closest: () => ({}) };
+  const originalQuerySelector = globalThis.document.querySelector;
+  globalThis.document.querySelector = (selector) => (
+    selector === '[data-dsh-nav-history="model-presets-menu"]' ? section : null
+  );
+  const event = {
+    key: 'Escape',
+    code: 'Escape',
+    defaultPrevented: false,
+    isComposing: false,
+    preventDefault() { this.defaultPrevented = true; },
+    stopPropagation() {},
+  };
+  try {
+    documentStub.dispatch('keydown', event);
+  } finally {
+    if (originalQuerySelector === undefined) delete globalThis.document.querySelector;
+    else globalThis.document.querySelector = originalQuerySelector;
+  }
+  await tick();
+  assert.deepEqual(harness.composerFocuses, ['focus'], 'Escape returns the keyboard to the draft');
+});
+
+test('pressing the model-menu shortcut again closes and returns focus', async () => {
+  resetStorage();
+  const harness = applyBundle();
+  const trigger = { click: () => {}, getClientRects: () => [{ width: 80, height: 20 }] };
+  const section = { closest: () => ({}) };
+  const originalQuerySelectorAll = globalThis.document.querySelectorAll;
+  const originalQuerySelector = globalThis.document.querySelector;
+  globalThis.document.querySelectorAll = (selector) => (
+    selector === '[data-slot="conversation.input.model"]' ? [{ querySelectorAll: () => [trigger] }] : []
+  );
+  globalThis.document.querySelector = (selector) => (
+    selector === '[data-dsh-nav-history="model-presets-menu"]' ? section : null
+  );
+  try {
+    const command = shortcut(harness, 'nav-history.presets.model-menu');
+    command.resolve({ region: 'editable' }).run();
+  } finally {
+    if (originalQuerySelectorAll === undefined) delete globalThis.document.querySelectorAll;
+    else globalThis.document.querySelectorAll = originalQuerySelectorAll;
+    if (originalQuerySelector === undefined) delete globalThis.document.querySelector;
+    else globalThis.document.querySelector = originalQuerySelector;
+  }
+  await tick();
+  assert.deepEqual(harness.composerFocuses, ['focus'], 'the toggle close returns the keyboard to the draft');
+});
+
 test('the saved-as status row omits a duplicate leading slot badge', () => {
   resetStorage();
   storage.set('dsh.model-presets.v1', JSON.stringify({
@@ -520,6 +573,10 @@ test('picking a preset row returns focus to the composer', async () => {
   row[1].onClick();
   await tick();
   assert.deepEqual(harness.composerFocuses, ['focus'], 'the keyboard goes back to the composer');
+  const overlay = harness.registeredSlots.find((item) => item.options.name === 'shell.overlay');
+  const toastTree = renderComponent(overlay.component, {});
+  assert.ok(toastTree, 'a confirmation toast renders after the pick');
+  assert.match(String(toastTree[2]), /toast\.preset/u, 'menu picks get the same toast as a global shortcut');
 });
 
 test('the tool settings page renders reorder and shortcut controls', () => {

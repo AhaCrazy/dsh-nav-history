@@ -36,6 +36,7 @@ const MODULES = [
   'src/insets.js',
   'src/view.js',
   'src/model-presets/constants.js',
+  'src/model-presets/caret.js',
   'src/model-presets/locales.js',
   'src/model-presets/styles.js',
   'src/model-presets/utils.js',

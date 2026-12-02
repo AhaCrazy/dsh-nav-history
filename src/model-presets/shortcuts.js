@@ -19,6 +19,7 @@ import {
   MP_REGIONS,
   presetCommandId,
 } from './constants.js';
+import { installCaretTracking, returnToComposer } from './caret.js';
 import { orderedPresetSlots } from './engine.js';
 import { slotBadge } from './utils.js';
 
@@ -124,10 +125,25 @@ function openModelMenu(controller, t) {
     }
     return;
   }
+  let wasOpen = false;
+  try {
+    wasOpen = typeof trigger.getAttribute === 'function'
+      && trigger.getAttribute('aria-expanded') === 'true';
+  } catch (error) {
+    wasOpen = false;
+  }
+  if (!wasOpen) wasOpen = presetMenuSection(doc) !== null;
   try {
     trigger.click();
   } catch (error) {
     console.warn('[nav-history] model menu shortcut failed:', error);
+    return;
+  }
+  if (wasOpen) {
+    /* The same shortcut closes an open menu: return the keyboard to the draft. */
+    if (typeof setTimeout === 'function') {
+      setTimeout(() => { returnToComposer(controller); }, 0);
+    }
     return;
   }
   if (!focusActivePresetRow(doc) && typeof setTimeout === 'function') {
@@ -189,14 +205,26 @@ function menuDigitRow(event, doc) {
 }
 
 /**
- * Open menus accept bare digits 1–9 as preset picks, whether or not the slot has
- * a global shortcut: the digit is captured before the native menu sees it and
- * the row is clicked, so selection and menu dismissal follow the click path.
+ * Keys owned by the open menu: bare digits 1–9 pick the preset with that slot
+ * number, and Escape closes the menu through the native path while returning
+ * the keyboard to the draft afterwards. Neither needs a global slot shortcut.
  */
-function installMenuDigitKeys() {
+function installMenuKeys(controller) {
   const doc = typeof document === 'undefined' ? null : document;
   if (doc === null || typeof doc.addEventListener !== 'function') return () => {};
   const onKeyDown = (event) => {
+    if (!event || event.isComposing) return;
+    const section = presetMenuSection(doc);
+    if (section === null) return;
+    if (typeof section.closest === 'function' && section.closest('[role="menu"]') === null) return;
+    if (event.key === 'Escape' || event.code === 'Escape') {
+      if (event.defaultPrevented) return;
+      /* Let the native menu close, then restore the composer caret. */
+      if (typeof setTimeout === 'function') {
+        setTimeout(() => { returnToComposer(controller); }, 0);
+      }
+      return;
+    }
     const row = menuDigitRow(event, doc);
     if (row === null) return;
     event.preventDefault();
@@ -332,8 +360,11 @@ function registerPresetShortcuts(shortcuts, controller, t) {
     [MP_LEGACY_EFFORT_DOWN_ID, MP_EFFORT_DOWN_ID],
   ]));
 
-  /* Bare digits pick preset rows while the native menu is open. */
-  disposers.push(installMenuDigitKeys());
+  /* Track the composer caret while the menu takes the keyboard. */
+  disposers.push(installCaretTracking());
+
+  /* Bare digits pick preset rows and Escape restores the draft focus. */
+  disposers.push(installMenuKeys(controller));
 
   sync();
 
