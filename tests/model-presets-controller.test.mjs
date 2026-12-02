@@ -250,7 +250,7 @@ test('currentSessionId falls back to the retained main-view session', () => {
   controller.dispose();
 });
 
-test('addSlot restores the slot shortcut default', async () => {
+test('addSlot drops a stored slot shortcut override so the slot starts unbound', async () => {
   resetStorage();
   const stub = createShortcutsStub();
   const controller = makeController(stub.shortcuts);

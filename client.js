@@ -3355,14 +3355,14 @@ window.__ModuleLoader__.load({
     'config.remember': '切换模型时恢复该模型上次的档位',
     'config.rememberHint': '开启后，从一个模型切回来会恢复你上次为该模型显式选择的档位；关闭则一律使用模型的默认档位（DSH 原生行为）。',
     'config.toast': '快捷键切换后显示提示',
-    'config.shortcutsHint': '每行可以单独录制快捷键（默认 Alt+Shift+槽位号），✕ 清除、↺ 恢复默认；也能在「设置 → 通用 → 快捷键」里搜索 Nav History 统一修改。',
+    'config.shortcutsHint': '每行可以单独录制快捷键（默认未绑定，可不配；菜单里可用 Alt+M + 数字选择），✕ 清除、↺ 重置为未绑定；也能在「设置 → 通用 → 快捷键」里搜索 Nav History 统一修改。',
     'config.dragHint': '拖动排序',
     'config.shortcutRecord': '点击修改快捷键',
     'config.recording': '按下快捷键…',
     'config.recordingHint': '按 Esc 取消',
     'config.unbound': '未绑定',
     'config.clearShortcut': '清除快捷键',
-    'config.resetShortcut': '恢复默认快捷键',
+    'config.resetShortcut': '重置为未绑定',
     'config.needModifier': '需要至少一个修饰键（Ctrl / Alt / Shift）',
     'config.shortcutUnavailable': '这个组合不可用',
     'config.shortcutConflict': '与 {names} 冲突',
@@ -3429,14 +3429,14 @@ window.__ModuleLoader__.load({
     'config.remember': 'Restore the last effort of each model when switching',
     'config.rememberHint': 'When on, switching back to a model restores the effort you explicitly chose for it last time. When off, every switch uses the model default (native DSH behaviour).',
     'config.toast': 'Show a toast after a shortcut switch',
-    'config.shortcutsHint': 'Record per-slot shortcuts right here (default Alt+Shift+slot number); ✕ clears one, ↺ restores the default. Search "Nav History" in Settings → General → Shortcuts to edit them all in one place.',
+    'config.shortcutsHint': 'Record per-slot shortcuts right here (unbound by default; Alt+M plus a digit picks them from the menu); ✕ clears one, ↺ resets to unbound. Search "Nav History" in Settings → General → Shortcuts to edit them all in one place.',
     'config.dragHint': 'Drag to reorder',
     'config.shortcutRecord': 'Change shortcut',
     'config.recording': 'Press a shortcut…',
     'config.recordingHint': 'Press Esc to cancel',
     'config.unbound': 'Unbound',
     'config.clearShortcut': 'Clear shortcut',
-    'config.resetShortcut': 'Restore default shortcut',
+    'config.resetShortcut': 'Reset to unbound',
     'config.needModifier': 'Hold at least one modifier (Ctrl / Alt / Shift)',
     'config.shortcutUnavailable': 'That combination is not available',
     'config.shortcutConflict': 'Conflicts with {names}',
@@ -4813,8 +4813,7 @@ window.__ModuleLoader__.load({
       persist();
       publish();
       notify(format('presets.savedAs', { slot: slotBadge(slot) }));
-      /* A fresh slot starts on its default shortcut even when an older explicit
-         unbind or custom binding is still stored for that number. */
+      /* A fresh slot starts unbound: drop any stored override for that number. */
       try {
         const task = resetSlotShortcut(slot);
         if (task && typeof task.catch === 'function') task.catch(() => {});
@@ -5106,30 +5105,6 @@ window.__ModuleLoader__.load({
   }
 
   /**
-   * Browser default for a slot: Ctrl+Alt+<code> (Command+Option on macOS). The
-   * host only admits a two-modifier browser chord that includes the platform
-   * primary (Ctrl/Cmd), and Alt+Shift alone is the OS input-language chord, so
-   * the desktop Alt+Shift default cannot be reused on the web runtime.
-   */
-  function presetWebBinding(code) {
-    const binding = { code, modifiers: ['primary', 'alt'] };
-    /* The host resolves browser profiles for `windows` and `macos` only; a
-       `web:linux` default would fail validation and drop the whole command. */
-    return {
-      'web:windows': { ...binding, modifiers: binding.modifiers.slice() },
-      'web:macos': { ...binding, modifiers: binding.modifiers.slice() },
-    };
-  }
-
-  /** Slot commands carry both the desktop and the browser default. */
-  function presetSlotBinding(code) {
-    return {
-      ...presetDefaultBinding(code),
-      ...presetWebBinding(code),
-    };
-  }
-
-  /**
    * The model menu is opened by activating DSH's own composer trigger, so its
    * state and keyboard handling stay native. The renderer guarantees a stable
    * `[data-slot="<key>"]` wrapper around every slot render site; the trigger is
@@ -5382,7 +5357,9 @@ window.__ModuleLoader__.load({
           id: presetCommandId(slot),
           label: () => `${LABEL_PREFIX}${t('shortcut.preset').split('{slot}').join(slotBadge(slot))}`,
           aliases: ['model preset', 'switch model preset', 'preset', '常用配置', '模型常用配置', '常用模型配置', 'model presets', `preset ${slot}`],
-          defaults: presetSlotBinding(`Digit${slot}`),
+          /* Slots start unbound: Alt+M and the bare digits select them without a
+             global chord, and a user can still record one per slot. */
+          defaults: {},
           regions: MP_REGIONS,
           modals: [],
           resolve: () => ({ status: 'handled', run: () => runSlot(slot) }),

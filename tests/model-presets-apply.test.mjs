@@ -223,7 +223,7 @@ test('only occupied slots register preset shortcut commands', () => {
   assert.equal(ids.includes('nav-history.presets.slot9'), false);
 });
 
-test('preset shortcut commands carry desktop and browser defaults', () => {
+test('new slots start unbound while effort and menu keep their defaults', () => {
   resetStorage();
   storage.set('dsh.model-presets.v1', JSON.stringify({
     version: 1,
@@ -247,20 +247,18 @@ test('preset shortcut commands carry desktop and browser defaults', () => {
   assert.match(second.label(), /^Nav History: /);
   assert.match(up.label(), /^Nav History: /);
   assert.match(menu.label(), /^Nav History: /);
-  assert.deepEqual(first.defaults['desktop:windows'], { code: 'Digit1', modifiers: ['alt', 'shift'] });
-  assert.deepEqual(second.defaults['desktop:windows'], { code: 'Digit2', modifiers: ['alt', 'shift'] });
+  /* Slots are picked from the Alt+M menu (or its digits) and carry no global
+     chord until the user records one. */
+  assert.deepEqual(first.defaults, {});
+  assert.deepEqual(second.defaults, {});
   /* The effort keys follow the catalog's list direction: the effort menu runs
      low → high top to bottom, so Down raises and Up lowers. */
   assert.deepEqual(up.defaults['desktop:windows'], { code: 'ArrowDown', modifiers: ['alt', 'shift'] });
   assert.deepEqual(down.defaults['desktop:windows'], { code: 'ArrowUp', modifiers: ['alt', 'shift'] });
-  // The browser runtime admits a two-modifier chord only when it contains the
-  // platform primary, so slots get Ctrl/Cmd+Alt defaults instead of Alt+Shift.
-  assert.deepEqual(first.defaults['web:windows'], { code: 'Digit1', modifiers: ['primary', 'alt'] });
-  assert.deepEqual(second.defaults['web:macos'], { code: 'Digit2', modifiers: ['primary', 'alt'] });
   assert.deepEqual(menu.defaults['desktop:windows'], { code: 'KeyM', modifiers: ['alt'] });
   assert.deepEqual(menu.defaults['web:windows'], { code: 'KeyM', modifiers: ['primary', 'shift'] });
   assert.equal(up.defaults['web:windows'], undefined, 'effort keeps its desktop-only default');
-  for (const command of [first, second, up, down, menu]) {
+  for (const command of [up, down, menu]) {
     assert.ok(command.defaults['desktop:macos']);
   }
 });
@@ -592,6 +590,13 @@ test('the tool settings page renders reorder and shortcut controls', () => {
     showToast: true,
   }));
   const harness = applyBundle();
+  /* The fake catalog starts slots unbound; mark slot 1 bound so the chip,
+     clear and reset controls are all covered. */
+  const slotRow = harness.shortcutRows.find((row) => row.id === 'nav-history.presets.slot1');
+  assert.ok(slotRow, 'the seeded slot registered a command');
+  slotRow.binding = { code: 'Digit1', modifiers: ['alt', 'shift'] };
+  slotRow.keys = ['Alt', '+', 'Shift', '+', '1'];
+  slotRow.modified = true;
   const config = harness.registeredSlots.find((item) => item.options.name === 'plugins.bundle.config');
   const card = renderComponent(config.component, {
     t: (key) => key,
@@ -606,7 +611,7 @@ test('the tool settings page renders reorder and shortcut controls', () => {
 
   const chips = findAll(panel, (node) => Array.isArray(node) && node[1] && String(node[1].className || '').includes('dmp-key'));
   assert.equal(chips.length, 2, 'every slot row renders a shortcut chip');
-  assert.deepEqual(chips.map((node) => node[2]), ['Alt+Shift+1', 'Alt+Shift+2']);
+  assert.deepEqual(chips.map((node) => node[2]), ['Alt+Shift+1', 'config.unbound']);
 
   const grips = findAll(panel, (node) => Array.isArray(node) && node[1] && node[1].className === 'dmp-grip');
   assert.equal(grips.length, 2, 'each row exposes a drag handle');
@@ -626,7 +631,7 @@ test('the tool settings page renders reorder and shortcut controls', () => {
   assert.equal(addButtons[0][2], 'config.addSlot');
   assert.equal(addButtons[0][1].disabled, false);
   const clears = findAll(panel, (node) => Array.isArray(node) && node[1] && node[1].className === 'dmp-icon-btn' && node[2] === '✕');
-  assert.ok(clears.length >= 1, 'a bound slot offers a clear control');
+  assert.equal(clears.length, 1, 'only the bound slot offers a clear control');
   clears[0][1].onClick();
   const edit = harness.shortcutEdits[harness.shortcutEdits.length - 1];
   assert.deepEqual(edit.edit, { type: 'set', id: 'nav-history.presets.slot1', binding: null });

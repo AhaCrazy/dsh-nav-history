@@ -183,13 +183,17 @@ test('apply registers the bottom bar, shortcuts and tracking subscriptions', () 
   assert.equal(shortcutLabels['nav-history.presets.effort.up'], 'Nav History: shortcut.effortUp');
   assert.equal(shortcutLabels['nav-history.presets.model-menu'], 'Nav History: shortcut.modelMenu');
   for (const shortcut of registeredShortcuts) {
+    if (/^nav-history\.presets\.slot[1-9]$/u.test(shortcut.id)) {
+      // New slots start unbound; Alt+M and the menu digits select them.
+      assert.deepEqual(shortcut.defaults, {}, `${shortcut.id} must not bring a default chord`);
+      continue;
+    }
     assert.ok(shortcut.defaults['desktop:windows']);
     assert.ok(shortcut.defaults['desktop:macos']);
     assert.equal(shortcut.defaults['desktop:linux'], undefined);
     // Arrow-key commands stay desktop-only (those keys are reserved in the
-    // browser), while preset slots and the model-menu opener add a
-    // browser-safe primary-modifier default.
-    if (/^nav-history\.presets\.(slot[1-9]|model-menu)$/u.test(shortcut.id)) {
+    // browser), while the model-menu opener adds a browser-safe default.
+    if (shortcut.id === 'nav-history.presets.model-menu') {
       assert.ok(shortcut.defaults['web:windows']);
       assert.ok(shortcut.defaults['web:macos']);
     } else {

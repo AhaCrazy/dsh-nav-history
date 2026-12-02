@@ -547,8 +547,7 @@ function createPresetController(options) {
     persist();
     publish();
     notify(format('presets.savedAs', { slot: slotBadge(slot) }));
-    /* A fresh slot starts on its default shortcut even when an older explicit
-       unbind or custom binding is still stored for that number. */
+    /* A fresh slot starts unbound: drop any stored override for that number. */
     try {
       const task = resetSlotShortcut(slot);
       if (task && typeof task.catch === 'function') task.catch(() => {});

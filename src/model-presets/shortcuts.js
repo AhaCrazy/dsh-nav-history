@@ -41,30 +41,6 @@ function presetDefaultBinding(code) {
 }
 
 /**
- * Browser default for a slot: Ctrl+Alt+<code> (Command+Option on macOS). The
- * host only admits a two-modifier browser chord that includes the platform
- * primary (Ctrl/Cmd), and Alt+Shift alone is the OS input-language chord, so
- * the desktop Alt+Shift default cannot be reused on the web runtime.
- */
-function presetWebBinding(code) {
-  const binding = { code, modifiers: ['primary', 'alt'] };
-  /* The host resolves browser profiles for `windows` and `macos` only; a
-     `web:linux` default would fail validation and drop the whole command. */
-  return {
-    'web:windows': { ...binding, modifiers: binding.modifiers.slice() },
-    'web:macos': { ...binding, modifiers: binding.modifiers.slice() },
-  };
-}
-
-/** Slot commands carry both the desktop and the browser default. */
-function presetSlotBinding(code) {
-  return {
-    ...presetDefaultBinding(code),
-    ...presetWebBinding(code),
-  };
-}
-
-/**
  * The model menu is opened by activating DSH's own composer trigger, so its
  * state and keyboard handling stay native. The renderer guarantees a stable
  * `[data-slot="<key>"]` wrapper around every slot render site; the trigger is
@@ -317,7 +293,9 @@ function registerPresetShortcuts(shortcuts, controller, t) {
         id: presetCommandId(slot),
         label: () => `${LABEL_PREFIX}${t('shortcut.preset').split('{slot}').join(slotBadge(slot))}`,
         aliases: ['model preset', 'switch model preset', 'preset', '常用配置', '模型常用配置', '常用模型配置', 'model presets', `preset ${slot}`],
-        defaults: presetSlotBinding(`Digit${slot}`),
+        /* Slots start unbound: Alt+M and the bare digits select them without a
+           global chord, and a user can still record one per slot. */
+        defaults: {},
         regions: MP_REGIONS,
         modals: [],
         resolve: () => ({ status: 'handled', run: () => runSlot(slot) }),

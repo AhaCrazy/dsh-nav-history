@@ -88,6 +88,7 @@ test('slot commands follow the occupied slots and update live', () => {
     'nav-history.presets.slot1',
     'nav-history.presets.slot3',
   ]);
+  assert.deepEqual(shortcuts.get(presetCommandId(1)).defaults, {}, 'slots register unbound');
 
   controller.add(2);
   assert.ok(shortcuts.ids().includes(presetCommandId(2)), 'a new slot registers a command');
