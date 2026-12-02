@@ -89,6 +89,9 @@ const MP_CSS = `
     font-size: 12px;
     color: var(--dsw-alias-label-primary);
   }
+  .dmp-row-active {
+    background: var(--dsw-alias-interactive-bg-active);
+  }
   .dmp-row-active .dmp-name {
     font-weight: 600;
   }

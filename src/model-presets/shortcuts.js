@@ -109,10 +109,39 @@ function focusActivePresetRow(doc) {
   if (row === null || typeof row.focus !== 'function') return false;
   try {
     row.focus();
+    verifyPresetRowFocus(doc, row);
     return true;
   } catch (error) {
     return false;
   }
+}
+
+/** DSH may focus a menu cell in its own layout effect right after opening. */
+function verifyPresetRowFocus(doc, row) {
+  if (!doc || typeof doc.activeElement === 'undefined' || typeof setTimeout !== 'function') return;
+  const focusRow = () => {
+    try {
+      if (!row || row.isConnected === false) return;
+      if (doc.activeElement !== row && typeof row.focus === 'function') row.focus();
+    } catch (error) {
+      /* ignore */
+    }
+  };
+  setTimeout(focusRow, 0);
+  setTimeout(focusRow, 50);
+  setTimeout(focusRow, 150);
+}
+
+/** Retry the initial row focus until the portaled section has mounted. */
+function scheduleFocusPresetRow(doc) {
+  const attempt = (remaining) => {
+    if (focusActivePresetRow(doc)) return;
+    if (remaining <= 0) return;
+    const later = () => { attempt(remaining - 1); };
+    if (typeof requestAnimationFrame === 'function') requestAnimationFrame(later);
+    else if (typeof setTimeout === 'function') setTimeout(later, 16);
+  };
+  attempt(4);
 }
 
 /** Click the visible native model trigger, then park the keyboard on the active preset. */
@@ -146,10 +175,7 @@ function openModelMenu(controller, t) {
     }
     return;
   }
-  if (!focusActivePresetRow(doc) && typeof setTimeout === 'function') {
-    /* React may commit the portaled menu on a later tick; retry once. */
-    setTimeout(() => { focusActivePresetRow(doc); }, 0);
-  }
+  scheduleFocusPresetRow(doc);
 }
 
 /** The first visible trigger of the active composer, or null when there is none. */
