@@ -1,0 +1,64 @@
+# 开发说明
+
+这份文档面向仓库维护者；用户文档见 [README.md](README.md)。
+
+## 本地开发
+
+用 `link:` 方式把当前目录挂进 DSH profile：
+
+```sh
+dsh plugin --profile desktop add ./dsh-nav-history
+```
+
+也可以手动编辑 `~/.dsh/profiles/desktop/package.json`：`dependencies` 增加 `"dsh-nav-history": "link:<你的本地插件目录>"`，`dsh.profile.bundles` 追加 `"dsh-nav-history"`，然后在该目录执行 `pnpm install` 并重启 DSH（Web 端刷新页面）。
+
+```sh
+npm run build   # 从 src/ 重新生成 client.js
+npm test        # 校验 client.js 是最新的 + 运行历史 / 会话 / 插件装配 / 内缩 / 模型配置 / 构建各组测试
+```
+
+## 代码结构
+
+```
+src/
+  constants.js  版本、键名、上下限
+  locales.js    中英文案
+  styles.js     底栏 / 配置卡 CSS
+  utils.js      entryKey、位置读取、标题解析、偏好夹紧
+  storage.js    localStorage 读写
+  history.js    与 UI 无关的历史栈控制器（可单测）
+  conversation.js  会话内「上一条 / 下一条用户消息」定位（激活原生 TurnNavigator 相邻 mark）
+  shortcuts.js  快捷键注册、鼠标侧键
+  view.js       底栏与「导航历史」工具设置页的 React 组件工厂
+  model-presets/    常用模型配置：constants / locales / styles / utils / engine（纯逻辑）/ storage / controller / caret / shortcuts / view
+  toolset/      工具集：constants / locales / styles / storage / store（开关状态）/ routing（纯逻辑）/ view（列表与工具页）
+  apply.js      组装模块并注册进 DSH 上下文
+scripts/build.mjs  零依赖打包：拼装为 window.__ModuleLoader__ 形式的 client.js
+```
+
+## 工具集约定
+
+一个 bundle 只能有一张插件详情配置卡（配置槽按包名 keyed），所以卡内部做了列表 ⇄ 工具页两级。新增能力时，在自己的目录里导出三样东西——设置页组件（只画设置本身，不画标题）、`status()`（运行中 / 待配置 / 不可用）、以及摘要用的 `summaryVars()`——然后在 `src/apply.js` 的工具定义数组里登记一项：
+
+```js
+{
+  id: 'my-tool',
+  order: 30,
+  Icon: createToolIcon(React, 'my-tool'),
+  titleKey: 'tool.my.title',
+  descKey: 'tool.my.desc',
+  summaryKey: 'tool.my.summary',
+  summaryVars: () => ({ count: 0 }),
+  status: () => STATUS_RUNNING,
+  subscribe: (listener) => myController.subscribe(listener),
+  Settings: MySettings,
+}
+```
+
+工具的开关状态由 `src/toolset/store.js` 统一存进 `dsh.nav-history.tools.v1`；界面侧的入口用 `createToolGate(React, Component, gate)` 包一层，快捷键等副作用用 `installGated(gate, install)` 安装/卸载。新工具的开关键默认是开启的（存储里没有该 id 即视为开启），所以升级不会把已有能力关掉。新文件记得加进 `scripts/build.mjs` 的模块清单。
+
+## 上架元数据
+
+放在 `locale/en.json` / `locale/zh.json` 的 `meta` 字段（`title`、`description`），不声明 `meta.detail`，让插件详情页直接展示带真实截图的 `README.md`；新增语言或截图资源时同步 `package.json` 的 `exports`、`files` 与 `screenshots.json`。`npm test` 里的 `package-manifest` 用例会校验这些文件、图标尺寸与 `engines.dsh` 声明。
+
+`client.js` 是生成产物（不要手改）；DSH 客户端加载器只接受单个普通脚本，所以构建脚本把 `src/` 下的 ES 模块按依赖顺序内联进 loader factory，再交给 `createClientModule(React)`。
