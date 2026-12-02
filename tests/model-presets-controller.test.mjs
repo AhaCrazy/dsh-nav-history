@@ -67,6 +67,82 @@ test('moveSlot ignores edges and unknown slots', () => {
   controller.dispose();
 });
 
+const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+function seedShortcutRows(stub, entries) {
+  for (const [slot, binding] of entries) {
+    stub.rows.push({
+      id: presetCommandId(slot),
+      binding,
+      keys: binding ? ['Alt'] : [],
+      issue: null,
+      conflicts: [],
+      modified: binding !== null,
+    });
+  }
+}
+
+test('reordering moves custom slot shortcuts together with their presets', async () => {
+  resetStorage();
+  seed({ 1: { provider: 'p', model: 'a' }, 2: { provider: 'p', model: 'b' } });
+  const stub = createShortcutsStub();
+  seedShortcutRows(stub, [
+    [1, { code: 'KeyQ', modifiers: ['alt'] }],
+    [2, { code: 'KeyW', modifiers: ['alt'] }],
+  ]);
+  const controller = makeController(stub.shortcuts);
+  assert.equal(controller.moveSlotTo(1, 2), true);
+  await tick();
+  assert.deepEqual(stub.edits.map((entry) => entry.edit), [
+    { type: 'set', id: presetCommandId(1), binding: { code: 'KeyW', modifiers: ['alt'] } },
+    { type: 'set', id: presetCommandId(2), binding: { code: 'KeyQ', modifiers: ['alt'] } },
+  ]);
+  controller.dispose();
+});
+
+test('a follow-the-slot shortcut becomes the destination slot chord', async () => {
+  resetStorage();
+  seed({ 1: { provider: 'p', model: 'a' }, 2: { provider: 'p', model: 'b' } });
+  const stub = createShortcutsStub();
+  seedShortcutRows(stub, [
+    [1, null],
+    [2, { code: 'Digit2', modifiers: ['alt', 'shift'] }],
+  ]);
+  const controller = makeController(stub.shortcuts);
+  assert.equal(controller.moveSlotTo(2, 1), true);
+  await tick();
+  assert.deepEqual(stub.edits.map((entry) => entry.edit), [
+    { type: 'set', id: presetCommandId(2), binding: null },
+    { type: 'set', id: presetCommandId(1), binding: { code: 'Digit1', modifiers: ['alt', 'shift'] } },
+  ]);
+  controller.dispose();
+});
+
+test('deleting a slot carries shortcuts down with the remaining presets', async () => {
+  resetStorage();
+  seed({
+    1: { provider: 'p', model: 'a' },
+    2: { provider: 'p', model: 'b' },
+    3: { provider: 'p', model: 'c' },
+  });
+  const stub = createShortcutsStub();
+  seedShortcutRows(stub, [
+    [1, { code: 'KeyQ', modifiers: ['alt'] }],
+    [2, { code: 'Digit2', modifiers: ['alt', 'shift'] }],
+    [3, { code: 'KeyE', modifiers: ['alt'] }],
+  ]);
+  const controller = makeController(stub.shortcuts);
+  controller.deleteSlot(1);
+  await tick();
+  assert.equal(controller.getSnapshot().slots['1'].model, 'b');
+  assert.equal(controller.getSnapshot().slots['2'].model, 'c');
+  assert.deepEqual(stub.edits.map((entry) => entry.edit), [
+    { type: 'set', id: presetCommandId(1), binding: { code: 'Digit1', modifiers: ['alt', 'shift'] } },
+    { type: 'set', id: presetCommandId(2), binding: { code: 'KeyE', modifiers: ['alt'] } },
+  ]);
+  controller.dispose();
+});
+
 test('a legacy sparse document is compacted when it loads', () => {
   resetStorage();
   seed({ 1: { provider: 'p', model: 'a' }, 3: { provider: 'p', model: 'c' } });

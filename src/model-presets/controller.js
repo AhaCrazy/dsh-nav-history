@@ -13,6 +13,7 @@ import {
   neighborSlot,
   nextAppendSlot,
   nudgeEffort,
+  orderedPresetSlots,
   removePresetSlot,
   setPreset,
   swapPresetSlots,
@@ -47,6 +48,8 @@ function createPresetController(options) {
   let deferredRestore = null;
   let priming = false;
   let restoring = false;
+  /** Serialises shortcut rebinds triggered by slot movement. */
+  let shortcutWriteQueue = Promise.resolve();
   let toast = null;
   let toastTimer = null;
 
@@ -572,11 +575,14 @@ function createPresetController(options) {
 
   function deleteSlot(slot) {
     if (!state.slots[String(slot)]) return;
+    const ordered = orderedPresetSlots(state);
+    const moves = planCompactionShortcutMoves(ordered, Number(slot));
     /* Positions stay contiguous: the presets after the deleted one shift down,
        and the freed tail number is what the next add will use. */
     state = compactPresetSlots(removePresetSlot(state, slot));
     persist();
     publish();
+    queueSlotShortcutMoves(moves);
     notify(format('toast.removed', { slot: slotBadge(slot) }));
   }
 
@@ -586,10 +592,7 @@ function createPresetController(options) {
     const right = Number(to);
     if (!Number.isInteger(left) || !Number.isInteger(right) || left === right) return false;
     if (!state.slots[String(left)] || !state.slots[String(right)]) return false;
-    state = swapPresetSlots(state, left, right);
-    persist();
-    publish();
-    return true;
+    return swapSlotsWithShortcuts(left, right);
   }
 
   function clearAll() {
@@ -616,11 +619,104 @@ function createPresetController(options) {
   function moveSlot(slot, delta) {
     const target = neighborSlot(state, slot, delta);
     if (target === null) return false;
-    const next = swapPresetSlots(state, slot, target);
+    return swapSlotsWithShortcuts(Number(slot), target);
+  }
+
+  /** Bindings compare by code plus modifier set, regardless of order. */
+  function sameShortcutBinding(left, right) {
+    const leftBinding = left === undefined ? null : left;
+    const rightBinding = right === undefined ? null : right;
+    if (leftBinding === null || rightBinding === null) return leftBinding === rightBinding;
+    if (leftBinding.code !== rightBinding.code) return false;
+    const leftModifiers = Array.isArray(leftBinding.modifiers) ? leftBinding.modifiers : [];
+    const rightModifiers = Array.isArray(rightBinding.modifiers) ? rightBinding.modifiers : [];
+    return leftModifiers.length === rightModifiers.length
+      && leftModifiers.every((modifier) => rightModifiers.includes(modifier));
+  }
+
+  /** Whether a binding is just "the chord of this slot number". */
+  function followsSlotNumber(slot, binding) {
+    if (!binding) return false;
+    const chord = slotChord(slot);
+    return chord !== null && sameShortcutBinding(binding, chord);
+  }
+
+  /**
+   * The effective binding of a slot command, or `known:false` when the command
+   * is not registered (service absent or catalog not ready yet).
+   */
+  function readSlotBinding(slot) {
+    const info = slotShortcut(slot);
+    if (!info) return { known: false, binding: null };
+    return { known: true, binding: info.binding === undefined ? null : info.binding };
+  }
+
+  /**
+   * Shortcuts belong to the preset, not the position: a custom binding moves
+   * with its slot content, while a follow-the-number binding is re-resolved to
+   * the destination slot's chord.
+   */
+  function planSwapShortcutMoves(left, right) {
+    const leftInfo = readSlotBinding(left);
+    const rightInfo = readSlotBinding(right);
+    if (!leftInfo.known || !rightInfo.known) return [];
+    const leftFollows = followsSlotNumber(left, leftInfo.binding);
+    const rightFollows = followsSlotNumber(right, rightInfo.binding);
+    const targetLeft = rightFollows ? slotChord(left) : rightInfo.binding;
+    const targetRight = leftFollows ? slotChord(right) : leftInfo.binding;
+    const moves = [];
+    if (!sameShortcutBinding(targetLeft, leftInfo.binding)) moves.push({ slot: left, binding: targetLeft });
+    if (!sameShortcutBinding(targetRight, rightInfo.binding)) moves.push({ slot: right, binding: targetRight });
+    return moves;
+  }
+
+  /** Same rule for the downward shift after a deletion. */
+  function planCompactionShortcutMoves(orderedSlots, removedSlot) {
+    const bindings = new Map();
+    for (const slot of orderedSlots) {
+      const info = readSlotBinding(slot);
+      if (!info.known) return [];
+      bindings.set(slot, info.binding);
+    }
+    const moves = [];
+    const remaining = orderedSlots.filter((slot) => slot !== removedSlot);
+    remaining.forEach((oldSlot, index) => {
+      const newSlot = index + 1;
+      const binding = bindings.get(oldSlot);
+      const target = followsSlotNumber(oldSlot, binding) ? slotChord(newSlot) : binding;
+      if (!sameShortcutBinding(target, bindings.get(newSlot))) {
+        moves.push({ slot: newSlot, binding: target });
+      }
+    });
+    return moves;
+  }
+
+  /**
+   * Apply planned writes one at a time: every edit reads the fresh config
+   * revision, so two quick drags cannot race over the same revision.
+   */
+  function queueSlotShortcutMoves(moves) {
+    if (!Array.isArray(moves) || moves.length === 0) return;
+    shortcutWriteQueue = shortcutWriteQueue
+      .then(async () => {
+        for (const move of moves) {
+          await editSlotShortcut({ type: 'set', id: presetCommandId(move.slot), binding: move.binding });
+        }
+      })
+      .catch((error) => {
+        console.warn('[nav-history] slot shortcut move failed:', error);
+      });
+  }
+
+  /** Swap slot content and carry its shortcuts along. */
+  function swapSlotsWithShortcuts(left, right) {
+    const moves = planSwapShortcutMoves(left, right);
+    const next = swapPresetSlots(state, left, right);
     if (next === state) return false;
     state = next;
     persist();
     publish();
+    queueSlotShortcutMoves(moves);
     return true;
   }
 
