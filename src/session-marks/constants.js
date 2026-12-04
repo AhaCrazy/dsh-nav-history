@@ -11,5 +11,6 @@ export const SM_MAX_MARKS = 200;
 export const SM_TOGGLE_ID = 'nav-history.marks.toggle';
 export const SM_NEXT_ID = 'nav-history.marks.next';
 export const SM_PREV_ID = 'nav-history.marks.prev';
+export const SM_ATTENTION_ID = 'nav-history.marks.attention';
 export const SM_REGIONS = ['page', 'editable'];
 export const SM_TOAST_MS = 1800;

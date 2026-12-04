@@ -23,7 +23,7 @@ window.__ModuleLoader__.load({
   const DEFAULT_ENTRY_WIDTH = 160;
 
   /** Client services this plugin reads; kept next to the constants for one place to change. */
-  const INJECT = ['slots', 'locale', 'layout', 'uiWorkspace', 'sessions', 'shortcuts', 'contextMenus'];
+  const INJECT = ['slots', 'locale', 'layout', 'uiWorkspace', 'sessions', 'shortcuts', 'contextMenus', 'uiSession'];
 
   /**
    * Command ids follow `nav-history.<tool>.<action>`. The settings list sorts by
@@ -467,7 +467,7 @@ window.__ModuleLoader__.load({
     'tool.presets.summaryEmpty': '尚未配置 · 在模型菜单里保存',
 
     'tool.marks.title': '会话标记',
-    'tool.marks.desc': '给侧栏会话打标记，并在标记会话之间快速跳转（快捷键默认未绑定）',
+    'tool.marks.desc': '给侧栏会话打标记，并在未读完成 / 标记会话之间用 Alt+~ 跳转',
     'tool.marks.summary': '已标记 {count} 个会话',
     'tool.marks.summaryEmpty': '尚未标记 · 从会话行菜单或悬停旗帜开始',
   };
@@ -495,7 +495,7 @@ window.__ModuleLoader__.load({
     'tool.presets.summaryEmpty': 'Nothing saved — add one from the model menu',
 
     'tool.marks.title': 'Session marks',
-    'tool.marks.desc': 'Mark sidebar sessions and jump between marks (shortcuts are unbound by default)',
+    'tool.marks.desc': 'Mark sidebar sessions and jump between unread completions and marks with Alt+~',
     'tool.marks.summary': '{count} marked sessions',
     'tool.marks.summaryEmpty': 'No marks yet — start from a row menu or hover flag',
   };
@@ -6295,6 +6295,7 @@ window.__ModuleLoader__.load({
   const SM_TOGGLE_ID = 'nav-history.marks.toggle';
   const SM_NEXT_ID = 'nav-history.marks.next';
   const SM_PREV_ID = 'nav-history.marks.prev';
+  const SM_ATTENTION_ID = 'nav-history.marks.attention';
   const SM_REGIONS = ['page', 'editable'];
   const SM_TOAST_MS = 1800;
 
@@ -6413,6 +6414,13 @@ window.__ModuleLoader__.load({
     'shortcut.toggle': '会话标记：标记 / 取消标记当前会话',
     'shortcut.next': '会话标记：跳到下一个标记会话',
     'shortcut.prev': '会话标记：跳到上一个标记会话',
+    'shortcut.attention': '关注：跳到下一个（已完成优先）',
+
+    'attn.title': '关注会话',
+    'attn.completed': '已完成（{count}）',
+    'attn.marked': '已标记（{count}）',
+    'attn.empty': '没有待关注的会话',
+    'attn.open': '打开会话',
 
     'menu.mark': '标记会话',
     'menu.unmark': '取消标记',
@@ -6431,6 +6439,7 @@ window.__ModuleLoader__.load({
     'config.count': '已标记 {count} 个会话',
 
     'toast.none': '还没有标记的会话',
+    'toast.noAttention': '没有待关注的会话',
     'toast.noCurrent': '没有打开的会话',
     'toast.marked': '已标记会话',
     'toast.unmarked': '已取消标记',
@@ -6441,6 +6450,13 @@ window.__ModuleLoader__.load({
     'shortcut.toggle': 'Session marks: mark / unmark the current session',
     'shortcut.next': 'Session marks: jump to the next marked session',
     'shortcut.prev': 'Session marks: jump to the previous marked session',
+    'shortcut.attention': 'Attention: jump to the next (completed first)',
+
+    'attn.title': 'Sessions needing attention',
+    'attn.completed': 'Completed ({count})',
+    'attn.marked': 'Marked ({count})',
+    'attn.empty': 'Nothing needs attention',
+    'attn.open': 'Open session',
 
     'menu.mark': 'Mark session',
     'menu.unmark': 'Unmark session',
@@ -6459,6 +6475,7 @@ window.__ModuleLoader__.load({
     'config.count': '{count} marked sessions',
 
     'toast.none': 'No marked sessions yet',
+    'toast.noAttention': 'Nothing needs attention right now',
     'toast.noCurrent': 'No session is open',
     'toast.marked': 'Session marked',
     'toast.unmarked': 'Session unmarked',
@@ -6565,6 +6582,107 @@ window.__ModuleLoader__.load({
       line-height: 1.35;
       pointer-events: none;
     }
+    .smk-attn {
+      position: fixed;
+      left: calc(var(--dsh-sidebar-width, 0px) + 12px);
+      bottom: 48px;
+      z-index: 2200;
+      display: flex;
+      flex-direction: column;
+      align-items: flex-start;
+      gap: 6px;
+      pointer-events: auto;
+    }
+    .smk-attn-toggle {
+      appearance: none;
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      min-width: 36px;
+      height: 30px;
+      padding: 0 9px;
+      border: 1px solid var(--dsw-alias-border-l1);
+      border-radius: 8px;
+      background: var(--dsw-alias-bg-layer-2);
+      box-shadow: var(--dsw-elevation-prominent);
+      color: var(--dsw-alias-label-primary);
+      font: inherit;
+      cursor: pointer;
+    }
+    .smk-attn-toggle:hover {
+      background: var(--dsw-alias-interactive-bg-hover);
+    }
+    .smk-attn-toggle:focus-visible {
+      outline: 2px solid var(--dsw-alias-brand-primary);
+      outline-offset: 1px;
+    }
+    .smk-attn-count {
+      min-width: 15px;
+      height: 15px;
+      padding: 0 4px;
+      border-radius: 999px;
+      background: var(--dsw-alias-brand-primary);
+      color: var(--dsw-alias-label-inverse, #fff);
+      font-size: 10.5px;
+      font-weight: 600;
+      line-height: 15px;
+      text-align: center;
+    }
+    .smk-attn-panel {
+      width: min(280px, 70vw);
+      max-height: min(360px, 55vh);
+      overflow: auto;
+      padding: 6px;
+      border: 1px solid var(--dsw-alias-border-l1);
+      border-radius: 10px;
+      background: var(--dsw-alias-bg-layer-2);
+      box-shadow: var(--dsw-elevation-prominent);
+    }
+    .smk-attn-section {
+      display: flex;
+      flex-direction: column;
+      gap: 1px;
+    }
+    .smk-attn-section + .smk-attn-section {
+      margin-top: 5px;
+      padding-top: 5px;
+      border-top: 1px solid var(--dsw-alias-border-l1);
+    }
+    .smk-attn-heading {
+      padding: 4px 8px;
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--dsw-alias-label-tertiary);
+    }
+    .smk-attn-item {
+      appearance: none;
+      border: 0;
+      background: none;
+      width: 100%;
+      text-align: left;
+      padding: 6px 8px;
+      border-radius: 7px;
+      color: var(--dsw-alias-label-primary);
+      font: inherit;
+      cursor: pointer;
+    }
+    .smk-attn-item:hover,
+    .smk-attn-item:focus-visible {
+      background: var(--dsw-alias-interactive-bg-hover);
+      outline: none;
+    }
+    .smk-attn-item-title {
+      display: block;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      font-size: 12.5px;
+    }
+    .smk-attn-empty {
+      padding: 8px;
+      font-size: 12px;
+      color: var(--dsw-alias-label-tertiary);
+    }
   `;
 
   /**
@@ -6584,6 +6702,22 @@ window.__ModuleLoader__.load({
     let toast = null;
     let toastTimer = null;
     let toastSeq = 0;
+    let stopStatus = null;
+
+    const uiSession = (() => {
+      try {
+        return ctx && typeof ctx.get === 'function' ? ctx.get('uiSession') : undefined;
+      } catch (error) {
+        return undefined;
+      }
+    })();
+    if (uiSession && uiSession.sessionStatus && typeof uiSession.sessionStatus.subscribe === 'function') {
+      try {
+        stopStatus = uiSession.sessionStatus.subscribe(() => publish());
+      } catch (error) {
+        stopStatus = null;
+      }
+    }
 
     function service(name) {
       try {
@@ -6638,6 +6772,60 @@ window.__ModuleLoader__.load({
         title: titleOf(sessionId),
         cwd: cwdOf(sessionId),
       }));
+    }
+
+    function statusMap() {
+      if (!uiSession || !uiSession.sessionStatus || typeof uiSession.sessionStatus.getSnapshot !== 'function') {
+        return new Map();
+      }
+      try {
+        return uiSession.sessionStatus.getSnapshot() || new Map();
+      } catch (error) {
+        return new Map();
+      }
+    }
+
+    /**
+     * Sessions DSH reports as "finished while you were elsewhere and not opened
+     * yet" (the official green done dot), in sidebar order.
+     */
+    function completedEntries() {
+      const statuses = statusMap();
+      if (statuses.size === 0) return [];
+      const list = sessionList();
+      const sessionIds = list && Array.isArray(list.ids) ? list.ids : [];
+      return sessionIds
+        .filter((sessionId) => {
+          const status = statuses.get(sessionId);
+          return status && status.completionUnread === true;
+        })
+        .map((sessionId) => ({
+          sessionId,
+          title: titleOf(sessionId),
+          cwd: cwdOf(sessionId),
+          reason: 'completed',
+        }));
+    }
+
+    /** Completed first, then marked sessions; a marked session that is also completed appears once. */
+    function attentionEntries() {
+      const completed = completedEntries();
+      const completedIds = new Set(completed.map((entry) => entry.sessionId));
+      const marked = entries()
+        .filter((entry) => !completedIds.has(entry.sessionId))
+        .map((entry) => ({ ...entry, reason: 'marked' }));
+      return [...completed, ...marked];
+    }
+
+    /** Jump to the next attention target: unread completions first, then marks. */
+    function cycleAttention() {
+      const order = attentionEntries().map((entry) => entry.sessionId);
+      if (order.length === 0) {
+        notify(t('toast.noAttention'));
+        return false;
+      }
+      const target = nextMarkedId(order, currentSessionId(), 1);
+      return target === null ? false : open(target);
     }
 
     function getSnapshot() {
@@ -6735,6 +6923,14 @@ window.__ModuleLoader__.load({
     }
 
     function dispose() {
+      if (stopStatus !== null) {
+        try {
+          stopStatus();
+        } catch (error) {
+          // ignore
+        }
+        stopStatus = null;
+      }
       if (toastTimer !== null) {
         clearTimeout(toastTimer);
         toastTimer = null;
@@ -6746,12 +6942,15 @@ window.__ModuleLoader__.load({
     return {
       getSnapshot,
       entries,
+      completedEntries,
+      attentionEntries,
       currentSessionId,
       isMarked,
       toggle,
       clear,
       open,
       cycle,
+      cycleAttention,
       notify,
       getToast,
       subscribe,
@@ -6763,17 +6962,29 @@ window.__ModuleLoader__.load({
   /** Shortcut commands for session marks. Every command starts unbound. */
 
 
+  /** Alt+Shift+` (the ~ key); Web needs a primary-modifier chord. */
+  function attentionBinding() {
+    const desktop = { code: 'Backquote', modifiers: ['alt', 'shift'] };
+    const web = { code: 'Backquote', modifiers: ['primary', 'alt', 'shift'] };
+    return {
+      'desktop:windows': { ...desktop, modifiers: desktop.modifiers.slice() },
+      'desktop:macos': { ...desktop, modifiers: desktop.modifiers.slice() },
+      'web:windows': { ...web, modifiers: web.modifiers.slice() },
+      'web:macos': { ...web, modifiers: web.modifiers.slice() },
+    };
+  }
+
   function registerSessionMarkShortcuts(shortcuts, controller, t) {
     if (!shortcuts || typeof shortcuts.register !== 'function') return () => {};
     const disposers = [];
 
-    const add = (id, labelKey, aliases, run) => {
+    const add = (id, labelKey, aliases, run, defaults = {}) => {
       try {
         disposers.push(shortcuts.register({
           id,
           label: () => `${LABEL_PREFIX}${t(labelKey)}`,
           aliases,
-          defaults: {},
+          defaults,
           regions: SM_REGIONS,
           modals: [],
           resolve: () => ({ status: 'handled', run }),
@@ -6801,6 +7012,10 @@ window.__ModuleLoader__.load({
     add(SM_PREV_ID, 'shortcut.prev', [
       'previous marked session', 'prev marked session', '上一个标记会话', '会话标记上一个', '标记会话上一个',
     ], () => { controller.cycle(-1); });
+
+    add(SM_ATTENTION_ID, 'shortcut.attention', [
+      'attention', 'next attention', 'next completed session', '关注', '下一个关注', '已完成会话', '待处理会话', '~',
+    ], () => { controller.cycleAttention(); }, attentionBinding());
 
     return () => {
       for (const dispose of disposers.splice(0)) {
@@ -6990,6 +7205,109 @@ window.__ModuleLoader__.load({
     };
   }
 
+  /** WC3-style attention dock: unread completions first, then marked sessions. */
+  function createSessionAttentionHud(React, controller, t) {
+    const h = React.createElement;
+
+    return function SessionAttentionHud() {
+      const [, bump] = React.useState(0);
+      const [open, setOpen] = React.useState(false);
+      const rootRef = React.useRef(null);
+      React.useEffect(() => controller.subscribe(() => bump((value) => value + 1)), []);
+
+      React.useEffect(() => {
+        if (!open) return undefined;
+        const dom = typeof document !== 'undefined' ? document : null;
+        if (dom === null || typeof dom.addEventListener !== 'function') return undefined;
+        const closeOutside = (event) => {
+          const root = rootRef.current;
+          const target = event && event.target;
+          if (root && target && typeof root.contains === 'function' && root.contains(target)) return;
+          setOpen(false);
+        };
+        const closeOnEscape = (event) => {
+          if (event && event.key === 'Escape') setOpen(false);
+        };
+        dom.addEventListener('pointerdown', closeOutside, true);
+        dom.addEventListener('keydown', closeOnEscape, true);
+        return () => {
+          dom.removeEventListener('pointerdown', closeOutside, true);
+          dom.removeEventListener('keydown', closeOnEscape, true);
+        };
+      }, [open]);
+
+      const completed = controller.completedEntries();
+      const completedIds = new Set(completed.map((entry) => entry.sessionId));
+      const marked = controller.entries().filter((entry) => !completedIds.has(entry.sessionId));
+      if (completed.length === 0 && marked.length === 0) return null;
+
+      const countText = (key, count) => String(t(key)).replace('{count}', String(count));
+      const item = (entry) => h('button', {
+        key: entry.sessionId,
+        type: 'button',
+        role: 'menuitem',
+        className: 'smk-attn-item',
+        title: entry.title || entry.sessionId,
+        onClick: () => {
+          setOpen(false);
+          controller.open(entry.sessionId);
+        },
+      }, h('span', { className: 'smk-attn-item-title' }, entry.title || entry.sessionId));
+
+      const sections = [];
+      if (completed.length > 0) {
+        sections.push(h('div', { key: 'completed', className: 'smk-attn-section' }, [
+          h('div', { key: 'head', className: 'smk-attn-heading' }, countText('attn.completed', completed.length)),
+          ...completed.map(item),
+        ]));
+      }
+      if (marked.length > 0) {
+        sections.push(h('div', { key: 'marked', className: 'smk-attn-section' }, [
+          h('div', { key: 'head', className: 'smk-attn-heading' }, countText('attn.marked', marked.length)),
+          ...marked.map(item),
+        ]));
+      }
+
+      const badge = completed.length > 0 ? completed.length : marked.length;
+      return h('div', {
+        ref: rootRef,
+        className: 'smk-attn',
+        'data-dsh-nav-history': 'attention-hud',
+      }, [
+        h('button', {
+          key: 'toggle',
+          type: 'button',
+          className: 'smk-attn-toggle',
+          title: t('attn.title'),
+          'aria-label': t('attn.title'),
+          'aria-expanded': open ? 'true' : 'false',
+          onClick: () => setOpen((value) => !value),
+        }, [
+          h('svg', {
+            key: 'icon',
+            viewBox: '0 0 16 16',
+            width: 15,
+            height: 15,
+            fill: 'none',
+            'aria-hidden': 'true',
+          }, h('path', {
+            d: 'M4 2.6h8v10.8L8 10.7l-4 2.7V2.6Z',
+            stroke: 'currentColor',
+            strokeWidth: 1.4,
+            strokeLinejoin: 'round',
+          })),
+          h('span', { key: 'count', className: 'smk-attn-count' }, String(badge)),
+        ]),
+        open ? h('div', {
+          key: 'panel',
+          className: 'smk-attn-panel',
+          role: 'menu',
+          'aria-label': t('attn.title'),
+        }, sections.length > 0 ? sections : h('div', { className: 'smk-attn-empty' }, t('attn.empty'))) : null,
+      ]);
+    };
+  }
+
   /**
    * Build the client half of the plugin. React is injected instead of required
    * here so the whole module graph can be imported and tested without a bundler.
@@ -7139,6 +7457,7 @@ window.__ModuleLoader__.load({
       const MarkRowButton = createToolGate(React, createSessionMarkRowButton(React, marks, marksT), marksGate);
       const MarkIndicator = createToolGate(React, createSessionMarkIndicator(React, marks, marksT), marksGate);
       const MarkToast = createToolGate(React, createSessionMarkToast(React, marks), marksGate);
+      const MarkAttentionHud = createToolGate(React, createSessionAttentionHud(React, marks, marksT), marksGate);
 
       const tools = [
         {
@@ -7334,6 +7653,13 @@ window.__ModuleLoader__.load({
           'shell.overlay',
           { id: 'nav-history.session-marks.toast', locale: SM_NS },
           MarkToast,
+        ),
+      ));
+      keep(ctx.slots.inject('shell.overlay', () =>
+        registerIntoSlot(
+          'shell.overlay',
+          { id: 'nav-history.session-marks.attention', locale: SM_NS },
+          MarkAttentionHud,
         ),
       ));
       keep(ctx.slots.inject('contextMenu.icon', () =>

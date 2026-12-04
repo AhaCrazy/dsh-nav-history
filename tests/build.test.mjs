@@ -18,7 +18,7 @@ test('the generated bundle registers the client module without ESM syntax', () =
   const { registration, plugin, source } = loadBundle();
   assert.equal(registration.id, 'dsh-nav-history');
   assert.equal(plugin.name, 'dsh-nav-history');
-  assert.deepEqual(plugin.inject, ['slots', 'locale', 'layout', 'uiWorkspace', 'sessions', 'shortcuts', 'contextMenus']);
+  assert.deepEqual(plugin.inject, ['slots', 'locale', 'layout', 'uiWorkspace', 'sessions', 'shortcuts', 'contextMenus', 'uiSession']);
   assert.equal(typeof plugin.apply, 'function');
   assert.equal(typeof plugin.internals.createNavHistory, 'function');
   assert.match(source, /shell\.bottom/);

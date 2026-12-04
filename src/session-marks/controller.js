@@ -23,6 +23,22 @@ function createSessionMarks(options) {
   let toast = null;
   let toastTimer = null;
   let toastSeq = 0;
+  let stopStatus = null;
+
+  const uiSession = (() => {
+    try {
+      return ctx && typeof ctx.get === 'function' ? ctx.get('uiSession') : undefined;
+    } catch (error) {
+      return undefined;
+    }
+  })();
+  if (uiSession && uiSession.sessionStatus && typeof uiSession.sessionStatus.subscribe === 'function') {
+    try {
+      stopStatus = uiSession.sessionStatus.subscribe(() => publish());
+    } catch (error) {
+      stopStatus = null;
+    }
+  }
 
   function service(name) {
     try {
@@ -77,6 +93,60 @@ function createSessionMarks(options) {
       title: titleOf(sessionId),
       cwd: cwdOf(sessionId),
     }));
+  }
+
+  function statusMap() {
+    if (!uiSession || !uiSession.sessionStatus || typeof uiSession.sessionStatus.getSnapshot !== 'function') {
+      return new Map();
+    }
+    try {
+      return uiSession.sessionStatus.getSnapshot() || new Map();
+    } catch (error) {
+      return new Map();
+    }
+  }
+
+  /**
+   * Sessions DSH reports as "finished while you were elsewhere and not opened
+   * yet" (the official green done dot), in sidebar order.
+   */
+  function completedEntries() {
+    const statuses = statusMap();
+    if (statuses.size === 0) return [];
+    const list = sessionList();
+    const sessionIds = list && Array.isArray(list.ids) ? list.ids : [];
+    return sessionIds
+      .filter((sessionId) => {
+        const status = statuses.get(sessionId);
+        return status && status.completionUnread === true;
+      })
+      .map((sessionId) => ({
+        sessionId,
+        title: titleOf(sessionId),
+        cwd: cwdOf(sessionId),
+        reason: 'completed',
+      }));
+  }
+
+  /** Completed first, then marked sessions; a marked session that is also completed appears once. */
+  function attentionEntries() {
+    const completed = completedEntries();
+    const completedIds = new Set(completed.map((entry) => entry.sessionId));
+    const marked = entries()
+      .filter((entry) => !completedIds.has(entry.sessionId))
+      .map((entry) => ({ ...entry, reason: 'marked' }));
+    return [...completed, ...marked];
+  }
+
+  /** Jump to the next attention target: unread completions first, then marks. */
+  function cycleAttention() {
+    const order = attentionEntries().map((entry) => entry.sessionId);
+    if (order.length === 0) {
+      notify(t('toast.noAttention'));
+      return false;
+    }
+    const target = nextMarkedId(order, currentSessionId(), 1);
+    return target === null ? false : open(target);
   }
 
   function getSnapshot() {
@@ -174,6 +244,14 @@ function createSessionMarks(options) {
   }
 
   function dispose() {
+    if (stopStatus !== null) {
+      try {
+        stopStatus();
+      } catch (error) {
+        // ignore
+      }
+      stopStatus = null;
+    }
     if (toastTimer !== null) {
       clearTimeout(toastTimer);
       toastTimer = null;
@@ -185,12 +263,15 @@ function createSessionMarks(options) {
   return {
     getSnapshot,
     entries,
+    completedEntries,
+    attentionEntries,
     currentSessionId,
     isMarked,
     toggle,
     clear,
     open,
     cycle,
+    cycleAttention,
     notify,
     getToast,
     subscribe,

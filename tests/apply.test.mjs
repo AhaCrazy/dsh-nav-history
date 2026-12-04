@@ -19,7 +19,7 @@ test('apply registers the bottom bar, shortcuts and tracking subscriptions', () 
   }));
   const plugin = createClientModule(ReactStub);
   assert.equal(plugin.name, 'dsh-nav-history');
-  assert.deepEqual(plugin.inject, ['slots', 'locale', 'layout', 'uiWorkspace', 'sessions', 'shortcuts', 'contextMenus']);
+  assert.deepEqual(plugin.inject, ['slots', 'locale', 'layout', 'uiWorkspace', 'sessions', 'shortcuts', 'contextMenus', 'uiSession']);
 
   const state = { panelId: null, sessionId: 's1' };
   const panelSubs = new Set();
@@ -79,6 +79,12 @@ test('apply registers the bottom bar, shortcuts and tracking subscriptions', () 
         };
         contextMenuDisposers.add(dispose);
         return dispose;
+      },
+    },
+    uiSession: {
+      sessionStatus: {
+        getSnapshot: () => new Map(),
+        subscribe: () => () => {},
       },
     },
     layout: {
@@ -163,7 +169,7 @@ test('apply registers the bottom bar, shortcuts and tracking subscriptions', () 
   assert.ok(ctx.slots.injected.includes('sidebar.workspaces.session.row.action'));
   assert.ok(ctx.slots.injected.includes('sidebar.session.row.trailing'));
   assert.ok(ctx.slots.injected.includes('contextMenu.icon'));
-  assert.equal(registeredSlots.length, 8);
+  assert.equal(registeredSlots.length, 9);
   const markIconSlot = registeredSlots.find((item) => item.options.name === 'contextMenu.icon');
   assert.equal(markIconSlot.options.key, 'nav-history.session-mark');
   const barSlot = registeredSlots.find((item) => item.options.name === 'shell.bottom');
@@ -180,6 +186,7 @@ test('apply registers the bottom bar, shortcuts and tracking subscriptions', () 
     'nav-history.history.forward',
     'nav-history.history.next-message',
     'nav-history.history.prev-message',
+    'nav-history.marks.attention',
     'nav-history.marks.next',
     'nav-history.marks.prev',
     'nav-history.marks.toggle',
@@ -207,6 +214,7 @@ test('apply registers the bottom bar, shortcuts and tracking subscriptions', () 
   assert.equal(shortcutLabels['nav-history.marks.toggle'], 'Nav History: shortcut.toggle');
   assert.equal(shortcutLabels['nav-history.marks.next'], 'Nav History: shortcut.next');
   assert.equal(shortcutLabels['nav-history.marks.prev'], 'Nav History: shortcut.prev');
+  assert.equal(shortcutLabels['nav-history.marks.attention'], 'Nav History: shortcut.attention');
   for (const shortcut of registeredShortcuts) {
     if (/^nav-history\.presets\.slot[1-9]$/u.test(shortcut.id)
       || /^nav-history\.marks\.(toggle|next|prev)$/u.test(shortcut.id)) {
@@ -219,7 +227,7 @@ test('apply registers the bottom bar, shortcuts and tracking subscriptions', () 
     assert.equal(shortcut.defaults['desktop:linux'], undefined);
     // Arrow-key commands stay desktop-only (those keys are reserved in the
     // browser), while the model-menu opener adds a browser-safe default.
-    if (shortcut.id === 'nav-history.presets.model-menu') {
+    if (shortcut.id === 'nav-history.presets.model-menu' || shortcut.id === 'nav-history.marks.attention') {
       assert.ok(shortcut.defaults['web:windows']);
       assert.ok(shortcut.defaults['web:macos']);
     } else {
@@ -372,8 +380,10 @@ test('apply registers the bottom bar, shortcuts and tracking subscriptions', () 
   assert.equal(shortcutRegistry.has('nav-history.marks.next'), false);
   assert.equal(shortcutRegistry.has('nav-history.marks.prev'), false);
   assert.equal(shortcutRegistry.has('nav-history.marks.toggle'), false);
+  assert.equal(shortcutRegistry.has('nav-history.marks.attention'), false);
   assert.equal(contextMenuContributions.length, 0, 'the native menu row follows the tool switch');
   switches[2][1].onChange(true);
   assert.equal(shortcutRegistry.has('nav-history.marks.next'), true);
+  assert.equal(shortcutRegistry.has('nav-history.marks.attention'), true);
   assert.equal(contextMenuContributions.length, 1);
 });

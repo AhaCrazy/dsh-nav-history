@@ -3,6 +3,13 @@ const marksZh = {
   'shortcut.toggle': '会话标记：标记 / 取消标记当前会话',
   'shortcut.next': '会话标记：跳到下一个标记会话',
   'shortcut.prev': '会话标记：跳到上一个标记会话',
+  'shortcut.attention': '关注：跳到下一个（已完成优先）',
+
+  'attn.title': '关注会话',
+  'attn.completed': '已完成（{count}）',
+  'attn.marked': '已标记（{count}）',
+  'attn.empty': '没有待关注的会话',
+  'attn.open': '打开会话',
 
   'menu.mark': '标记会话',
   'menu.unmark': '取消标记',
@@ -21,6 +28,7 @@ const marksZh = {
   'config.count': '已标记 {count} 个会话',
 
   'toast.none': '还没有标记的会话',
+  'toast.noAttention': '没有待关注的会话',
   'toast.noCurrent': '没有打开的会话',
   'toast.marked': '已标记会话',
   'toast.unmarked': '已取消标记',
@@ -31,6 +39,13 @@ const marksEn = {
   'shortcut.toggle': 'Session marks: mark / unmark the current session',
   'shortcut.next': 'Session marks: jump to the next marked session',
   'shortcut.prev': 'Session marks: jump to the previous marked session',
+  'shortcut.attention': 'Attention: jump to the next (completed first)',
+
+  'attn.title': 'Sessions needing attention',
+  'attn.completed': 'Completed ({count})',
+  'attn.marked': 'Marked ({count})',
+  'attn.empty': 'Nothing needs attention',
+  'attn.open': 'Open session',
 
   'menu.mark': 'Mark session',
   'menu.unmark': 'Unmark session',
@@ -49,6 +64,7 @@ const marksEn = {
   'config.count': '{count} marked sessions',
 
   'toast.none': 'No marked sessions yet',
+  'toast.noAttention': 'Nothing needs attention right now',
   'toast.noCurrent': 'No session is open',
   'toast.marked': 'Session marked',
   'toast.unmarked': 'Session unmarked',

@@ -175,7 +175,111 @@ function createSessionMarkToast(React, controller) {
   };
 }
 
+/** WC3-style attention dock: unread completions first, then marked sessions. */
+function createSessionAttentionHud(React, controller, t) {
+  const h = React.createElement;
+
+  return function SessionAttentionHud() {
+    const [, bump] = React.useState(0);
+    const [open, setOpen] = React.useState(false);
+    const rootRef = React.useRef(null);
+    React.useEffect(() => controller.subscribe(() => bump((value) => value + 1)), []);
+
+    React.useEffect(() => {
+      if (!open) return undefined;
+      const dom = typeof document !== 'undefined' ? document : null;
+      if (dom === null || typeof dom.addEventListener !== 'function') return undefined;
+      const closeOutside = (event) => {
+        const root = rootRef.current;
+        const target = event && event.target;
+        if (root && target && typeof root.contains === 'function' && root.contains(target)) return;
+        setOpen(false);
+      };
+      const closeOnEscape = (event) => {
+        if (event && event.key === 'Escape') setOpen(false);
+      };
+      dom.addEventListener('pointerdown', closeOutside, true);
+      dom.addEventListener('keydown', closeOnEscape, true);
+      return () => {
+        dom.removeEventListener('pointerdown', closeOutside, true);
+        dom.removeEventListener('keydown', closeOnEscape, true);
+      };
+    }, [open]);
+
+    const completed = controller.completedEntries();
+    const completedIds = new Set(completed.map((entry) => entry.sessionId));
+    const marked = controller.entries().filter((entry) => !completedIds.has(entry.sessionId));
+    if (completed.length === 0 && marked.length === 0) return null;
+
+    const countText = (key, count) => String(t(key)).replace('{count}', String(count));
+    const item = (entry) => h('button', {
+      key: entry.sessionId,
+      type: 'button',
+      role: 'menuitem',
+      className: 'smk-attn-item',
+      title: entry.title || entry.sessionId,
+      onClick: () => {
+        setOpen(false);
+        controller.open(entry.sessionId);
+      },
+    }, h('span', { className: 'smk-attn-item-title' }, entry.title || entry.sessionId));
+
+    const sections = [];
+    if (completed.length > 0) {
+      sections.push(h('div', { key: 'completed', className: 'smk-attn-section' }, [
+        h('div', { key: 'head', className: 'smk-attn-heading' }, countText('attn.completed', completed.length)),
+        ...completed.map(item),
+      ]));
+    }
+    if (marked.length > 0) {
+      sections.push(h('div', { key: 'marked', className: 'smk-attn-section' }, [
+        h('div', { key: 'head', className: 'smk-attn-heading' }, countText('attn.marked', marked.length)),
+        ...marked.map(item),
+      ]));
+    }
+
+    const badge = completed.length > 0 ? completed.length : marked.length;
+    return h('div', {
+      ref: rootRef,
+      className: 'smk-attn',
+      'data-dsh-nav-history': 'attention-hud',
+    }, [
+      h('button', {
+        key: 'toggle',
+        type: 'button',
+        className: 'smk-attn-toggle',
+        title: t('attn.title'),
+        'aria-label': t('attn.title'),
+        'aria-expanded': open ? 'true' : 'false',
+        onClick: () => setOpen((value) => !value),
+      }, [
+        h('svg', {
+          key: 'icon',
+          viewBox: '0 0 16 16',
+          width: 15,
+          height: 15,
+          fill: 'none',
+          'aria-hidden': 'true',
+        }, h('path', {
+          d: 'M4 2.6h8v10.8L8 10.7l-4 2.7V2.6Z',
+          stroke: 'currentColor',
+          strokeWidth: 1.4,
+          strokeLinejoin: 'round',
+        })),
+        h('span', { key: 'count', className: 'smk-attn-count' }, String(badge)),
+      ]),
+      open ? h('div', {
+        key: 'panel',
+        className: 'smk-attn-panel',
+        role: 'menu',
+        'aria-label': t('attn.title'),
+      }, sections.length > 0 ? sections : h('div', { className: 'smk-attn-empty' }, t('attn.empty'))) : null,
+    ]);
+  };
+}
+
 export {
+  createSessionAttentionHud,
   createSessionMarkIndicator,
   createSessionMarkMenuIcon,
   createSessionMarkRowButton,

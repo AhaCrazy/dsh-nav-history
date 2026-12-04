@@ -63,6 +63,12 @@ function makeContext(initial) {
   const shortcutEdits = [];
   const shortcutRecordings = [];
   const shortcutRows = [];
+  const statusListeners = new Set();
+  let statuses = new Map();
+  const setStatuses = (next) => {
+    statuses = next;
+    for (const listener of Array.from(statusListeners)) listener();
+  };
   const ctx = {
     effect(callback, label) {
       effectLabels.push(label);
@@ -131,6 +137,15 @@ function makeContext(initial) {
         };
       },
     },
+    uiSession: {
+      sessionStatus: {
+        getSnapshot: () => statuses,
+        subscribe: (listener) => {
+          statusListeners.add(listener);
+          return () => statusListeners.delete(listener);
+        },
+      },
+    },
     layout: {
       panelInfo: { getSnapshot: () => ({ activePanelId: selectionState.panelId }), subscribe: () => () => {} },
       selectPanel() {},
@@ -166,10 +181,11 @@ function makeContext(initial) {
   services.shortcuts = ctx.shortcuts;
   services.uiWorkspace = ctx.uiWorkspace;
   services.sessions = ctx.sessions;
+  services.uiSession = ctx.uiSession;
   services.layout = ctx.layout;
   services.modelDirectories = { directoryFor: () => directory };
 
-  return { ctx, selections, openedSessions, selectionState, composerFocuses, registeredSlots, registeredShortcuts, contextMenuContributions, effectLabels, store, shortcutEdits, shortcutRecordings, shortcutRows };
+  return { ctx, selections, openedSessions, selectionState, composerFocuses, registeredSlots, registeredShortcuts, contextMenuContributions, effectLabels, store, shortcutEdits, shortcutRecordings, shortcutRows, setStatuses };
 }
 
 function applyBundle(initial) {
@@ -196,6 +212,7 @@ test('the bundle registers all three capabilities and the preset surfaces', () =
     'conversation.input.model.options',
     'plugins.bundle.config',
     'shell.bottom',
+    'shell.overlay',
     'shell.overlay',
     'shell.overlay',
     'sidebar.session.row.trailing',
@@ -723,4 +740,29 @@ test('session marks toggle from the native session menu and row, cycle with shor
   assert.equal(markCurrent[2], 'config.markCurrent');
   markCurrent[1].onClick();
   assert.deepEqual(JSON.parse(storage.get('dsh.nav-history.marks.v1')).ids, ['s2', 's3', 's1']);
+});
+
+test('attention cycles unread completed sessions first and renders the HUD', () => {
+  resetStorage();
+  const harness = applyBundle();
+  harness.setStatuses(new Map([
+    ['s2', { completionUnread: true }],
+    ['s3', { completionUnread: true }],
+  ]));
+  const attention = shortcut(harness, 'nav-history.marks.attention');
+  assert.deepEqual(attention.defaults['desktop:windows'], { code: 'Backquote', modifiers: ['alt', 'shift'] });
+  assert.deepEqual(attention.defaults['web:windows'], { code: 'Backquote', modifiers: ['primary', 'alt', 'shift'] });
+  harness.selectionState.sessionId = 's1';
+  attention.resolve({ region: 'page' }).run();
+  assert.deepEqual(harness.openedSessions, ['s2'], 'the first unread completion wins over marks');
+  harness.selectionState.sessionId = 's2';
+  attention.resolve({ region: 'page' }).run();
+  assert.deepEqual(harness.openedSessions, ['s2', 's3']);
+
+  const hudSlot = harness.registeredSlots.find((item) => item.options.id === 'nav-history.session-marks.attention');
+  assert.ok(hudSlot, 'the attention HUD is registered');
+  const hud = renderComponent(hudSlot.component, {});
+  assert.equal(hud[1]['data-dsh-nav-history'], 'attention-hud');
+  const count = findAll(hud, (node) => Array.isArray(node) && node[1] && node[1].className === 'smk-attn-count')[0];
+  assert.equal(count[2], '2');
 });

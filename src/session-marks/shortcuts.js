@@ -1,18 +1,30 @@
 /** Shortcut commands for session marks. Every command starts unbound. */
 import { LABEL_PREFIX } from '../constants.js';
-import { SM_NEXT_ID, SM_PREV_ID, SM_REGIONS, SM_TOGGLE_ID } from './constants.js';
+import { SM_ATTENTION_ID, SM_NEXT_ID, SM_PREV_ID, SM_REGIONS, SM_TOGGLE_ID } from './constants.js';
+
+/** Alt+Shift+` (the ~ key); Web needs a primary-modifier chord. */
+function attentionBinding() {
+  const desktop = { code: 'Backquote', modifiers: ['alt', 'shift'] };
+  const web = { code: 'Backquote', modifiers: ['primary', 'alt', 'shift'] };
+  return {
+    'desktop:windows': { ...desktop, modifiers: desktop.modifiers.slice() },
+    'desktop:macos': { ...desktop, modifiers: desktop.modifiers.slice() },
+    'web:windows': { ...web, modifiers: web.modifiers.slice() },
+    'web:macos': { ...web, modifiers: web.modifiers.slice() },
+  };
+}
 
 function registerSessionMarkShortcuts(shortcuts, controller, t) {
   if (!shortcuts || typeof shortcuts.register !== 'function') return () => {};
   const disposers = [];
 
-  const add = (id, labelKey, aliases, run) => {
+  const add = (id, labelKey, aliases, run, defaults = {}) => {
     try {
       disposers.push(shortcuts.register({
         id,
         label: () => `${LABEL_PREFIX}${t(labelKey)}`,
         aliases,
-        defaults: {},
+        defaults,
         regions: SM_REGIONS,
         modals: [],
         resolve: () => ({ status: 'handled', run }),
@@ -40,6 +52,10 @@ function registerSessionMarkShortcuts(shortcuts, controller, t) {
   add(SM_PREV_ID, 'shortcut.prev', [
     'previous marked session', 'prev marked session', '上一个标记会话', '会话标记上一个', '标记会话上一个',
   ], () => { controller.cycle(-1); });
+
+  add(SM_ATTENTION_ID, 'shortcut.attention', [
+    'attention', 'next attention', 'next completed session', '关注', '下一个关注', '已完成会话', '待处理会话', '~',
+  ], () => { controller.cycleAttention(); }, attentionBinding());
 
   return () => {
     for (const dispose of disposers.splice(0)) {

@@ -27,7 +27,7 @@ const toolZh = {
   'tool.presets.summaryEmpty': '尚未配置 · 在模型菜单里保存',
 
   'tool.marks.title': '会话标记',
-  'tool.marks.desc': '给侧栏会话打标记，并在标记会话之间快速跳转（快捷键默认未绑定）',
+  'tool.marks.desc': '给侧栏会话打标记，并在未读完成 / 标记会话之间用 Alt+~ 跳转',
   'tool.marks.summary': '已标记 {count} 个会话',
   'tool.marks.summaryEmpty': '尚未标记 · 从会话行菜单或悬停旗帜开始',
 };
@@ -55,7 +55,7 @@ const toolEn = {
   'tool.presets.summaryEmpty': 'Nothing saved — add one from the model menu',
 
   'tool.marks.title': 'Session marks',
-  'tool.marks.desc': 'Mark sidebar sessions and jump between marks (shortcuts are unbound by default)',
+  'tool.marks.desc': 'Mark sidebar sessions and jump between unread completions and marks with Alt+~',
   'tool.marks.summary': '{count} marked sessions',
   'tool.marks.summaryEmpty': 'No marks yet — start from a row menu or hover flag',
 };
