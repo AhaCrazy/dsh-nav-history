@@ -452,10 +452,7 @@ export function createClientModule(React) {
       try {
         const selection = ctx.uiWorkspace && ctx.uiWorkspace.selection;
         if (selection && typeof selection.subscribe === 'function') {
-          disposers.push(selection.subscribe(() => {
-            controller.onChange();
-            marks.refresh();
-          }));
+          disposers.push(selection.subscribe(() => controller.onChange()));
         }
       } catch (error) {
         console.warn('[nav-history] session tracking unavailable:', error);
@@ -467,14 +464,6 @@ export function createClientModule(React) {
         }
       } catch (error) {
         console.warn('[nav-history] session labels unavailable:', error);
-      }
-      try {
-        const workspaces = ctx.get && ctx.get('workspaces');
-        if (workspaces && workspaces.list && typeof workspaces.list.subscribe === 'function') {
-          disposers.push(workspaces.list.subscribe(() => marks.refresh()));
-        }
-      } catch (error) {
-        console.warn('[nav-history] workspace tracking unavailable:', error);
       }
       disposers.push(installGated(navGate, () => installSequence([
         () => installMouseButtons(controller),

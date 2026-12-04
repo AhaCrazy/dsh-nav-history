@@ -161,13 +161,12 @@ function makeContext(initial) {
       subagentAddress: () => undefined,
       list: {
         getSnapshot: () => ({
-          ids: ['s1', 's2', 's3', 'sub1', 's4'],
+          ids: ['s1', 's2', 's3', 'sub1'],
           byId: {
             s1: { displayTitle: 'Session One', cwd: 'C:/one' },
             s2: { displayTitle: 'Session Two', cwd: 'C:/two' },
             s3: { displayTitle: 'Session Three', cwd: 'C:/three' },
             sub1: { displayTitle: 'Subagent One', cwd: 'C:/sub', origin: 'subagent' },
-            s4: { displayTitle: 'Session Four', cwd: 'C:/four' },
           },
         }),
         subscribe: () => () => {},
@@ -181,10 +180,7 @@ function makeContext(initial) {
     workspaces: {
       list: {
         getSnapshot: () => ({
-          items: [
-            { workspaceId: 'w1', sessionIds: ['s1', 's2', 's3'] },
-            { workspaceId: 'w2', sessionIds: ['s4'] },
-          ],
+          items: [{ workspaceId: 'w1', sessionIds: ['s1', 's2', 's3'] }],
           pinnedSessionIds: [],
           archivedSessionIds: [],
         }),
@@ -823,7 +819,7 @@ test('attention and mark shortcuts open one unified details list', () => {
   assert.deepEqual(harness.openedSessions, ['s1']);
 });
 
-test('session marks settings expose shortcut controls and current-workspace completions', () => {
+test('session marks settings expose shortcut controls and filter subagent completions', () => {
   resetStorage();
   const harness = applyBundle();
   harness.setStatuses(new Map([
@@ -847,7 +843,7 @@ test('session marks settings expose shortcut controls and current-workspace comp
 
   const hudSlot = harness.registeredSlots.find((item) => item.options.id === 'nav-history.session-marks.attention');
   const countOf = (tree) => findAll(tree, (node) => Array.isArray(node) && node[1] && node[1].className === 'smk-attn-count')[0][2];
-  assert.equal(countOf(renderComponent(hudSlot.component, {})), '1', 'only visible current-workspace completions count');
+  assert.equal(countOf(renderComponent(hudSlot.component, {})), '1', 'subagent completions are excluded by default');
 
   const switchNodes = findAll(settings, (node) => typeof node[0] === 'function' && node[1] && node[1].onChange && node[1].label);
   assert.equal(switchNodes.length, 2, 'completion scope and row-button visibility switches render');
@@ -855,7 +851,7 @@ test('session marks settings expose shortcut controls and current-workspace comp
   assert.equal(renderedSwitch[1]['aria-checked'], false);
   renderedSwitch[1].onClick();
   assert.equal(JSON.parse(storage.get('dsh.nav-history.marks.v1')).includeSubagents, true);
-  assert.equal(countOf(renderComponent(hudSlot.component, {})), '1', 'subagent rows stay outside the visible current-workspace list');
+  assert.equal(countOf(renderComponent(hudSlot.component, {})), '2', 'the switch includes subagent completions');
 
   const rowSwitch = renderNode(switchNodes[1]);
   assert.equal(rowSwitch[1]['aria-checked'], true);
@@ -956,40 +952,6 @@ test('attention list follows the rendered sidebar row order', () => {
     assert.deepEqual(
       harness.bundleWindow.__dshNavHistory.marks.picker().items.map((item) => item.sessionId),
       ['s3', 's1', 's2'],
-    );
-  } finally {
-    documentStub.setSessionRows([]);
-  }
-});
-
-test('attention list is scoped to visible sessions in the current workspace', () => {
-  resetStorage();
-  const harness = applyBundle();
-  harness.selectionState.sessionId = 's1';
-  const contribution = harness.contextMenuContributions.find((item) => item.id === 'nav-history.session-mark');
-  contribution.resolve({ sessionId: 's4' })[0].run();
-  harness.setStatuses(new Map([
-    ['s2', { completionUnread: true }],
-    ['s3', { completionUnread: true }],
-    ['s4', { completionUnread: true }],
-  ]));
-  try {
-    documentStub.setSessionRows(['s2']);
-    shortcut(harness, 'nav-history.marks.attention').resolve({ region: 'page' }).run();
-    assert.deepEqual(
-      harness.bundleWindow.__dshNavHistory.marks.picker().items.map((item) => item.sessionId),
-      ['s2'],
-      'other workspaces and unrendered current-workspace rows are hidden',
-    );
-    documentStub.setSessionRows(['s4']);
-    assert.deepEqual(harness.bundleWindow.__dshNavHistory.marks.picker().items, [], 'a mounted sidebar with no visible current-workspace rows shows nothing');
-    documentStub.setSessionRows([]);
-    harness.bundleWindow.__dshNavHistory.marks.pickerCancel();
-    shortcut(harness, 'nav-history.marks.attention').resolve({ region: 'page' }).run();
-    assert.deepEqual(
-      harness.bundleWindow.__dshNavHistory.marks.picker().items.map((item) => item.sessionId),
-      ['s2', 's3'],
-      'without rendered rows the current workspace fallback excludes other workspaces',
     );
   } finally {
     documentStub.setSessionRows([]);

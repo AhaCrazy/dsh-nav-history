@@ -498,45 +498,6 @@ window.__ModuleLoader__.load({
     return ordered;
   }
 
-  /** Whether the workspace sidebar is currently mounted in the document. */
-  function sidebarMounted(doc = typeof document === 'undefined' ? null : document) {
-    if (!doc || typeof doc.querySelector !== 'function') return false;
-    try {
-      return doc.querySelector('[data-sidebar-scrollport]') !== null;
-    } catch (error) {
-      return false;
-    }
-  }
-
-  /**
-   * The sessions the current workspace actually shows: rendered sidebar rows
-   * intersected with the Workspace membership. When the sidebar is not mounted,
-   * fall back to the visible Workspace members so navigation still works outside
-   * the browser surface.
-   */
-  function visibleCurrentSessionIds(ctx) {
-    const list = sessionList(ctx);
-    if (!list) return [];
-    const currentId = readLocation(ctx).sessionId;
-    if (currentId === null || currentId === undefined) return [];
-    const workspaces = workspaceList(ctx);
-    const items = workspaces && Array.isArray(workspaces.items) ? workspaces.items : [];
-    const workspace = items.find((item) => item && Array.isArray(item.sessionIds) && item.sessionIds.includes(currentId));
-    if (!workspace) return [];
-    const byId = list.byId || {};
-    const archived = new Set(workspaces && Array.isArray(workspaces.archivedSessionIds) ? workspaces.archivedSessionIds : []);
-    const members = workspace.sessionIds.filter((id) => {
-      const summary = byId[id];
-      if (!summary || summary.blank === true || summary.origin === 'subagent') return false;
-      return true;
-    });
-    const memberSet = new Set(members);
-    const rendered = domSessionOrder().filter((id) => memberSet.has(id));
-    if (rendered.length > 0) return rendered;
-    if (sidebarMounted()) return [];
-    return members.filter((id) => !archived.has(id));
-  }
-
   /** Open the previous/next workspace session; returns whether a target was opened. */
   function navigateWorkspaceSession(ctx, direction) {
     const currentId = readLocation(ctx).sessionId;
@@ -6713,9 +6674,9 @@ window.__ModuleLoader__.load({
     'row.unmark': '取消标记会话',
     'row.marked': '已标记会话',
 
-    'config.hint': '在侧栏会话行的「…」菜单或悬停旗帜上标记会话。标记跳转命令和 Alt+~ 都会打开同一个「关注会话」详情列表：只列出当前工作区中按「视图选项」实际可见的会话（跟随排序、归档筛选和搜索），并可在列表顶部勾选是否额外包含「进行中」和「已完成」的会话；用 ↑↓ 选择、1–9 直接打开对应行、Enter 打开、Esc 取消，确认前不会切换会话，也不会清掉其它会话的完成标记。标记当前会话默认 Ctrl+Alt+M，可在工具页或「设置 → 通用 → 快捷键」中搜索「会话标记」修改。',
+    'config.hint': '在侧栏会话行的「…」菜单或悬停旗帜上标记会话。标记跳转命令和 Alt+~ 都会打开同一个「关注会话」详情列表：按工作区实际顺序列出已标记会话，并可在列表顶部勾选是否额外包含「进行中」和「已完成」的会话；用 ↑↓ 选择、1–9 直接打开对应行、Enter 打开、Esc 取消，确认前不会切换会话，也不会清掉其它会话的完成标记。标记当前会话默认 Ctrl+Alt+M，可在工具页或「设置 → 通用 → 快捷键」中搜索「会话标记」修改。',
     'config.includeSubagents': '包含主会话之外的会话',
-    'config.includeSubagentsHint': '该开关保留用于底层完成状态收集；关注列表只显示当前工作区侧栏可见的会话，而 DSH 侧栏不展示子会话，因此子会话 / 成员会话不会进入列表。',
+    'config.includeSubagentsHint': '关闭时只统计主会话的完成状态；开启后子会话 / 成员会话在后台完成时也会进入关注角标。',
     'config.showRowButton': '在会话行悬停时显示标记按钮',
     'config.showRowButtonHint': '关闭后仍可通过会话右键菜单标记，只是会话行悬停时不再显示旗帜按钮。',
     'config.anchor': '关注列表按钮位置',
@@ -6781,9 +6742,9 @@ window.__ModuleLoader__.load({
     'row.unmark': 'Unmark session',
     'row.marked': 'Marked session',
 
-    'config.hint': 'Mark sessions from the sidebar row menu or hover flag. The mark-jump commands and Alt+~ open the same attention detail list: only sessions actually visible in the current workspace under View options are listed (following sort, archived filter and search), with checkboxes to also include running and completed sessions; use ↑↓ to choose, 1–9 to open a numbered row, Enter to open, Esc to cancel. Nothing switches or clears another session’s completion marker until you confirm. Marking the current session defaults to Ctrl+Alt+M and can be changed here or under Settings → General → Shortcuts by searching “Session marks”.',
+    'config.hint': 'Mark sessions from the sidebar row menu or hover flag. The mark-jump commands and Alt+~ open the same attention detail list: marked sessions in actual workspace order, with checkboxes to also include running and completed sessions; use ↑↓ to choose, 1–9 to open a numbered row, Enter to open, Esc to cancel. Nothing switches or clears another session’s completion marker until you confirm. Marking the current session defaults to Ctrl+Alt+M and can be changed here or under Settings → General → Shortcuts by searching “Session marks”.',
     'config.includeSubagents': 'Include sessions other than the main session',
-    'config.includeSubagentsHint': 'Retained for the underlying completion collection. The attention list only shows sessions visible in the current workspace sidebar; DSH does not render subagent sessions there, so they do not appear in the list.',
+    'config.includeSubagentsHint': 'Off: only main sessions count as completed. On: subagent / team-member sessions also enter the attention dock when they finish in the background.',
     'config.showRowButton': 'Show the mark button when hovering a session row',
     'config.showRowButtonHint': 'Off: marking stays available from the session context menu; the hover flag is hidden.',
     'config.anchor': 'Attention list button position',
@@ -7323,9 +7284,12 @@ window.__ModuleLoader__.load({
         : []);
       const candidates = new Set([...markedIds, ...completedIds, ...runningIds]);
       if (candidates.size === 0) return [];
+      const order = workspaceSessionOrder(ctx);
       const ordered = [];
-      for (const sessionId of visibleCurrentSessionIds(ctx)) {
-        if (!candidates.has(sessionId)) continue;
+      const seen = new Set();
+      const add = (sessionId) => {
+        if (!candidates.has(sessionId) || seen.has(sessionId)) return;
+        seen.add(sessionId);
         ordered.push({
           sessionId,
           title: titleOf(sessionId),
@@ -7334,7 +7298,11 @@ window.__ModuleLoader__.load({
           completed: completedIds.has(sessionId),
           running: runningIds.has(sessionId),
         });
-      }
+      };
+      for (const sessionId of order) add(sessionId);
+      // Marks or completion/running rows missing from the workspace projection
+      // stay reachable at the end instead of silently disappearing.
+      for (const sessionId of candidates) add(sessionId);
       return ordered;
     }
 
@@ -8741,10 +8709,7 @@ window.__ModuleLoader__.load({
         try {
           const selection = ctx.uiWorkspace && ctx.uiWorkspace.selection;
           if (selection && typeof selection.subscribe === 'function') {
-            disposers.push(selection.subscribe(() => {
-              controller.onChange();
-              marks.refresh();
-            }));
+            disposers.push(selection.subscribe(() => controller.onChange()));
           }
         } catch (error) {
           console.warn('[nav-history] session tracking unavailable:', error);
@@ -8756,14 +8721,6 @@ window.__ModuleLoader__.load({
           }
         } catch (error) {
           console.warn('[nav-history] session labels unavailable:', error);
-        }
-        try {
-          const workspaces = ctx.get && ctx.get('workspaces');
-          if (workspaces && workspaces.list && typeof workspaces.list.subscribe === 'function') {
-            disposers.push(workspaces.list.subscribe(() => marks.refresh()));
-          }
-        } catch (error) {
-          console.warn('[nav-history] workspace tracking unavailable:', error);
         }
         disposers.push(installGated(navGate, () => installSequence([
           () => installMouseButtons(controller),
