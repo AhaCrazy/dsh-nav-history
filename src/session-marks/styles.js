@@ -108,6 +108,7 @@ const SM_CSS = `
     align-items: flex-start;
     gap: 6px;
     pointer-events: auto;
+    transition: bottom 160ms ease;
   }
   .smk-attn[data-anchor='top'] {
     top: 48px;

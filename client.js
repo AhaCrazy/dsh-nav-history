@@ -6905,6 +6905,7 @@ window.__ModuleLoader__.load({
       align-items: flex-start;
       gap: 6px;
       pointer-events: auto;
+      transition: bottom 160ms ease;
     }
     .smk-attn[data-anchor='top'] {
       top: 48px;
@@ -8278,33 +8279,51 @@ window.__ModuleLoader__.load({
     return function SessionAttentionHud() {
       const [, bump] = React.useState(0);
       const [left, setLeft] = React.useState(12);
+      const [bottom, setBottom] = React.useState(48);
       const rootRef = React.useRef(null);
       React.useEffect(() => controller.subscribe(() => bump((value) => value + 1)), []);
       const picker = controller.getMarkPicker();
       const open = picker !== null;
+      const anchor = controller.anchor();
 
       React.useEffect(() => {
         const dom = typeof document !== 'undefined' ? document : null;
         if (dom === null || typeof dom.querySelector !== 'function') return undefined;
-        let anchor = null;
+        const win = typeof window !== 'undefined' ? window : null;
+        let sidebar = null;
+        let composer = null;
         const measure = () => {
-          anchor = dom.querySelector('[data-sidebar-scrollport]') || dom.querySelector('[data-sidebar-toggle]');
-          if (!anchor || typeof anchor.getBoundingClientRect !== 'function') {
+          sidebar = dom.querySelector('[data-sidebar-scrollport]') || dom.querySelector('[data-sidebar-toggle]');
+          if (!sidebar || typeof sidebar.getBoundingClientRect !== 'function') {
             setLeft(12);
+          } else {
+            const rect = sidebar.getBoundingClientRect();
+            if (rect && rect.width > 0 && rect.right > 0) setLeft(Math.round(rect.right) + 12);
+            else setLeft(12);
+          }
+          composer = dom.querySelector('[data-composer-card]') || dom.querySelector('[data-composer-seat]');
+          const viewport = win && typeof win.innerHeight === 'number' ? win.innerHeight : 0;
+          if (!composer || typeof composer.getBoundingClientRect !== 'function' || viewport <= 0) {
+            setBottom(48);
             return;
           }
-          const rect = anchor.getBoundingClientRect();
-          if (rect && rect.width > 0 && rect.right > 0) setLeft(Math.round(rect.right) + 12);
-          else setLeft(12);
+          const rect = composer.getBoundingClientRect();
+          const gap = viewport - rect.bottom;
+          if (!(gap > 0) || !(rect.bottom > 0)) {
+            setBottom(48);
+            return;
+          }
+          // Center the 30px entry bar between the composer's bottom edge and the viewport bottom.
+          setBottom(Math.max(8, Math.round(gap / 2 - 15)));
         };
         measure();
-        const win = typeof window !== 'undefined' ? window : null;
         if (win && typeof win.addEventListener === 'function') win.addEventListener('resize', measure);
         let observer = null;
-        if (anchor && typeof ResizeObserver === 'function') {
+        if (typeof ResizeObserver === 'function') {
           try {
             observer = new ResizeObserver(measure);
-            observer.observe(anchor);
+            if (sidebar) observer.observe(sidebar);
+            if (composer) observer.observe(composer);
           } catch (error) {
             observer = null;
           }
@@ -8471,8 +8490,8 @@ window.__ModuleLoader__.load({
       return h('div', {
         ref: rootRef,
         className: 'smk-attn',
-        style: { left: `${left}px` },
-        'data-anchor': controller.anchor(),
+        style: anchor === 'bottom' ? { left: `${left}px`, bottom: `${bottom}px` } : { left: `${left}px` },
+        'data-anchor': anchor,
         'data-open': open ? 'true' : 'false',
         'data-dsh-nav-history': 'attention-hud',
       }, [
