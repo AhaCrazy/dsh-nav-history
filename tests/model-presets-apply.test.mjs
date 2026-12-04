@@ -751,8 +751,8 @@ test('attention cycles unread completed sessions first and renders the HUD', () 
     ['s3', { completionUnread: true }],
   ]));
   const attention = shortcut(harness, 'nav-history.marks.attention');
-  assert.deepEqual(attention.defaults['desktop:windows'], { code: 'Backquote', modifiers: ['alt', 'shift'] });
-  assert.deepEqual(attention.defaults['web:windows'], { code: 'Backquote', modifiers: ['primary', 'alt', 'shift'] });
+  assert.deepEqual(attention.defaults['desktop:windows'], { code: 'Backquote', modifiers: ['alt'] });
+  assert.deepEqual(attention.defaults['web:windows'], { code: 'Backquote', modifiers: ['primary', 'alt'] });
   harness.selectionState.sessionId = 's1';
   attention.resolve({ region: 'page' }).run();
   assert.deepEqual(harness.openedSessions, ['s2'], 'the first unread completion wins over marks');

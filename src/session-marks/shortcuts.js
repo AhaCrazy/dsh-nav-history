@@ -14,10 +14,10 @@ function toggleBinding() {
   };
 }
 
-/** Alt+Shift+` (the ~ key); Web needs a primary-modifier chord. */
+/** Alt+` (the ~ key, no Shift); Web needs a primary-modifier chord. */
 function attentionBinding() {
-  const desktop = { code: 'Backquote', modifiers: ['alt', 'shift'] };
-  const web = { code: 'Backquote', modifiers: ['primary', 'alt', 'shift'] };
+  const desktop = { code: 'Backquote', modifiers: ['alt'] };
+  const web = { code: 'Backquote', modifiers: ['primary', 'alt'] };
   return {
     'desktop:windows': { ...desktop, modifiers: desktop.modifiers.slice() },
     'desktop:macos': { ...desktop, modifiers: desktop.modifiers.slice() },

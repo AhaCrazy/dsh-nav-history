@@ -17,7 +17,7 @@ const marksZh = {
   'row.unmark': '取消标记会话',
   'row.marked': '已标记会话',
 
-  'config.hint': '在侧栏会话行的「…」菜单或悬停旗帜上标记会话；后台跑完的会话会出现在左下角关注角标里。默认 Alt+~（即 Alt+Shift+`）会先跳未读完成、再跳标记会话；标记快捷键默认未绑定，可在「设置 → 通用 → 快捷键」中搜索「会话标记」后自行绑定。',
+  'config.hint': '在侧栏会话行的「…」菜单或悬停旗帜上标记会话；后台跑完的会话会出现在左下角关注角标里。默认 Alt+~ 会先跳未读完成、再跳标记会话；标记当前会话默认 Ctrl+Alt+M，可在工具页或「设置 → 通用 → 快捷键」中搜索「会话标记」修改。',
   'config.includeSubagents': '包含主会话之外的会话',
   'config.includeSubagentsHint': '关闭时只统计主会话的完成状态；开启后子会话 / 成员会话在后台完成时也会进入关注角标。',
   'config.showRowButton': '在会话行悬停时显示标记按钮',
@@ -72,7 +72,7 @@ const marksEn = {
   'row.unmark': 'Unmark session',
   'row.marked': 'Marked session',
 
-  'config.hint': 'Mark sessions from the sidebar row menu or hover flag; completed background sessions appear in the lower-left attention dock. Alt+~ (Alt+Shift+`) jumps to unread completions first, then marks; the mark shortcuts are unbound by default and can be assigned here or under Settings → General → Shortcuts by searching “Session marks”.',
+  'config.hint': 'Mark sessions from the sidebar row menu or hover flag; completed background sessions appear in the lower-left attention dock. Alt+~ jumps to unread completions first, then marks; marking the current session defaults to Ctrl+Alt+M and can be changed here or under Settings → General → Shortcuts by searching “Session marks”.',
   'config.includeSubagents': 'Include sessions other than the main session',
   'config.includeSubagentsHint': 'Off: only main sessions count as completed. On: subagent / team-member sessions also enter the attention dock when they finish in the background.',
   'config.showRowButton': 'Show the mark button when hovering a session row',
