@@ -38,7 +38,7 @@ import {
   createPresetSwitch,
   createPresetToast,
 } from './model-presets/view.js';
-import { SM_NS } from './session-marks/constants.js';
+import { SM_NS, SM_TOGGLE_ID } from './session-marks/constants.js';
 import { SM_CSS } from './session-marks/styles.js';
 import { marksEn, marksZh } from './session-marks/locales.js';
 import { createSessionMarks } from './session-marks/controller.js';
@@ -502,6 +502,7 @@ export function createClientModule(React) {
               return [{
                 id: 'toggle',
                 label: marksT(marked ? 'menu.unmark' : 'menu.mark'),
+                commandId: SM_TOGGLE_ID,
                 icon: { key: 'nav-history.session-mark' },
                 run: () => { marks.toggle(target.sessionId); },
               }];

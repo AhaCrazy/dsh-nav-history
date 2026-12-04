@@ -8984,6 +8984,7 @@ window.__ModuleLoader__.load({
                 return [{
                   id: 'toggle',
                   label: marksT(marked ? 'menu.unmark' : 'menu.mark'),
+                  commandId: SM_TOGGLE_ID,
                   icon: { key: 'nav-history.session-mark' },
                   run: () => { marks.toggle(target.sessionId); },
                 }];

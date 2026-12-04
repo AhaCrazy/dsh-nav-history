@@ -722,6 +722,7 @@ test('session marks toggle from the native session menu and row, cycle with shor
   assert.equal(contribution.order, 50, 'the mark row sits above Pin');
   const menuActions = contribution.resolve({ sessionId: 's2', displayTitle: 'Session Two' });
   assert.equal(menuActions[0].label, 'menu.mark');
+  assert.equal(menuActions[0].commandId, 'nav-history.marks.toggle', 'the native menu shows the live mark shortcut');
   assert.deepEqual(menuActions[0].icon, { key: 'nav-history.session-mark' });
   menuActions[0].run();
   assert.deepEqual(JSON.parse(storage.get('dsh.nav-history.marks.v1')).ids, ['s2']);
