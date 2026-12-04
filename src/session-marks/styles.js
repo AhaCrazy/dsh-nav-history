@@ -4,7 +4,8 @@ const SM_CSS = `
     display: flex;
     flex-direction: column;
     gap: 12px;
-    max-width: 720px;
+    width: 100%;
+    box-sizing: border-box;
   }
   .smk-card {
     display: flex;
@@ -276,13 +277,13 @@ const SM_CSS = `
     gap: 2px;
     padding: 3px;
     border: 1px solid var(--dsw-alias-border-l1);
-    border-radius: 9px;
+    border-radius: 999px;
     background: var(--dsw-alias-bg-layer-2);
   }
   .smk-anchor-option {
     appearance: none;
     border: 0;
-    border-radius: 6px;
+    border-radius: 999px;
     padding: 4px 10px;
     background: none;
     color: var(--dsw-alias-label-secondary);
@@ -295,9 +296,11 @@ const SM_CSS = `
     background: var(--dsw-alias-interactive-bg-hover);
   }
   .smk-anchor-option.is-active {
-    background: var(--dsw-alias-bg-layer-3, var(--dsw-alias-bg-layer-2));
-    color: var(--dsw-alias-label-primary);
-    box-shadow: var(--dsw-elevation-inset, none);
+    background: var(--dsw-alias-brand-primary);
+    color: var(--dsw-alias-label-primary-foreground);
+  }
+  .smk-anchor-option.is-active:hover {
+    background: var(--dsw-alias-brand-primary);
   }
   .smk-anchor-option:focus-visible {
     outline: 2px solid var(--dsw-alias-brand-primary);
