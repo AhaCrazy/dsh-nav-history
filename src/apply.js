@@ -35,6 +35,7 @@ import { orderedPresetSlots } from './model-presets/engine.js';
 import {
   createPresetMenuSection,
   createPresetSettingsBlock,
+  createPresetSwitch,
   createPresetToast,
 } from './model-presets/view.js';
 import { SM_NS } from './session-marks/constants.js';
@@ -207,7 +208,7 @@ export function createClientModule(React) {
     const PresetMenu = createToolGate(React, PresetMenuSurface, presetsGate);
     const PresetToastSurface = createPresetToast(React, presets);
     const PresetToast = createToolGate(React, PresetToastSurface, presetsGate);
-    const MarkSettings = createSessionMarksSettings(React, marks, marksT);
+    const MarkSettings = createSessionMarksSettings(React, marks, marksT, createPresetSwitch(React));
     const MarkMenuIcon = createSessionMarkMenuIcon(React);
     const MarkRowButton = createToolGate(React, createSessionMarkRowButton(React, marks, marksT), marksGate);
     const MarkIndicator = createToolGate(React, createSessionMarkIndicator(React, marks, marksT), marksGate);

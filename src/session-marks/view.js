@@ -10,15 +10,27 @@ function useMarked(React, controller, sessionId) {
   return marked;
 }
 
-/** The tool page: current-session toggle, marked list, clear. */
-function createSessionMarksSettings(React, controller, t) {
+/** The tool page: completion switch, current-session toggle, marked list, shortcuts. */
+function createSessionMarksSettings(React, controller, t, SwitchComponent) {
   const h = React.createElement;
+  const Switch = typeof SwitchComponent === 'function'
+    ? SwitchComponent
+    : function EmptySwitch() { return null; };
+  const shortcutLabelKeys = {
+    'nav-history.marks.toggle': 'shortcut.toggle',
+    'nav-history.marks.next': 'shortcut.next',
+    'nav-history.marks.prev': 'shortcut.prev',
+    'nav-history.marks.attention': 'shortcut.attention',
+  };
 
   return function SessionMarksSettings(props) {
     const tr = props && typeof props.t === 'function' ? props.t : t;
     const [, bump] = React.useState(0);
     const [confirming, setConfirming] = React.useState(false);
+    const [recording, setRecording] = React.useState(null);
+    const [recordError, setRecordError] = React.useState('');
     React.useEffect(() => controller.subscribe(() => bump((value) => value + 1)), []);
+    React.useEffect(() => controller.subscribeShortcuts(() => bump((value) => value + 1)), []);
 
     React.useEffect(() => {
       if (!confirming) return undefined;
@@ -26,10 +38,77 @@ function createSessionMarksSettings(React, controller, t) {
       return () => clearTimeout(timer);
     }, [confirming]);
 
+    React.useEffect(() => {
+      if (recording === null) return undefined;
+      const commandId = recording;
+      const stop = () => {
+        setRecording(null);
+        setRecordError('');
+      };
+      controller.beginShortcutRecording();
+      const onKeyDown = (event) => {
+        if (!event || typeof event !== 'object') return;
+        const code = typeof event.code === 'string' ? event.code : '';
+        if (event.key === 'Escape') {
+          if (event.preventDefault) event.preventDefault();
+          if (event.stopPropagation) event.stopPropagation();
+          stop();
+          return;
+        }
+        if (!code || /^(Control|Alt|Shift|Meta)(Left|Right)$/.test(code)) return;
+        if (event.isComposing || event.defaultPrevented) return;
+        if (event.preventDefault) event.preventDefault();
+        if (event.stopPropagation) event.stopPropagation();
+        const modifiers = [];
+        if (event.ctrlKey) modifiers.push('control');
+        if (event.altKey) modifiers.push('alt');
+        if (event.shiftKey) modifiers.push('shift');
+        if (event.metaKey) modifiers.push('meta');
+        if (modifiers.length === 0) {
+          setRecordError(tr('shortcut.needModifier'));
+          return;
+        }
+        const info = controller.describeShortcut({ code, modifiers });
+        if (!info || !info.binding) {
+          setRecordError(tr('shortcut.unavailable'));
+          return;
+        }
+        if (info.issue) {
+          setRecordError(tr(`shortcut.issue.${info.issue}`) === `shortcut.issue.${info.issue}`
+            ? tr('shortcut.issue')
+            : tr(`shortcut.issue.${info.issue}`));
+          return;
+        }
+        const conflicts = Array.isArray(info.conflicts) ? info.conflicts : [];
+        if (conflicts.length > 0) {
+          setRecordError(String(tr('shortcut.conflict')).replace('{names}', conflicts.join(', ')));
+          return;
+        }
+        stop();
+        const task = controller.setShortcut(commandId, info.binding);
+        if (task && typeof task.then === 'function') {
+          task.then((result) => {
+            if (!result || result.status !== 'saved') controller.notify(tr('shortcut.failed'));
+          }, () => controller.notify(tr('shortcut.failed')));
+        }
+      };
+      const onBlur = () => stop();
+      const dom = typeof document !== 'undefined' ? document : null;
+      const win = typeof window !== 'undefined' ? window : null;
+      if (dom && typeof dom.addEventListener === 'function') dom.addEventListener('keydown', onKeyDown, true);
+      if (win && typeof win.addEventListener === 'function') win.addEventListener('blur', onBlur);
+      return () => {
+        if (dom && typeof dom.removeEventListener === 'function') dom.removeEventListener('keydown', onKeyDown, true);
+        if (win && typeof win.removeEventListener === 'function') win.removeEventListener('blur', onBlur);
+        controller.endShortcutRecording();
+      };
+    }, [recording]);
+
     const entries = controller.entries();
     const currentId = controller.currentSessionId();
     const currentMarked = currentId !== null && controller.isMarked(currentId);
     const countText = String(tr('config.count')).replace('{count}', String(entries.length));
+    const includeSubagents = controller.includeSubagents();
 
     const toggleCurrent = () => {
       if (currentId === null) {
@@ -78,8 +157,68 @@ function createSessionMarksSettings(React, controller, t) {
       }, '✕'),
     ]));
 
+    const shortcutRows = controller.shortcutEntries().map((entry) => {
+      const isRecording = recording === entry.id;
+      const keys = Array.isArray(entry.keys) ? entry.keys.join('') : '';
+      const bound = keys !== '' || entry.binding !== null;
+      const children = [
+        h('button', {
+          key: 'keys',
+          type: 'button',
+          className: `dmp-key${isRecording ? ' dmp-key-recording' : ''}`,
+          title: isRecording ? tr('shortcut.recordingHint') : tr('shortcut.record'),
+          'aria-label': tr('shortcut.record'),
+          'aria-pressed': isRecording ? 'true' : undefined,
+          onClick: () => {
+            setRecordError('');
+            setRecording(isRecording ? null : entry.id);
+          },
+        }, isRecording ? tr('shortcut.recording') : (keys !== '' ? keys : (bound ? tr('shortcut.bound') : tr('shortcut.unbound')))),
+      ];
+      if (bound && !isRecording) {
+        children.push(h('button', {
+          key: 'clear',
+          type: 'button',
+          className: 'dmp-icon-btn',
+          title: tr('shortcut.clear'),
+          'aria-label': tr('shortcut.clear'),
+          onClick: () => {
+            const task = controller.clearShortcut(entry.id);
+            if (task && typeof task.catch === 'function') task.catch(() => {});
+          },
+        }, '✕'));
+      }
+      if (entry.modified && !isRecording) {
+        children.push(h('button', {
+          key: 'reset',
+          type: 'button',
+          className: 'dmp-icon-btn',
+          title: tr('shortcut.reset'),
+          'aria-label': tr('shortcut.reset'),
+          onClick: () => {
+            const task = controller.resetShortcut(entry.id);
+            if (task && typeof task.catch === 'function') task.catch(() => {});
+          },
+        }, '↺'));
+      }
+      return h('div', { key: entry.id, className: 'dmp-cfg-row smk-shortcut-row' }, [
+        h('span', { key: 'label', className: 'dmp-cfg-label' }, tr(shortcutLabelKeys[entry.id] || 'config.shortcuts')),
+        h('span', { key: 'keys', className: 'dmp-shortcut' }, children),
+      ]);
+    });
+
     return h('div', { 'data-dsh-nav-history': 'session-marks' }, [
       h('p', { key: 'hint', className: 'smk-hint' }, tr('config.hint')),
+      h('div', { key: 'subagent-setting', className: 'dmp-cfg-row smk-setting-row' }, [
+        h('span', { key: 'label', className: 'dmp-cfg-label' }, tr('config.includeSubagents')),
+        h(Switch, {
+          key: 'switch',
+          checked: includeSubagents,
+          label: tr('config.includeSubagentsLabel'),
+          onChange: (value) => controller.setIncludeSubagents(value),
+        }),
+      ]),
+      h('p', { key: 'subagent-hint', className: 'dmp-hint' }, tr('config.includeSubagentsHint')),
       h('div', { key: 'actions', className: 'smk-actions' }, [
         h('button', {
           key: 'toggle',
@@ -99,6 +238,12 @@ function createSessionMarksSettings(React, controller, t) {
       entries.length === 0
         ? h('p', { key: 'empty', className: 'dmp-hint' }, tr('config.empty'))
         : h('div', { key: 'list', className: 'dmp-cfg-list' }, rows),
+      h('div', { key: 'shortcuts', className: 'dmp-section smk-shortcuts' }, [
+        h('div', { key: 'head', className: 'dmp-head' }, tr('config.shortcuts')),
+        h('p', { key: 'hint', className: 'dmp-hint' }, tr('config.shortcutHint')),
+        ...shortcutRows,
+        recordError ? h('p', { key: 'error', className: 'dmp-error', role: 'status' }, recordError) : null,
+      ]),
     ]);
   };
 }

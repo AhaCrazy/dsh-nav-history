@@ -8,7 +8,7 @@
 import { SM_MAX_MARKS, SM_VERSION } from './constants.js';
 
 function markEmptyState() {
-  return { version: SM_VERSION, ids: [] };
+  return { version: SM_VERSION, ids: [], includeSubagents: false };
 }
 
 function normalizeMarkState(raw) {
@@ -24,7 +24,11 @@ function normalizeMarkState(raw) {
     ids.push(id);
     if (ids.length >= SM_MAX_MARKS) break;
   }
-  return { version: SM_VERSION, ids };
+  return {
+    version: SM_VERSION,
+    ids,
+    includeSubagents: raw.includeSubagents === true,
+  };
 }
 
 function hasMark(state, sessionId) {

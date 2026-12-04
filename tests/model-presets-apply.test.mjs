@@ -161,11 +161,12 @@ function makeContext(initial) {
       subagentAddress: () => undefined,
       list: {
         getSnapshot: () => ({
-          ids: ['s1', 's2', 's3'],
+          ids: ['s1', 's2', 's3', 'sub1'],
           byId: {
             s1: { displayTitle: 'Session One', cwd: 'C:/one' },
             s2: { displayTitle: 'Session Two', cwd: 'C:/two' },
             s3: { displayTitle: 'Session Three', cwd: 'C:/three' },
+            sub1: { displayTitle: 'Subagent One', cwd: 'C:/sub', origin: 'subagent' },
           },
         }),
         subscribe: () => () => {},
@@ -765,4 +766,38 @@ test('attention cycles unread completed sessions first and renders the HUD', () 
   assert.equal(hud[1]['data-dsh-nav-history'], 'attention-hud');
   const count = findAll(hud, (node) => Array.isArray(node) && node[1] && node[1].className === 'smk-attn-count')[0];
   assert.equal(count[2], '2');
+});
+
+test('session marks settings expose shortcut controls and filter subagent completions', () => {
+  resetStorage();
+  const harness = applyBundle();
+  harness.setStatuses(new Map([
+    ['s2', { completionUnread: true }],
+    ['sub1', { completionUnread: true }],
+  ]));
+  const config = harness.registeredSlots.find((item) => item.options.name === 'plugins.bundle.config');
+  const page = config.component({ view: 'page', initialView: { kind: 'tool', id: 'session-marks' } });
+  const settingsNode = findAll(
+    page,
+    (node) => typeof node[0] === 'function' && node[1] && node[1].toolId === 'session-marks',
+  )[0];
+  const settings = renderNode(settingsNode);
+
+  const chips = findAll(settings, (node) => Array.isArray(node) && node[1] && String(node[1].className || '').includes('dmp-key'));
+  assert.equal(chips.length, 4, 'all four mark commands appear in the plugin page');
+  const labels = findAll(settings, (node) => Array.isArray(node) && node[1] && node[1].className === 'dmp-cfg-label')
+    .map((node) => node[2]);
+  assert.ok(labels.includes('shortcut.toggle'));
+  assert.ok(labels.includes('shortcut.attention'));
+
+  const hudSlot = harness.registeredSlots.find((item) => item.options.id === 'nav-history.session-marks.attention');
+  const countOf = (tree) => findAll(tree, (node) => Array.isArray(node) && node[1] && node[1].className === 'smk-attn-count')[0][2];
+  assert.equal(countOf(renderComponent(hudSlot.component, {})), '1', 'subagent completions are excluded by default');
+
+  const switchNode = findAll(settings, (node) => typeof node[0] === 'function' && node[1] && node[1].onChange && node[1].label)[0];
+  const renderedSwitch = renderNode(switchNode);
+  assert.equal(renderedSwitch[1]['aria-checked'], false);
+  renderedSwitch[1].onClick();
+  assert.equal(JSON.parse(storage.get('dsh.nav-history.marks.v1')).includeSubagents, true);
+  assert.equal(countOf(renderComponent(hudSlot.component, {})), '2', 'the switch includes subagent completions');
 });

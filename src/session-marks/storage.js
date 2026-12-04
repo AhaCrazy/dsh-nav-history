@@ -16,7 +16,11 @@ function loadMarkState() {
 function saveMarkState(state) {
   try {
     if (typeof localStorage === 'undefined') return;
-    localStorage.setItem(SM_STORE_KEY, JSON.stringify({ version: 1, ids: state.ids }));
+    localStorage.setItem(SM_STORE_KEY, JSON.stringify({
+      version: 1,
+      ids: state.ids,
+      includeSubagents: state.includeSubagents === true,
+    }));
   } catch (error) {
     /* quota/privacy mode: marks stay in memory only */
   }

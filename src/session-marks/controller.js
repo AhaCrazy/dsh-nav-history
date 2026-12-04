@@ -3,7 +3,7 @@
  * list, resolves titles and the visible session order from the host services,
  * and performs the actual session switch through `uiWorkspace.openSession`.
  */
-import { SM_TOAST_MS } from './constants.js';
+import { SM_SHORTCUT_IDS, SM_TOAST_MS } from './constants.js';
 import { loadMarkState, saveMarkState } from './storage.js';
 import {
   addMark,
@@ -70,17 +70,20 @@ function createSessionMarks(options) {
   }
 
   function titleOf(sessionId) {
-    const list = sessionList();
-    const summary = list && list.byId ? list.byId[sessionId] : null;
+    const summary = summaryOf(sessionId);
     if (!summary) return '';
     if (typeof summary.displayTitle === 'string' && summary.displayTitle !== '') return summary.displayTitle;
     if (typeof summary.title === 'string' && summary.title !== '') return summary.title;
     return '';
   }
 
-  function cwdOf(sessionId) {
+  function summaryOf(sessionId) {
     const list = sessionList();
-    const summary = list && list.byId ? list.byId[sessionId] : null;
+    return list && list.byId ? list.byId[sessionId] : null;
+  }
+
+  function cwdOf(sessionId) {
+    const summary = summaryOf(sessionId);
     return summary && typeof summary.cwd === 'string' ? summary.cwd : '';
   }
 
@@ -118,7 +121,10 @@ function createSessionMarks(options) {
     return sessionIds
       .filter((sessionId) => {
         const status = statuses.get(sessionId);
-        return status && status.completionUnread === true;
+        if (!status || status.completionUnread !== true) return false;
+        if (state.includeSubagents === true) return true;
+        const summary = summaryOf(sessionId);
+        return !(summary && summary.origin === 'subagent');
       })
       .map((sessionId) => ({
         sessionId,
@@ -150,7 +156,12 @@ function createSessionMarks(options) {
   }
 
   function getSnapshot() {
-    return { version: 1, ids: state.ids.slice(), entries: entries() };
+    return {
+      version: 1,
+      ids: state.ids.slice(),
+      includeSubagents: state.includeSubagents === true,
+      entries: entries(),
+    };
   }
 
   function isMarked(sessionId) {
@@ -184,6 +195,15 @@ function createSessionMarks(options) {
     const next = clearMarks(state);
     if (next === state) return false;
     state = next;
+    persist();
+    publish();
+    return true;
+  }
+
+  function setIncludeSubagents(value) {
+    const enabled = value === true;
+    if (state.includeSubagents === enabled) return false;
+    state = { ...state, includeSubagents: enabled };
     persist();
     publish();
     return true;
@@ -243,6 +263,111 @@ function createSessionMarks(options) {
     publish();
   }
 
+  function shortcutsService() {
+    const shortcuts = service('shortcuts');
+    return shortcuts && typeof shortcuts.edit === 'function' ? shortcuts : null;
+  }
+
+  function shortcutCatalogRows() {
+    const shortcuts = shortcutsService();
+    if (!shortcuts || !shortcuts.catalog || typeof shortcuts.catalog.getSnapshot !== 'function') return [];
+    try {
+      const rows = shortcuts.catalog.getSnapshot();
+      return Array.isArray(rows) ? rows : [];
+    } catch (error) {
+      return [];
+    }
+  }
+
+  /** Current effective binding of one marks command, with a stable placeholder. */
+  function shortcutEntry(id) {
+    const row = shortcutCatalogRows().find((item) => item && item.id === id);
+    return {
+      id,
+      binding: row ? (row.binding === undefined ? null : row.binding) : null,
+      keys: row && Array.isArray(row.keys) ? row.keys : [],
+      modified: Boolean(row && row.modified),
+    };
+  }
+
+  function shortcutEntries() {
+    return SM_SHORTCUT_IDS.map((id) => shortcutEntry(id));
+  }
+
+  function subscribeShortcuts(listener) {
+    const shortcuts = shortcutsService();
+    if (!shortcuts || !shortcuts.catalog || typeof shortcuts.catalog.subscribe !== 'function') return () => {};
+    try {
+      return shortcuts.catalog.subscribe(listener);
+    } catch (error) {
+      return () => {};
+    }
+  }
+
+  function describeShortcut(binding) {
+    const shortcuts = shortcutsService();
+    if (!shortcuts || typeof shortcuts.describeBinding !== 'function') return null;
+    try {
+      return shortcuts.describeBinding(binding);
+    } catch (error) {
+      return null;
+    }
+  }
+
+  async function editShortcut(edit) {
+    const shortcuts = shortcutsService();
+    if (!shortcuts || typeof shortcuts.edit !== 'function') return { status: 'unavailable' };
+    let revision = null;
+    try {
+      revision = shortcuts.config.getSnapshot().revision;
+    } catch (error) {
+      revision = null;
+    }
+    if (!revision) return { status: 'not-ready' };
+    try {
+      return await shortcuts.edit(edit, revision);
+    } catch (error) {
+      return { status: 'write-failed', error: String(error) };
+    }
+  }
+
+  function setShortcut(id, binding) {
+    if (!SM_SHORTCUT_IDS.includes(id)) return Promise.resolve({ status: 'unavailable' });
+    return editShortcut({ type: 'set', id, binding });
+  }
+
+  function clearShortcut(id) {
+    return setShortcut(id, null);
+  }
+
+  /** Drop the override so a command returns to its registered default. */
+  function resetShortcut(id) {
+    if (!SM_SHORTCUT_IDS.includes(id)) return Promise.resolve({ status: 'unavailable' });
+    return editShortcut({ type: 'reset', id });
+  }
+
+  function beginShortcutRecording() {
+    const shortcuts = shortcutsService();
+    if (!shortcuts || typeof shortcuts.recording !== 'function') return;
+    try {
+      const task = shortcuts.recording(true);
+      if (task && typeof task.catch === 'function') task.catch(() => {});
+    } catch (error) {
+      /* web builds and older hosts keep recording local-only */
+    }
+  }
+
+  function endShortcutRecording() {
+    const shortcuts = shortcutsService();
+    if (!shortcuts || typeof shortcuts.recording !== 'function') return;
+    try {
+      const task = shortcuts.recording(false);
+      if (task && typeof task.catch === 'function') task.catch(() => {});
+    } catch (error) {
+      /* ignore */
+    }
+  }
+
   function dispose() {
     if (stopStatus !== null) {
       try {
@@ -269,11 +394,21 @@ function createSessionMarks(options) {
     isMarked,
     toggle,
     clear,
+    setIncludeSubagents,
+    includeSubagents: () => state.includeSubagents === true,
     open,
     cycle,
     cycleAttention,
     notify,
     getToast,
+    shortcutEntries,
+    subscribeShortcuts,
+    describeShortcut,
+    setShortcut,
+    clearShortcut,
+    resetShortcut,
+    beginShortcutRecording,
+    endShortcutRecording,
     subscribe,
     refresh,
     dispose,

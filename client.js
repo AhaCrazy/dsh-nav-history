@@ -6296,6 +6296,7 @@ window.__ModuleLoader__.load({
   const SM_NEXT_ID = 'nav-history.marks.next';
   const SM_PREV_ID = 'nav-history.marks.prev';
   const SM_ATTENTION_ID = 'nav-history.marks.attention';
+  const SM_SHORTCUT_IDS = [SM_TOGGLE_ID, SM_NEXT_ID, SM_PREV_ID, SM_ATTENTION_ID];
   const SM_REGIONS = ['page', 'editable'];
   const SM_TOAST_MS = 1800;
 
@@ -6308,7 +6309,7 @@ window.__ModuleLoader__.load({
    */
 
   function markEmptyState() {
-    return { version: SM_VERSION, ids: [] };
+    return { version: SM_VERSION, ids: [], includeSubagents: false };
   }
 
   function normalizeMarkState(raw) {
@@ -6324,7 +6325,11 @@ window.__ModuleLoader__.load({
       ids.push(id);
       if (ids.length >= SM_MAX_MARKS) break;
     }
-    return { version: SM_VERSION, ids };
+    return {
+      version: SM_VERSION,
+      ids,
+      includeSubagents: raw.includeSubagents === true,
+    };
   }
 
   function hasMark(state, sessionId) {
@@ -6403,7 +6408,11 @@ window.__ModuleLoader__.load({
   function saveMarkState(state) {
     try {
       if (typeof localStorage === 'undefined') return;
-      localStorage.setItem(SM_STORE_KEY, JSON.stringify({ version: 1, ids: state.ids }));
+      localStorage.setItem(SM_STORE_KEY, JSON.stringify({
+        version: 1,
+        ids: state.ids,
+        includeSubagents: state.includeSubagents === true,
+      }));
     } catch (error) {
       /* quota/privacy mode: marks stay in memory only */
     }
@@ -6429,6 +6438,23 @@ window.__ModuleLoader__.load({
     'row.marked': '已标记会话',
 
     'config.hint': '在侧栏会话行的「…」菜单或悬停旗帜上标记会话；后台跑完的会话会出现在左下角关注角标里。默认 Alt+~（即 Alt+Shift+`）会先跳未读完成、再跳标记会话；标记快捷键默认未绑定，可在「设置 → 通用 → 快捷键」中搜索「会话标记」后自行绑定。',
+    'config.includeSubagents': '包含主会话之外的会话',
+    'config.includeSubagentsHint': '关闭时只统计主会话的完成状态；开启后子会话 / 成员会话在后台完成时也会进入关注角标。',
+    'config.shortcuts': '快捷键',
+    'config.shortcutHint': '点按键胶囊开始录制；Esc 取消。这里修改的是插件自己的命令，与「设置 → 通用 → 快捷键」同步。',
+    'config.includeSubagentsLabel': '收集完成状态时包含子会话 / 成员会话',
+    'shortcut.record': '点击录制快捷键',
+    'shortcut.recording': '按下组合键…',
+    'shortcut.recordingHint': '按 Esc 取消',
+    'shortcut.unbound': '未绑定',
+    'shortcut.bound': '已绑定',
+    'shortcut.clear': '清除快捷键',
+    'shortcut.reset': '恢复默认快捷键',
+    'shortcut.needModifier': '需要至少一个修饰键（Ctrl / Alt / Shift）',
+    'shortcut.unavailable': '这个组合键当前不可用',
+    'shortcut.issue': '这个组合键不可用',
+    'shortcut.conflict': '与 {names} 冲突',
+    'shortcut.failed': '快捷键保存失败',
     'config.empty': '还没有标记任何会话。',
     'config.markCurrent': '标记当前会话',
     'config.unmarkCurrent': '取消标记当前会话',
@@ -6464,7 +6490,24 @@ window.__ModuleLoader__.load({
     'row.unmark': 'Unmark session',
     'row.marked': 'Marked session',
 
-    'config.hint': 'Mark sessions from the sidebar row menu or hover flag; completed background sessions appear in the lower-left attention dock. Alt+~ (Alt+Shift+`) jumps to unread completions first, then marks; the three mark shortcuts are unbound by default and can be assigned under Settings → General → Shortcuts by searching “Session marks”.',
+    'config.hint': 'Mark sessions from the sidebar row menu or hover flag; completed background sessions appear in the lower-left attention dock. Alt+~ (Alt+Shift+`) jumps to unread completions first, then marks; the mark shortcuts are unbound by default and can be assigned here or under Settings → General → Shortcuts by searching “Session marks”.',
+    'config.includeSubagents': 'Include sessions other than the main session',
+    'config.includeSubagentsHint': 'Off: only main sessions count as completed. On: subagent / team-member sessions also enter the attention dock when they finish in the background.',
+    'config.shortcuts': 'Shortcuts',
+    'config.shortcutHint': 'Click a key chip to record; Esc cancels. These are the plugin’s own commands and stay in sync with Settings → General → Shortcuts.',
+    'config.includeSubagentsLabel': 'Include subagent / member sessions in completion collection',
+    'shortcut.record': 'Record shortcut',
+    'shortcut.recording': 'Press keys…',
+    'shortcut.recordingHint': 'Press Esc to cancel',
+    'shortcut.unbound': 'Unbound',
+    'shortcut.bound': 'Bound',
+    'shortcut.clear': 'Clear shortcut',
+    'shortcut.reset': 'Restore default shortcut',
+    'shortcut.needModifier': 'Hold at least one modifier (Ctrl / Alt / Shift)',
+    'shortcut.unavailable': 'That chord is unavailable',
+    'shortcut.issue': 'That chord is unavailable',
+    'shortcut.conflict': 'Conflicts with {names}',
+    'shortcut.failed': 'Could not save the shortcut',
     'config.empty': 'No marked sessions yet.',
     'config.markCurrent': 'Mark current session',
     'config.unmarkCurrent': 'Unmark current session',
@@ -6749,17 +6792,20 @@ window.__ModuleLoader__.load({
     }
 
     function titleOf(sessionId) {
-      const list = sessionList();
-      const summary = list && list.byId ? list.byId[sessionId] : null;
+      const summary = summaryOf(sessionId);
       if (!summary) return '';
       if (typeof summary.displayTitle === 'string' && summary.displayTitle !== '') return summary.displayTitle;
       if (typeof summary.title === 'string' && summary.title !== '') return summary.title;
       return '';
     }
 
-    function cwdOf(sessionId) {
+    function summaryOf(sessionId) {
       const list = sessionList();
-      const summary = list && list.byId ? list.byId[sessionId] : null;
+      return list && list.byId ? list.byId[sessionId] : null;
+    }
+
+    function cwdOf(sessionId) {
+      const summary = summaryOf(sessionId);
       return summary && typeof summary.cwd === 'string' ? summary.cwd : '';
     }
 
@@ -6797,7 +6843,10 @@ window.__ModuleLoader__.load({
       return sessionIds
         .filter((sessionId) => {
           const status = statuses.get(sessionId);
-          return status && status.completionUnread === true;
+          if (!status || status.completionUnread !== true) return false;
+          if (state.includeSubagents === true) return true;
+          const summary = summaryOf(sessionId);
+          return !(summary && summary.origin === 'subagent');
         })
         .map((sessionId) => ({
           sessionId,
@@ -6829,7 +6878,12 @@ window.__ModuleLoader__.load({
     }
 
     function getSnapshot() {
-      return { version: 1, ids: state.ids.slice(), entries: entries() };
+      return {
+        version: 1,
+        ids: state.ids.slice(),
+        includeSubagents: state.includeSubagents === true,
+        entries: entries(),
+      };
     }
 
     function isMarked(sessionId) {
@@ -6863,6 +6917,15 @@ window.__ModuleLoader__.load({
       const next = clearMarks(state);
       if (next === state) return false;
       state = next;
+      persist();
+      publish();
+      return true;
+    }
+
+    function setIncludeSubagents(value) {
+      const enabled = value === true;
+      if (state.includeSubagents === enabled) return false;
+      state = { ...state, includeSubagents: enabled };
       persist();
       publish();
       return true;
@@ -6922,6 +6985,111 @@ window.__ModuleLoader__.load({
       publish();
     }
 
+    function shortcutsService() {
+      const shortcuts = service('shortcuts');
+      return shortcuts && typeof shortcuts.edit === 'function' ? shortcuts : null;
+    }
+
+    function shortcutCatalogRows() {
+      const shortcuts = shortcutsService();
+      if (!shortcuts || !shortcuts.catalog || typeof shortcuts.catalog.getSnapshot !== 'function') return [];
+      try {
+        const rows = shortcuts.catalog.getSnapshot();
+        return Array.isArray(rows) ? rows : [];
+      } catch (error) {
+        return [];
+      }
+    }
+
+    /** Current effective binding of one marks command, with a stable placeholder. */
+    function shortcutEntry(id) {
+      const row = shortcutCatalogRows().find((item) => item && item.id === id);
+      return {
+        id,
+        binding: row ? (row.binding === undefined ? null : row.binding) : null,
+        keys: row && Array.isArray(row.keys) ? row.keys : [],
+        modified: Boolean(row && row.modified),
+      };
+    }
+
+    function shortcutEntries() {
+      return SM_SHORTCUT_IDS.map((id) => shortcutEntry(id));
+    }
+
+    function subscribeShortcuts(listener) {
+      const shortcuts = shortcutsService();
+      if (!shortcuts || !shortcuts.catalog || typeof shortcuts.catalog.subscribe !== 'function') return () => {};
+      try {
+        return shortcuts.catalog.subscribe(listener);
+      } catch (error) {
+        return () => {};
+      }
+    }
+
+    function describeShortcut(binding) {
+      const shortcuts = shortcutsService();
+      if (!shortcuts || typeof shortcuts.describeBinding !== 'function') return null;
+      try {
+        return shortcuts.describeBinding(binding);
+      } catch (error) {
+        return null;
+      }
+    }
+
+    async function editShortcut(edit) {
+      const shortcuts = shortcutsService();
+      if (!shortcuts || typeof shortcuts.edit !== 'function') return { status: 'unavailable' };
+      let revision = null;
+      try {
+        revision = shortcuts.config.getSnapshot().revision;
+      } catch (error) {
+        revision = null;
+      }
+      if (!revision) return { status: 'not-ready' };
+      try {
+        return await shortcuts.edit(edit, revision);
+      } catch (error) {
+        return { status: 'write-failed', error: String(error) };
+      }
+    }
+
+    function setShortcut(id, binding) {
+      if (!SM_SHORTCUT_IDS.includes(id)) return Promise.resolve({ status: 'unavailable' });
+      return editShortcut({ type: 'set', id, binding });
+    }
+
+    function clearShortcut(id) {
+      return setShortcut(id, null);
+    }
+
+    /** Drop the override so a command returns to its registered default. */
+    function resetShortcut(id) {
+      if (!SM_SHORTCUT_IDS.includes(id)) return Promise.resolve({ status: 'unavailable' });
+      return editShortcut({ type: 'reset', id });
+    }
+
+    function beginShortcutRecording() {
+      const shortcuts = shortcutsService();
+      if (!shortcuts || typeof shortcuts.recording !== 'function') return;
+      try {
+        const task = shortcuts.recording(true);
+        if (task && typeof task.catch === 'function') task.catch(() => {});
+      } catch (error) {
+        /* web builds and older hosts keep recording local-only */
+      }
+    }
+
+    function endShortcutRecording() {
+      const shortcuts = shortcutsService();
+      if (!shortcuts || typeof shortcuts.recording !== 'function') return;
+      try {
+        const task = shortcuts.recording(false);
+        if (task && typeof task.catch === 'function') task.catch(() => {});
+      } catch (error) {
+        /* ignore */
+      }
+    }
+
     function dispose() {
       if (stopStatus !== null) {
         try {
@@ -6948,11 +7116,21 @@ window.__ModuleLoader__.load({
       isMarked,
       toggle,
       clear,
+      setIncludeSubagents,
+      includeSubagents: () => state.includeSubagents === true,
       open,
       cycle,
       cycleAttention,
       notify,
       getToast,
+      shortcutEntries,
+      subscribeShortcuts,
+      describeShortcut,
+      setShortcut,
+      clearShortcut,
+      resetShortcut,
+      beginShortcutRecording,
+      endShortcutRecording,
       subscribe,
       refresh,
       dispose,
@@ -7040,15 +7218,27 @@ window.__ModuleLoader__.load({
     return marked;
   }
 
-  /** The tool page: current-session toggle, marked list, clear. */
-  function createSessionMarksSettings(React, controller, t) {
+  /** The tool page: completion switch, current-session toggle, marked list, shortcuts. */
+  function createSessionMarksSettings(React, controller, t, SwitchComponent) {
     const h = React.createElement;
+    const Switch = typeof SwitchComponent === 'function'
+      ? SwitchComponent
+      : function EmptySwitch() { return null; };
+    const shortcutLabelKeys = {
+      'nav-history.marks.toggle': 'shortcut.toggle',
+      'nav-history.marks.next': 'shortcut.next',
+      'nav-history.marks.prev': 'shortcut.prev',
+      'nav-history.marks.attention': 'shortcut.attention',
+    };
 
     return function SessionMarksSettings(props) {
       const tr = props && typeof props.t === 'function' ? props.t : t;
       const [, bump] = React.useState(0);
       const [confirming, setConfirming] = React.useState(false);
+      const [recording, setRecording] = React.useState(null);
+      const [recordError, setRecordError] = React.useState('');
       React.useEffect(() => controller.subscribe(() => bump((value) => value + 1)), []);
+      React.useEffect(() => controller.subscribeShortcuts(() => bump((value) => value + 1)), []);
 
       React.useEffect(() => {
         if (!confirming) return undefined;
@@ -7056,10 +7246,77 @@ window.__ModuleLoader__.load({
         return () => clearTimeout(timer);
       }, [confirming]);
 
+      React.useEffect(() => {
+        if (recording === null) return undefined;
+        const commandId = recording;
+        const stop = () => {
+          setRecording(null);
+          setRecordError('');
+        };
+        controller.beginShortcutRecording();
+        const onKeyDown = (event) => {
+          if (!event || typeof event !== 'object') return;
+          const code = typeof event.code === 'string' ? event.code : '';
+          if (event.key === 'Escape') {
+            if (event.preventDefault) event.preventDefault();
+            if (event.stopPropagation) event.stopPropagation();
+            stop();
+            return;
+          }
+          if (!code || /^(Control|Alt|Shift|Meta)(Left|Right)$/.test(code)) return;
+          if (event.isComposing || event.defaultPrevented) return;
+          if (event.preventDefault) event.preventDefault();
+          if (event.stopPropagation) event.stopPropagation();
+          const modifiers = [];
+          if (event.ctrlKey) modifiers.push('control');
+          if (event.altKey) modifiers.push('alt');
+          if (event.shiftKey) modifiers.push('shift');
+          if (event.metaKey) modifiers.push('meta');
+          if (modifiers.length === 0) {
+            setRecordError(tr('shortcut.needModifier'));
+            return;
+          }
+          const info = controller.describeShortcut({ code, modifiers });
+          if (!info || !info.binding) {
+            setRecordError(tr('shortcut.unavailable'));
+            return;
+          }
+          if (info.issue) {
+            setRecordError(tr(`shortcut.issue.${info.issue}`) === `shortcut.issue.${info.issue}`
+              ? tr('shortcut.issue')
+              : tr(`shortcut.issue.${info.issue}`));
+            return;
+          }
+          const conflicts = Array.isArray(info.conflicts) ? info.conflicts : [];
+          if (conflicts.length > 0) {
+            setRecordError(String(tr('shortcut.conflict')).replace('{names}', conflicts.join(', ')));
+            return;
+          }
+          stop();
+          const task = controller.setShortcut(commandId, info.binding);
+          if (task && typeof task.then === 'function') {
+            task.then((result) => {
+              if (!result || result.status !== 'saved') controller.notify(tr('shortcut.failed'));
+            }, () => controller.notify(tr('shortcut.failed')));
+          }
+        };
+        const onBlur = () => stop();
+        const dom = typeof document !== 'undefined' ? document : null;
+        const win = typeof window !== 'undefined' ? window : null;
+        if (dom && typeof dom.addEventListener === 'function') dom.addEventListener('keydown', onKeyDown, true);
+        if (win && typeof win.addEventListener === 'function') win.addEventListener('blur', onBlur);
+        return () => {
+          if (dom && typeof dom.removeEventListener === 'function') dom.removeEventListener('keydown', onKeyDown, true);
+          if (win && typeof win.removeEventListener === 'function') win.removeEventListener('blur', onBlur);
+          controller.endShortcutRecording();
+        };
+      }, [recording]);
+
       const entries = controller.entries();
       const currentId = controller.currentSessionId();
       const currentMarked = currentId !== null && controller.isMarked(currentId);
       const countText = String(tr('config.count')).replace('{count}', String(entries.length));
+      const includeSubagents = controller.includeSubagents();
 
       const toggleCurrent = () => {
         if (currentId === null) {
@@ -7108,8 +7365,68 @@ window.__ModuleLoader__.load({
         }, '✕'),
       ]));
 
+      const shortcutRows = controller.shortcutEntries().map((entry) => {
+        const isRecording = recording === entry.id;
+        const keys = Array.isArray(entry.keys) ? entry.keys.join('') : '';
+        const bound = keys !== '' || entry.binding !== null;
+        const children = [
+          h('button', {
+            key: 'keys',
+            type: 'button',
+            className: `dmp-key${isRecording ? ' dmp-key-recording' : ''}`,
+            title: isRecording ? tr('shortcut.recordingHint') : tr('shortcut.record'),
+            'aria-label': tr('shortcut.record'),
+            'aria-pressed': isRecording ? 'true' : undefined,
+            onClick: () => {
+              setRecordError('');
+              setRecording(isRecording ? null : entry.id);
+            },
+          }, isRecording ? tr('shortcut.recording') : (keys !== '' ? keys : (bound ? tr('shortcut.bound') : tr('shortcut.unbound')))),
+        ];
+        if (bound && !isRecording) {
+          children.push(h('button', {
+            key: 'clear',
+            type: 'button',
+            className: 'dmp-icon-btn',
+            title: tr('shortcut.clear'),
+            'aria-label': tr('shortcut.clear'),
+            onClick: () => {
+              const task = controller.clearShortcut(entry.id);
+              if (task && typeof task.catch === 'function') task.catch(() => {});
+            },
+          }, '✕'));
+        }
+        if (entry.modified && !isRecording) {
+          children.push(h('button', {
+            key: 'reset',
+            type: 'button',
+            className: 'dmp-icon-btn',
+            title: tr('shortcut.reset'),
+            'aria-label': tr('shortcut.reset'),
+            onClick: () => {
+              const task = controller.resetShortcut(entry.id);
+              if (task && typeof task.catch === 'function') task.catch(() => {});
+            },
+          }, '↺'));
+        }
+        return h('div', { key: entry.id, className: 'dmp-cfg-row smk-shortcut-row' }, [
+          h('span', { key: 'label', className: 'dmp-cfg-label' }, tr(shortcutLabelKeys[entry.id] || 'config.shortcuts')),
+          h('span', { key: 'keys', className: 'dmp-shortcut' }, children),
+        ]);
+      });
+
       return h('div', { 'data-dsh-nav-history': 'session-marks' }, [
         h('p', { key: 'hint', className: 'smk-hint' }, tr('config.hint')),
+        h('div', { key: 'subagent-setting', className: 'dmp-cfg-row smk-setting-row' }, [
+          h('span', { key: 'label', className: 'dmp-cfg-label' }, tr('config.includeSubagents')),
+          h(Switch, {
+            key: 'switch',
+            checked: includeSubagents,
+            label: tr('config.includeSubagentsLabel'),
+            onChange: (value) => controller.setIncludeSubagents(value),
+          }),
+        ]),
+        h('p', { key: 'subagent-hint', className: 'dmp-hint' }, tr('config.includeSubagentsHint')),
         h('div', { key: 'actions', className: 'smk-actions' }, [
           h('button', {
             key: 'toggle',
@@ -7129,6 +7446,12 @@ window.__ModuleLoader__.load({
         entries.length === 0
           ? h('p', { key: 'empty', className: 'dmp-hint' }, tr('config.empty'))
           : h('div', { key: 'list', className: 'dmp-cfg-list' }, rows),
+        h('div', { key: 'shortcuts', className: 'dmp-section smk-shortcuts' }, [
+          h('div', { key: 'head', className: 'dmp-head' }, tr('config.shortcuts')),
+          h('p', { key: 'hint', className: 'dmp-hint' }, tr('config.shortcutHint')),
+          ...shortcutRows,
+          recordError ? h('p', { key: 'error', className: 'dmp-error', role: 'status' }, recordError) : null,
+        ]),
       ]);
     };
   }
@@ -7492,7 +7815,7 @@ window.__ModuleLoader__.load({
       const PresetMenu = createToolGate(React, PresetMenuSurface, presetsGate);
       const PresetToastSurface = createPresetToast(React, presets);
       const PresetToast = createToolGate(React, PresetToastSurface, presetsGate);
-      const MarkSettings = createSessionMarksSettings(React, marks, marksT);
+      const MarkSettings = createSessionMarksSettings(React, marks, marksT, createPresetSwitch(React));
       const MarkMenuIcon = createSessionMarkMenuIcon(React);
       const MarkRowButton = createToolGate(React, createSessionMarkRowButton(React, marks, marksT), marksGate);
       const MarkIndicator = createToolGate(React, createSessionMarkIndicator(React, marks, marksT), marksGate);
