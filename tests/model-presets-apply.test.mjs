@@ -915,15 +915,10 @@ test('attention filters include running and completed sessions', () => {
     'the open panel remains visible with filters when empty');
 });
 
-test('attention anchor setting moves the dock and mirrors the whole panel', () => {
+test('attention anchor setting moves the dock between bottom-left and top-left', () => {
   resetStorage();
   const harness = applyBundle();
-  harness.setStatuses(new Map([
-    ['s1', { completionUnread: true }],
-    ['s2', { completionUnread: true }],
-    ['s3', { completionUnread: true }],
-  ]));
-  shortcut(harness, 'nav-history.marks.attention').resolve({ region: 'page' }).run();
+  harness.setStatuses(new Map([['s2', { completionUnread: true }]]));
   const config = harness.registeredSlots.find((item) => item.options.name === 'plugins.bundle.config');
   const page = config.component({ view: 'page', initialView: { kind: 'tool', id: 'session-marks' } });
   const settingsNode = findAll(
@@ -932,29 +927,13 @@ test('attention anchor setting moves the dock and mirrors the whole panel', () =
   )[0];
   const settings = renderNode(settingsNode);
   const hudSlot = harness.registeredSlots.find((item) => item.options.id === 'nav-history.session-marks.attention');
-  const panelOf = (tree) => findAll(tree, (node) => Array.isArray(node) && node[1] && node[1]['data-dsh-nav-history'] === 'attention-list')[0];
-  const badgeTexts = (panel) => findAll(panel, (node) => Array.isArray(node) && node[1] && node[1].className === 'smk-picker-badge').map((node) => node[2]);
-
-  let hud = renderComponent(hudSlot.component, {});
-  assert.equal(hud[1]['data-anchor'], 'bottom');
-  let panel = panelOf(hud);
-  assert.equal(panel[1]['data-mirror'], 'false');
-  assert.equal(panel[2][0][1].className, 'smk-picker-head');
-  assert.equal(panel[2][3][1].className, 'smk-picker-hint');
-  assert.deepEqual(badgeTexts(panel), ['1', '2', '3']);
+  assert.equal(renderComponent(hudSlot.component, {})[1]['data-anchor'], 'bottom');
 
   const anchors = findAll(settings, (node) => Array.isArray(node) && node[1] && String(node[1].className || '').split(' ').includes('smk-anchor-option'));
   assert.equal(anchors.length, 2);
   anchors[0][1].onClick();
   assert.equal(JSON.parse(storage.get('dsh.nav-history.marks.v1')).anchor, 'top');
-  hud = renderComponent(hudSlot.component, {});
-  assert.equal(hud[1]['data-anchor'], 'top');
-  panel = panelOf(hud);
-  assert.equal(panel[1]['data-mirror'], 'true');
-  assert.equal(panel[2][0][1].className, 'smk-picker-hint');
-  assert.equal(panel[2][3][1].className, 'smk-picker-head');
-  assert.deepEqual(badgeTexts(panel), ['3', '2', '1'], 'list rows are mirrored too');
-
+  assert.equal(renderComponent(hudSlot.component, {})[1]['data-anchor'], 'top');
   anchors[1][1].onClick();
   assert.equal(JSON.parse(storage.get('dsh.nav-history.marks.v1')).anchor, 'bottom');
 });

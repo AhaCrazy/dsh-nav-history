@@ -423,7 +423,6 @@ function createSessionAttentionHud(React, controller, t) {
       const onKeyDown = (event) => {
         if (!event || event.defaultPrevented || event.isComposing) return;
         const plain = !event.ctrlKey && !event.altKey && !event.metaKey;
-        const mirrored = controller.anchor() === 'top';
         if (event.key === 'Escape') {
           event.preventDefault();
           event.stopPropagation();
@@ -433,13 +432,13 @@ function createSessionAttentionHud(React, controller, t) {
         if (event.key === 'ArrowUp') {
           event.preventDefault();
           event.stopPropagation();
-          controller.moveMarkPicker(mirrored ? 1 : -1);
+          controller.moveMarkPicker(-1);
           return;
         }
         if (event.key === 'ArrowDown') {
           event.preventDefault();
           event.stopPropagation();
-          controller.moveMarkPicker(mirrored ? -1 : 1);
+          controller.moveMarkPicker(1);
           return;
         }
         if (!plain) return;
@@ -458,12 +457,10 @@ function createSessionAttentionHud(React, controller, t) {
       };
       dom.addEventListener('keydown', onKeyDown, true);
       return () => dom.removeEventListener('keydown', onKeyDown, true);
-    }, [picker ? `${picker.index}:${picker.items.length}:${controller.anchor()}` : 'closed']);
+    }, [picker ? `${picker.index}:${picker.items.length}` : 'closed']);
 
     const entries = controller.attentionEntries();
     if (entries.length === 0 && !open) return null;
-    const anchor = controller.anchor();
-    const mirrored = anchor === 'top';
     const panelItems = picker ? picker.items : [];
     const panelIndex = picker ? picker.index : 0;
     const filterRow = h('div', { key: 'filters', className: 'smk-attn-filters' }, [
@@ -486,11 +483,9 @@ function createSessionAttentionHud(React, controller, t) {
         h('span', { key: 'label' }, t('filter.completed')),
       ]),
     ]);
-    const rows = panelItems.map((entry, index) => ({ entry, index }));
-    if (mirrored) rows.reverse();
     const list = panelItems.length === 0
       ? h('div', { key: 'empty', className: 'smk-attn-empty' }, t('attn.empty'))
-      : h('div', { key: 'list', className: 'smk-picker-list', role: 'listbox' }, rows.map(({ entry, index }) => h('button', {
+      : h('div', { key: 'list', className: 'smk-picker-list', role: 'listbox' }, panelItems.map((entry, index) => h('button', {
         key: entry.sessionId,
         type: 'button',
         role: 'option',
@@ -519,17 +514,11 @@ function createSessionAttentionHud(React, controller, t) {
           title: t('picker.running'),
         }) : null,
       ])));
-    const header = h('div', { key: 'head', className: 'smk-picker-head' }, [
-      h('span', { key: 'title', className: 'smk-picker-title' }, t('picker.title')),
-      h('span', { key: 'count', className: 'smk-picker-count' }, `${panelItems.length === 0 ? 0 : panelIndex + 1}/${panelItems.length}`),
-    ]);
-    const hint = h('div', { key: 'hint', className: 'smk-picker-hint' }, t('picker.hint'));
-    const panelChildren = mirrored ? [hint, list, filterRow, header] : [header, filterRow, list, hint];
     return h('div', {
       ref: rootRef,
       className: 'smk-attn',
       style: { left: `${left}px` },
-      'data-anchor': anchor,
+      'data-anchor': controller.anchor(),
       'data-dsh-nav-history': 'attention-hud',
     }, [
       h('button', {
@@ -561,9 +550,16 @@ function createSessionAttentionHud(React, controller, t) {
         className: 'smk-attn-panel',
         role: 'dialog',
         'aria-label': t('picker.title'),
-        'data-mirror': mirrored ? 'true' : 'false',
         'data-dsh-nav-history': 'attention-list',
-      }, panelChildren) : null,
+      }, [
+        h('div', { key: 'head', className: 'smk-picker-head' }, [
+          h('span', { key: 'title', className: 'smk-picker-title' }, t('picker.title')),
+          h('span', { key: 'count', className: 'smk-picker-count' }, `${panelItems.length === 0 ? 0 : panelIndex + 1}/${panelItems.length}`),
+        ]),
+        filterRow,
+        list,
+        h('div', { key: 'hint', className: 'smk-picker-hint' }, t('picker.hint')),
+      ]) : null,
     ]);
   };
 }
