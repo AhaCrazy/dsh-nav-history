@@ -264,6 +264,7 @@ function createSessionMarks(options) {
       showRowButton: state.showRowButton !== false,
       includeRunning: state.includeRunning === true,
       includeCompleted: state.includeCompleted !== false,
+      anchor: state.anchor === 'top' ? 'top' : 'bottom',
       entries: entries(),
     };
   }
@@ -335,6 +336,15 @@ function createSessionMarks(options) {
     const enabled = value !== false;
     if (state.includeCompleted === enabled) return false;
     state = { ...state, includeCompleted: enabled };
+    persist();
+    publish();
+    return true;
+  }
+
+  function setAnchor(value) {
+    const anchor = value === 'top' ? 'top' : 'bottom';
+    if (state.anchor === anchor) return false;
+    state = { ...state, anchor };
     persist();
     publish();
     return true;
@@ -534,6 +544,8 @@ function createSessionMarks(options) {
     includeRunning: () => state.includeRunning === true,
     setIncludeCompleted,
     includeCompleted: () => state.includeCompleted !== false,
+    setAnchor,
+    anchor: () => (state.anchor === 'top' ? 'top' : 'bottom'),
     open,
     cycle,
     openMarkPicker,

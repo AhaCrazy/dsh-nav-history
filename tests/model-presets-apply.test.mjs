@@ -914,3 +914,26 @@ test('attention filters include running and completed sessions', () => {
   assert.ok(findAll(hud, (node) => Array.isArray(node) && node[1] && node[1].className === 'smk-attn-empty').length > 0,
     'the open panel remains visible with filters when empty');
 });
+
+test('attention anchor setting moves the dock between bottom-left and top-left', () => {
+  resetStorage();
+  const harness = applyBundle();
+  harness.setStatuses(new Map([['s2', { completionUnread: true }]]));
+  const config = harness.registeredSlots.find((item) => item.options.name === 'plugins.bundle.config');
+  const page = config.component({ view: 'page', initialView: { kind: 'tool', id: 'session-marks' } });
+  const settingsNode = findAll(
+    page,
+    (node) => typeof node[0] === 'function' && node[1] && node[1].toolId === 'session-marks',
+  )[0];
+  const settings = renderNode(settingsNode);
+  const hudSlot = harness.registeredSlots.find((item) => item.options.id === 'nav-history.session-marks.attention');
+  assert.equal(renderComponent(hudSlot.component, {})[1]['data-anchor'], 'bottom');
+
+  const anchors = findAll(settings, (node) => Array.isArray(node) && node[1] && String(node[1].className || '').split(' ').includes('smk-anchor-option'));
+  assert.equal(anchors.length, 2);
+  anchors[0][1].onClick();
+  assert.equal(JSON.parse(storage.get('dsh.nav-history.marks.v1')).anchor, 'top');
+  assert.equal(renderComponent(hudSlot.component, {})[1]['data-anchor'], 'top');
+  anchors[1][1].onClick();
+  assert.equal(JSON.parse(storage.get('dsh.nav-history.marks.v1')).anchor, 'bottom');
+});

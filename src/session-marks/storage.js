@@ -23,6 +23,7 @@ function saveMarkState(state) {
       showRowButton: state.showRowButton !== false,
       includeRunning: state.includeRunning === true,
       includeCompleted: state.includeCompleted !== false,
+      anchor: state.anchor === 'top' ? 'top' : 'bottom',
     }));
   } catch (error) {
     /* quota/privacy mode: marks stay in memory only */

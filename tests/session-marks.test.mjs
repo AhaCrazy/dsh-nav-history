@@ -20,6 +20,9 @@ test('normalizeMarkState keeps unique non-empty ids and caps the list', () => {
   assert.equal(normalizeMarkState(null).showRowButton, true);
   assert.equal(normalizeMarkState(null).includeRunning, false);
   assert.equal(normalizeMarkState(null).includeCompleted, true);
+  assert.equal(normalizeMarkState(null).anchor, 'bottom');
+  assert.equal(normalizeMarkState({ anchor: 'top' }).anchor, 'top');
+  assert.equal(normalizeMarkState({ anchor: 'sideways' }).anchor, 'bottom');
   assert.equal(normalizeMarkState({ showRowButton: false }).showRowButton, false);
   assert.equal(normalizeMarkState({ includeSubagents: true }).includeSubagents, true);
   assert.equal(normalizeMarkState({ includeRunning: true, includeCompleted: false }).includeRunning, true);

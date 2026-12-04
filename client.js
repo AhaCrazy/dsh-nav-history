@@ -6485,6 +6485,7 @@ window.__ModuleLoader__.load({
       showRowButton: true,
       includeRunning: false,
       includeCompleted: true,
+      anchor: 'bottom',
     };
   }
 
@@ -6508,6 +6509,7 @@ window.__ModuleLoader__.load({
       showRowButton: raw.showRowButton !== false,
       includeRunning: raw.includeRunning === true,
       includeCompleted: raw.includeCompleted !== false,
+      anchor: raw.anchor === 'top' ? 'top' : 'bottom',
     };
   }
 
@@ -6603,6 +6605,7 @@ window.__ModuleLoader__.load({
         showRowButton: state.showRowButton !== false,
         includeRunning: state.includeRunning === true,
         includeCompleted: state.includeCompleted !== false,
+        anchor: state.anchor === 'top' ? 'top' : 'bottom',
       }));
     } catch (error) {
       /* quota/privacy mode: marks stay in memory only */
@@ -6642,6 +6645,10 @@ window.__ModuleLoader__.load({
     'config.includeSubagentsHint': '关闭时只统计主会话的完成状态；开启后子会话 / 成员会话在后台完成时也会进入关注角标。',
     'config.showRowButton': '在会话行悬停时显示标记按钮',
     'config.showRowButtonHint': '关闭后仍可通过会话右键菜单标记，只是会话行悬停时不再显示旗帜按钮。',
+    'config.anchor': '关注列表按钮位置',
+    'config.anchorTop': '左上角',
+    'config.anchorBottom': '左下角',
+    'config.anchorHint': '左上角时按钮在左上方，列表向下展开；左下角时按钮在左下方，列表向上展开，两者上下镜像。',
     'config.shortcuts': '快捷键',
     'config.shortcutHint': '点按键胶囊开始录制；Esc 取消。这里修改的是插件自己的命令，与「设置 → 通用 → 快捷键」同步。「关注」以及两个标记列表命令都会打开同一个详情列表。',
     'config.includeSubagentsLabel': '收集完成状态时包含子会话 / 成员会话',
@@ -6706,6 +6713,10 @@ window.__ModuleLoader__.load({
     'config.includeSubagentsHint': 'Off: only main sessions count as completed. On: subagent / team-member sessions also enter the attention dock when they finish in the background.',
     'config.showRowButton': 'Show the mark button when hovering a session row',
     'config.showRowButtonHint': 'Off: marking stays available from the session context menu; the hover flag is hidden.',
+    'config.anchor': 'Attention list button position',
+    'config.anchorTop': 'Top left',
+    'config.anchorBottom': 'Bottom left',
+    'config.anchorHint': 'Top left anchors the button above and expands the list downward; bottom left anchors below and expands upward, mirroring the two layouts vertically.',
     'config.shortcuts': 'Shortcuts',
     'config.shortcutHint': 'Click a key chip to record; Esc cancels. These are the plugin’s own commands and stay in sync with Settings → General → Shortcuts. The attention command and both mark-list commands open the same details list.',
     'config.includeSubagentsLabel': 'Include subagent / member sessions in completion collection',
@@ -6849,6 +6860,14 @@ window.__ModuleLoader__.load({
       gap: 6px;
       pointer-events: auto;
     }
+    .smk-attn[data-anchor='top'] {
+      top: 48px;
+      bottom: auto;
+    }
+    .smk-attn[data-anchor='bottom'] {
+      bottom: 48px;
+      top: auto;
+    }
     .smk-attn-toggle {
       appearance: none;
       display: inline-flex;
@@ -6898,6 +6917,45 @@ window.__ModuleLoader__.load({
       border-radius: 12px;
       background: var(--dsw-alias-bg-layer-2);
       box-shadow: var(--dsw-elevation-prominent);
+    }
+    .smk-attn[data-anchor='top'] .smk-attn-panel {
+      top: 36px;
+      bottom: auto;
+    }
+    .smk-attn[data-anchor='bottom'] .smk-attn-panel {
+      bottom: 36px;
+      top: auto;
+    }
+    .smk-anchor-options {
+      display: inline-flex;
+      gap: 2px;
+      padding: 2px;
+      border: 1px solid var(--dsw-alias-border-l1);
+      border-radius: 8px;
+      background: var(--dsw-alias-bg-layer-1);
+    }
+    .smk-anchor-option {
+      appearance: none;
+      border: 0;
+      border-radius: 6px;
+      padding: 4px 9px;
+      background: none;
+      color: var(--dsw-alias-label-secondary);
+      font: inherit;
+      font-size: 11.5px;
+      cursor: pointer;
+    }
+    .smk-anchor-option:hover {
+      background: var(--dsw-alias-interactive-bg-hover);
+    }
+    .smk-anchor-option.is-active {
+      background: var(--dsw-alias-bg-layer-2);
+      color: var(--dsw-alias-label-primary);
+      box-shadow: var(--dsw-elevation-inset, none);
+    }
+    .smk-anchor-option:focus-visible {
+      outline: 2px solid var(--dsw-alias-brand-primary);
+      outline-offset: 1px;
     }
     .smk-attn-filters {
       display: flex;
@@ -7277,6 +7335,7 @@ window.__ModuleLoader__.load({
         showRowButton: state.showRowButton !== false,
         includeRunning: state.includeRunning === true,
         includeCompleted: state.includeCompleted !== false,
+        anchor: state.anchor === 'top' ? 'top' : 'bottom',
         entries: entries(),
       };
     }
@@ -7348,6 +7407,15 @@ window.__ModuleLoader__.load({
       const enabled = value !== false;
       if (state.includeCompleted === enabled) return false;
       state = { ...state, includeCompleted: enabled };
+      persist();
+      publish();
+      return true;
+    }
+
+    function setAnchor(value) {
+      const anchor = value === 'top' ? 'top' : 'bottom';
+      if (state.anchor === anchor) return false;
+      state = { ...state, anchor };
       persist();
       publish();
       return true;
@@ -7547,6 +7615,8 @@ window.__ModuleLoader__.load({
       includeRunning: () => state.includeRunning === true,
       setIncludeCompleted,
       includeCompleted: () => state.includeCompleted !== false,
+      setAnchor,
+      anchor: () => (state.anchor === 'top' ? 'top' : 'bottom'),
       open,
       cycle,
       openMarkPicker,
@@ -7883,6 +7953,26 @@ window.__ModuleLoader__.load({
           }),
         ]),
         h('p', { key: 'row-button-hint', className: 'dmp-hint' }, tr('config.showRowButtonHint')),
+        h('div', { key: 'anchor-setting', className: 'dmp-cfg-row smk-setting-row' }, [
+          h('span', { key: 'label', className: 'dmp-cfg-label' }, tr('config.anchor')),
+          h('span', { key: 'options', className: 'smk-anchor-options' }, [
+            h('button', {
+              key: 'top',
+              type: 'button',
+              className: `smk-anchor-option${controller.anchor() === 'top' ? ' is-active' : ''}`,
+              'aria-pressed': controller.anchor() === 'top' ? 'true' : 'false',
+              onClick: () => controller.setAnchor('top'),
+            }, tr('config.anchorTop')),
+            h('button', {
+              key: 'bottom',
+              type: 'button',
+              className: `smk-anchor-option${controller.anchor() === 'bottom' ? ' is-active' : ''}`,
+              'aria-pressed': controller.anchor() === 'bottom' ? 'true' : 'false',
+              onClick: () => controller.setAnchor('bottom'),
+            }, tr('config.anchorBottom')),
+          ]),
+        ]),
+        h('p', { key: 'anchor-hint', className: 'dmp-hint' }, tr('config.anchorHint')),
         h('div', { key: 'actions', className: 'smk-actions' }, [
           h('button', {
             key: 'toggle',
@@ -8151,6 +8241,7 @@ window.__ModuleLoader__.load({
         ref: rootRef,
         className: 'smk-attn',
         style: { left: `${left}px` },
+        'data-anchor': controller.anchor(),
         'data-dsh-nav-history': 'attention-hud',
       }, [
         h('button', {

@@ -109,6 +109,14 @@ const SM_CSS = `
     gap: 6px;
     pointer-events: auto;
   }
+  .smk-attn[data-anchor='top'] {
+    top: 48px;
+    bottom: auto;
+  }
+  .smk-attn[data-anchor='bottom'] {
+    bottom: 48px;
+    top: auto;
+  }
   .smk-attn-toggle {
     appearance: none;
     display: inline-flex;
@@ -158,6 +166,45 @@ const SM_CSS = `
     border-radius: 12px;
     background: var(--dsw-alias-bg-layer-2);
     box-shadow: var(--dsw-elevation-prominent);
+  }
+  .smk-attn[data-anchor='top'] .smk-attn-panel {
+    top: 36px;
+    bottom: auto;
+  }
+  .smk-attn[data-anchor='bottom'] .smk-attn-panel {
+    bottom: 36px;
+    top: auto;
+  }
+  .smk-anchor-options {
+    display: inline-flex;
+    gap: 2px;
+    padding: 2px;
+    border: 1px solid var(--dsw-alias-border-l1);
+    border-radius: 8px;
+    background: var(--dsw-alias-bg-layer-1);
+  }
+  .smk-anchor-option {
+    appearance: none;
+    border: 0;
+    border-radius: 6px;
+    padding: 4px 9px;
+    background: none;
+    color: var(--dsw-alias-label-secondary);
+    font: inherit;
+    font-size: 11.5px;
+    cursor: pointer;
+  }
+  .smk-anchor-option:hover {
+    background: var(--dsw-alias-interactive-bg-hover);
+  }
+  .smk-anchor-option.is-active {
+    background: var(--dsw-alias-bg-layer-2);
+    color: var(--dsw-alias-label-primary);
+    box-shadow: var(--dsw-elevation-inset, none);
+  }
+  .smk-anchor-option:focus-visible {
+    outline: 2px solid var(--dsw-alias-brand-primary);
+    outline-offset: 1px;
   }
   .smk-attn-filters {
     display: flex;

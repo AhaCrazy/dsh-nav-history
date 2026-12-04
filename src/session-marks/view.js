@@ -230,6 +230,26 @@ function createSessionMarksSettings(React, controller, t, SwitchComponent) {
         }),
       ]),
       h('p', { key: 'row-button-hint', className: 'dmp-hint' }, tr('config.showRowButtonHint')),
+      h('div', { key: 'anchor-setting', className: 'dmp-cfg-row smk-setting-row' }, [
+        h('span', { key: 'label', className: 'dmp-cfg-label' }, tr('config.anchor')),
+        h('span', { key: 'options', className: 'smk-anchor-options' }, [
+          h('button', {
+            key: 'top',
+            type: 'button',
+            className: `smk-anchor-option${controller.anchor() === 'top' ? ' is-active' : ''}`,
+            'aria-pressed': controller.anchor() === 'top' ? 'true' : 'false',
+            onClick: () => controller.setAnchor('top'),
+          }, tr('config.anchorTop')),
+          h('button', {
+            key: 'bottom',
+            type: 'button',
+            className: `smk-anchor-option${controller.anchor() === 'bottom' ? ' is-active' : ''}`,
+            'aria-pressed': controller.anchor() === 'bottom' ? 'true' : 'false',
+            onClick: () => controller.setAnchor('bottom'),
+          }, tr('config.anchorBottom')),
+        ]),
+      ]),
+      h('p', { key: 'anchor-hint', className: 'dmp-hint' }, tr('config.anchorHint')),
       h('div', { key: 'actions', className: 'smk-actions' }, [
         h('button', {
           key: 'toggle',
@@ -498,6 +518,7 @@ function createSessionAttentionHud(React, controller, t) {
       ref: rootRef,
       className: 'smk-attn',
       style: { left: `${left}px` },
+      'data-anchor': controller.anchor(),
       'data-dsh-nav-history': 'attention-hud',
     }, [
       h('button', {

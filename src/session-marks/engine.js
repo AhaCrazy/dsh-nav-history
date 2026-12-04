@@ -15,6 +15,7 @@ function markEmptyState() {
     showRowButton: true,
     includeRunning: false,
     includeCompleted: true,
+    anchor: 'bottom',
   };
 }
 
@@ -38,6 +39,7 @@ function normalizeMarkState(raw) {
     showRowButton: raw.showRowButton !== false,
     includeRunning: raw.includeRunning === true,
     includeCompleted: raw.includeCompleted !== false,
+    anchor: raw.anchor === 'top' ? 'top' : 'bottom',
   };
 }
 
