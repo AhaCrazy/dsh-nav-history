@@ -916,22 +916,25 @@ test('attention filters include running and completed sessions', () => {
 
   const hudSlot = harness.registeredSlots.find((item) => item.options.id === 'nav-history.session-marks.attention');
   let hud = renderComponent(hudSlot.component, {});
-  const inputs = () => findAll(hud, (node) => Array.isArray(node) && node[1] && node[1].type === 'checkbox');
-  assert.equal(inputs()[0][1].checked, false, 'running is excluded by default');
-  assert.equal(inputs()[1][1].checked, true, 'completed is included by default');
+  const pills = () => findAll(hud, (node) => Array.isArray(node) && node[1] && String(node[1].className || '').includes('smk-attn-filter-pill'));
+  assert.equal(pills()[0][1]['aria-pressed'], 'false', 'running is excluded by default');
+  assert.equal(pills()[1][1]['aria-pressed'], 'true', 'completed is included by default');
   assert.deepEqual(harness.bundleWindow.__dshNavHistory.marks.picker().items.map((item) => item.sessionId), ['s2']);
 
-  inputs()[0][1].onChange({ target: { checked: true } });
+  pills()[0][1].onClick();
   hud = renderComponent(hudSlot.component, {});
   assert.deepEqual(harness.bundleWindow.__dshNavHistory.marks.picker().items.map((item) => item.sessionId), ['s1', 's2']);
+  assert.equal(pills()[0][1]['aria-pressed'], 'true');
+  assert.ok(findAll(hud, (node) => Array.isArray(node) && node[1] && String(node[1].className || '').includes('smk-running-spinner')).length > 0,
+    'running rows use the DSH-style spinner');
   assert.equal(JSON.parse(storage.get('dsh.nav-history.marks.v1')).includeRunning, true);
 
-  inputs()[1][1].onChange({ target: { checked: false } });
+  pills()[1][1].onClick();
   hud = renderComponent(hudSlot.component, {});
   assert.deepEqual(harness.bundleWindow.__dshNavHistory.marks.picker().items.map((item) => item.sessionId), ['s1']);
   assert.equal(JSON.parse(storage.get('dsh.nav-history.marks.v1')).includeCompleted, false);
 
-  inputs()[0][1].onChange({ target: { checked: false } });
+  pills()[0][1].onClick();
   hud = renderComponent(hudSlot.component, {});
   assert.deepEqual(harness.bundleWindow.__dshNavHistory.marks.picker().items, []);
   assert.ok(findAll(hud, (node) => Array.isArray(node) && node[1] && node[1].className === 'smk-attn-empty').length > 0,

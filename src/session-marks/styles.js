@@ -140,18 +140,6 @@ const SM_CSS = `
     outline: 2px solid var(--dsw-alias-brand-primary);
     outline-offset: 1px;
   }
-  .smk-attn-count {
-    min-width: 15px;
-    height: 15px;
-    padding: 0 4px;
-    border-radius: 999px;
-    background: var(--dsw-alias-brand-primary);
-    color: var(--dsw-alias-label-inverse, #fff);
-    font-size: 10.5px;
-    font-weight: 600;
-    line-height: 15px;
-    text-align: center;
-  }
   .smk-attn-stat {
     display: inline-flex;
     align-items: center;
@@ -180,10 +168,7 @@ const SM_CSS = `
     flex: 0 0 auto;
   }
   .smk-attn-dot.is-completed {
-    background: var(--dsw-alias-status-success, #3fb950);
-  }
-  .smk-attn-dot.is-running {
-    border: 1.5px solid var(--dsw-alias-brand-primary);
+    background: var(--dsw-alias-state-success-primary, #3fb950);
   }
   .smk-attn-stat-marked > span:first-child {
     font-size: 11px;
@@ -254,23 +239,53 @@ const SM_CSS = `
   .smk-attn-filters {
     display: flex;
     flex-wrap: wrap;
-    gap: 4px 12px;
+    gap: 6px;
     padding: 0 12px 8px;
   }
-  .smk-attn-filter {
+  .smk-attn-filter-pill {
+    appearance: none;
     display: inline-flex;
     align-items: center;
     gap: 5px;
-    color: var(--dsw-alias-label-secondary);
-    font-size: 11.5px;
+    height: 24px;
+    padding: 0 9px;
+    border: 1px solid var(--dsw-alias-border-l1);
+    border-radius: 999px;
+    background: transparent;
+    color: var(--dsw-alias-label-tertiary);
+    font: inherit;
+    font-size: 11px;
+    line-height: 1;
     cursor: pointer;
     user-select: none;
+    transition: background 120ms ease, border-color 120ms ease, color 120ms ease;
   }
-  .smk-attn-filter input {
-    width: 13px;
-    height: 13px;
-    margin: 0;
-    accent-color: var(--dsw-alias-brand-primary);
+  .smk-attn-filter-pill:hover {
+    background: var(--dsw-alias-interactive-bg-hover);
+    color: var(--dsw-alias-label-secondary);
+  }
+  .smk-attn-filter-pill[aria-pressed='true'] {
+    background: var(--dsw-alias-interactive-bg-active);
+    border-color: var(--dsw-alias-border-l2, var(--dsw-alias-border-l1));
+    color: var(--dsw-alias-label-primary);
+  }
+  .smk-attn-filter-pill:focus-visible {
+    outline: 2px solid var(--dsw-alias-brand-primary);
+    outline-offset: 1px;
+  }
+  .smk-attn-filter-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    flex: 0 0 auto;
+    background: var(--dsw-alias-state-success-primary, #3fb950);
+  }
+  .smk-attn-filter-ring {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    flex: 0 0 auto;
+    border: 1.5px solid var(--dsw-alias-brand-primary);
   }
   .smk-attn-empty {
     padding: 12px;
@@ -289,10 +304,6 @@ const SM_CSS = `
     font-size: 13px;
     font-weight: 600;
     color: var(--dsw-alias-label-primary);
-  }
-  .smk-picker-count {
-    font-size: 11.5px;
-    color: var(--dsw-alias-label-tertiary);
   }
   .smk-picker-list {
     flex: 1 1 auto;
@@ -349,7 +360,7 @@ const SM_CSS = `
     width: 7px;
     height: 7px;
     border-radius: 50%;
-    background: var(--dsw-alias-status-success, #3fb950);
+    background: var(--dsw-alias-state-success-primary, #3fb950);
   }
   .smk-picker-mark {
     flex: 0 0 auto;
@@ -358,11 +369,51 @@ const SM_CSS = `
     line-height: 1;
   }
   .smk-picker-running {
+    display: inline-flex;
     flex: 0 0 auto;
-    width: 7px;
-    height: 7px;
-    border-radius: 50%;
-    border: 1px solid var(--dsw-alias-brand-primary);
+    align-items: center;
+    justify-content: center;
+    color: var(--dsw-alias-label-tertiary);
+  }
+  .smk-running-spinner {
+    flex: none;
+    color: var(--dsw-alias-label-tertiary);
+  }
+  .smk-running-spin {
+    transform-origin: center;
+    animation: smk-state-dot-spin 1.5s linear infinite;
+  }
+  .smk-running-track,
+  .smk-running-arc {
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 2;
+    stroke-linecap: round;
+  }
+  .smk-running-track {
+    opacity: 0.25;
+  }
+  .smk-running-arc {
+    stroke-dasharray: 12 150;
+    animation: smk-state-dot-dash 1.5s ease-in-out infinite;
+  }
+  @keyframes smk-state-dot-spin {
+    to { transform: rotate(360deg); }
+  }
+  @keyframes smk-state-dot-dash {
+    0% { stroke-dasharray: 12 150; stroke-dashoffset: 0; }
+    50% { stroke-dasharray: 24 150; stroke-dashoffset: -6; }
+    to { stroke-dasharray: 12 150; stroke-dashoffset: 0; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .smk-running-spin,
+    .smk-running-arc {
+      animation: none;
+    }
+    .smk-running-arc {
+      stroke-dasharray: 18 150;
+      stroke-dashoffset: -3;
+    }
   }
   .smk-picker-hint {
     padding: 8px 14px 11px;

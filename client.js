@@ -6668,6 +6668,8 @@ window.__ModuleLoader__.load({
 
     'filter.running': '包含进行中的会话',
     'filter.completed': '包含已完成的会话',
+    'filter.runningShort': '进行中',
+    'filter.completedShort': '已完成',
     'filter.marked': '已标记会话',
 
     'menu.mark': '标记会话',
@@ -6676,7 +6678,7 @@ window.__ModuleLoader__.load({
     'row.unmark': '取消标记会话',
     'row.marked': '已标记会话',
 
-    'config.hint': '在侧栏会话行的「…」菜单或悬停旗帜上标记会话。标记跳转命令和 Alt+~ 都会打开同一个「关注会话」详情列表：按实际显示顺序列出已标记会话（已归档会话不显示），并可在列表顶部勾选是否额外包含「进行中」和「已完成」的会话；用 ↑↓ 选择、1–9 直接打开对应行、Enter 打开、Esc 取消，确认前不会切换会话，也不会清掉其它会话的完成标记。标记当前会话默认 Ctrl+Alt+M，可在工具页或「设置 → 通用 → 快捷键」中搜索「会话标记」修改。',
+    'config.hint': '在侧栏会话行的「…」菜单或悬停旗帜上标记会话。标记跳转命令和 Alt+~ 都会打开同一个「关注会话」详情列表：按实际显示顺序列出已标记会话（已归档会话不显示），并可在列表顶部切换是否额外包含「进行中」和「已完成」的会话；用 ↑↓ 选择、1–9 直接打开对应行、Enter 打开、Esc 取消，确认前不会切换会话，也不会清掉其它会话的完成标记。标记当前会话默认 Ctrl+Alt+M，可在工具页或「设置 → 通用 → 快捷键」中搜索「会话标记」修改。',
     'config.includeSubagents': '包含主会话之外的会话',
     'config.includeSubagentsHint': '关闭时只统计主会话的完成状态；开启后子会话 / 成员会话在后台完成时也会进入关注角标。',
     'config.showRowButton': '在会话行悬停时显示标记按钮',
@@ -6738,6 +6740,8 @@ window.__ModuleLoader__.load({
 
     'filter.running': 'Include running sessions',
     'filter.completed': 'Include completed sessions',
+    'filter.runningShort': 'Running',
+    'filter.completedShort': 'Completed',
     'filter.marked': 'Marked sessions',
 
     'menu.mark': 'Mark session',
@@ -6746,7 +6750,7 @@ window.__ModuleLoader__.load({
     'row.unmark': 'Unmark session',
     'row.marked': 'Marked session',
 
-    'config.hint': 'Mark sessions from the sidebar row menu or hover flag. The mark-jump commands and Alt+~ open the same attention detail list: marked sessions in actual display order (archived sessions are hidden), with checkboxes to also include running and completed sessions; use ↑↓ to choose, 1–9 to open a numbered row, Enter to open, Esc to cancel. Nothing switches or clears another session’s completion marker until you confirm. Marking the current session defaults to Ctrl+Alt+M and can be changed here or under Settings → General → Shortcuts by searching “Session marks”.',
+    'config.hint': 'Mark sessions from the sidebar row menu or hover flag. The mark-jump commands and Alt+~ open the same attention detail list: marked sessions in actual display order (archived sessions are hidden), with pill toggles to also include running and completed sessions; running rows use the same status spinner as the DSH sidebar; use ↑↓ to choose, 1–9 to open a numbered row, Enter to open, Esc to cancel. Nothing switches or clears another session’s completion marker until you confirm. Marking the current session defaults to Ctrl+Alt+M and can be changed here or under Settings → General → Shortcuts by searching “Session marks”.',
     'config.includeSubagents': 'Include sessions other than the main session',
     'config.includeSubagentsHint': 'Off: only main sessions count as completed. On: subagent / team-member sessions also enter the attention dock when they finish in the background.',
     'config.showRowButton': 'Show the mark button when hovering a session row',
@@ -6929,18 +6933,6 @@ window.__ModuleLoader__.load({
       outline: 2px solid var(--dsw-alias-brand-primary);
       outline-offset: 1px;
     }
-    .smk-attn-count {
-      min-width: 15px;
-      height: 15px;
-      padding: 0 4px;
-      border-radius: 999px;
-      background: var(--dsw-alias-brand-primary);
-      color: var(--dsw-alias-label-inverse, #fff);
-      font-size: 10.5px;
-      font-weight: 600;
-      line-height: 15px;
-      text-align: center;
-    }
     .smk-attn-stat {
       display: inline-flex;
       align-items: center;
@@ -6969,10 +6961,7 @@ window.__ModuleLoader__.load({
       flex: 0 0 auto;
     }
     .smk-attn-dot.is-completed {
-      background: var(--dsw-alias-status-success, #3fb950);
-    }
-    .smk-attn-dot.is-running {
-      border: 1.5px solid var(--dsw-alias-brand-primary);
+      background: var(--dsw-alias-state-success-primary, #3fb950);
     }
     .smk-attn-stat-marked > span:first-child {
       font-size: 11px;
@@ -7043,23 +7032,53 @@ window.__ModuleLoader__.load({
     .smk-attn-filters {
       display: flex;
       flex-wrap: wrap;
-      gap: 4px 12px;
+      gap: 6px;
       padding: 0 12px 8px;
     }
-    .smk-attn-filter {
+    .smk-attn-filter-pill {
+      appearance: none;
       display: inline-flex;
       align-items: center;
       gap: 5px;
-      color: var(--dsw-alias-label-secondary);
-      font-size: 11.5px;
+      height: 24px;
+      padding: 0 9px;
+      border: 1px solid var(--dsw-alias-border-l1);
+      border-radius: 999px;
+      background: transparent;
+      color: var(--dsw-alias-label-tertiary);
+      font: inherit;
+      font-size: 11px;
+      line-height: 1;
       cursor: pointer;
       user-select: none;
+      transition: background 120ms ease, border-color 120ms ease, color 120ms ease;
     }
-    .smk-attn-filter input {
-      width: 13px;
-      height: 13px;
-      margin: 0;
-      accent-color: var(--dsw-alias-brand-primary);
+    .smk-attn-filter-pill:hover {
+      background: var(--dsw-alias-interactive-bg-hover);
+      color: var(--dsw-alias-label-secondary);
+    }
+    .smk-attn-filter-pill[aria-pressed='true'] {
+      background: var(--dsw-alias-interactive-bg-active);
+      border-color: var(--dsw-alias-border-l2, var(--dsw-alias-border-l1));
+      color: var(--dsw-alias-label-primary);
+    }
+    .smk-attn-filter-pill:focus-visible {
+      outline: 2px solid var(--dsw-alias-brand-primary);
+      outline-offset: 1px;
+    }
+    .smk-attn-filter-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      flex: 0 0 auto;
+      background: var(--dsw-alias-state-success-primary, #3fb950);
+    }
+    .smk-attn-filter-ring {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      flex: 0 0 auto;
+      border: 1.5px solid var(--dsw-alias-brand-primary);
     }
     .smk-attn-empty {
       padding: 12px;
@@ -7078,10 +7097,6 @@ window.__ModuleLoader__.load({
       font-size: 13px;
       font-weight: 600;
       color: var(--dsw-alias-label-primary);
-    }
-    .smk-picker-count {
-      font-size: 11.5px;
-      color: var(--dsw-alias-label-tertiary);
     }
     .smk-picker-list {
       flex: 1 1 auto;
@@ -7138,7 +7153,7 @@ window.__ModuleLoader__.load({
       width: 7px;
       height: 7px;
       border-radius: 50%;
-      background: var(--dsw-alias-status-success, #3fb950);
+      background: var(--dsw-alias-state-success-primary, #3fb950);
     }
     .smk-picker-mark {
       flex: 0 0 auto;
@@ -7147,11 +7162,51 @@ window.__ModuleLoader__.load({
       line-height: 1;
     }
     .smk-picker-running {
+      display: inline-flex;
       flex: 0 0 auto;
-      width: 7px;
-      height: 7px;
-      border-radius: 50%;
-      border: 1px solid var(--dsw-alias-brand-primary);
+      align-items: center;
+      justify-content: center;
+      color: var(--dsw-alias-label-tertiary);
+    }
+    .smk-running-spinner {
+      flex: none;
+      color: var(--dsw-alias-label-tertiary);
+    }
+    .smk-running-spin {
+      transform-origin: center;
+      animation: smk-state-dot-spin 1.5s linear infinite;
+    }
+    .smk-running-track,
+    .smk-running-arc {
+      fill: none;
+      stroke: currentColor;
+      stroke-width: 2;
+      stroke-linecap: round;
+    }
+    .smk-running-track {
+      opacity: 0.25;
+    }
+    .smk-running-arc {
+      stroke-dasharray: 12 150;
+      animation: smk-state-dot-dash 1.5s ease-in-out infinite;
+    }
+    @keyframes smk-state-dot-spin {
+      to { transform: rotate(360deg); }
+    }
+    @keyframes smk-state-dot-dash {
+      0% { stroke-dasharray: 12 150; stroke-dashoffset: 0; }
+      50% { stroke-dasharray: 24 150; stroke-dashoffset: -6; }
+      to { stroke-dasharray: 12 150; stroke-dashoffset: 0; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .smk-running-spin,
+      .smk-running-arc {
+        animation: none;
+      }
+      .smk-running-arc {
+        stroke-dasharray: 18 150;
+        stroke-dashoffset: -3;
+      }
     }
     .smk-picker-hint {
       padding: 8px 14px 11px;
@@ -8184,6 +8239,18 @@ window.__ModuleLoader__.load({
   /** Compact attention dock: the unified detail list expands above it. */
   function createSessionAttentionHud(React, controller, t) {
     const h = React.createElement;
+    const runningSpinner = (key, size) => h('svg', {
+      key,
+      className: 'smk-running-spinner',
+      'data-state': 'ongoing',
+      width: size,
+      height: size,
+      viewBox: '0 0 24 24',
+      'aria-hidden': 'true',
+    }, h('g', { key: 'motion', className: 'smk-running-spin' }, [
+      h('circle', { key: 'track', className: 'smk-running-track', cx: 12, cy: 12, r: 9.5 }),
+      h('circle', { key: 'arc', className: 'smk-running-arc', cx: 12, cy: 12, r: 9.5 }),
+    ]));
 
     return function SessionAttentionHud() {
       const [, bump] = React.useState(0);
@@ -8293,23 +8360,29 @@ window.__ModuleLoader__.load({
       const panelItems = picker ? picker.items : [];
       const panelIndex = picker ? picker.index : 0;
       const filterRow = h('div', { key: 'filters', className: 'smk-attn-filters' }, [
-        h('label', { key: 'running', className: 'smk-attn-filter' }, [
-          h('input', {
-            key: 'input',
-            type: 'checkbox',
-            checked: controller.includeRunning(),
-            onChange: (event) => controller.setIncludeRunning(Boolean(event && event.target && event.target.checked)),
-          }),
-          h('span', { key: 'label' }, t('filter.running')),
+        h('button', {
+          key: 'running',
+          type: 'button',
+          className: 'smk-attn-filter-pill',
+          'data-filter': 'running',
+          'aria-pressed': controller.includeRunning() ? 'true' : 'false',
+          title: t('filter.running'),
+          onClick: () => controller.setIncludeRunning(!controller.includeRunning()),
+        }, [
+          h('span', { key: 'icon', className: 'smk-attn-filter-ring', 'aria-hidden': 'true' }),
+          h('span', { key: 'label' }, t('filter.runningShort')),
         ]),
-        h('label', { key: 'completed', className: 'smk-attn-filter' }, [
-          h('input', {
-            key: 'input',
-            type: 'checkbox',
-            checked: controller.includeCompleted(),
-            onChange: (event) => controller.setIncludeCompleted(Boolean(event && event.target && event.target.checked)),
-          }),
-          h('span', { key: 'label' }, t('filter.completed')),
+        h('button', {
+          key: 'completed',
+          type: 'button',
+          className: 'smk-attn-filter-pill',
+          'data-filter': 'completed',
+          'aria-pressed': controller.includeCompleted() ? 'true' : 'false',
+          title: t('filter.completed'),
+          onClick: () => controller.setIncludeCompleted(!controller.includeCompleted()),
+        }, [
+          h('span', { key: 'icon', className: 'smk-attn-filter-dot', 'aria-hidden': 'true' }),
+          h('span', { key: 'label' }, t('filter.completedShort')),
         ]),
       ]);
       const list = panelItems.length === 0
@@ -8341,7 +8414,7 @@ window.__ModuleLoader__.load({
             key: 'running',
             className: 'smk-picker-running',
             title: t('picker.running'),
-          }) : null,
+          }, runningSpinner('spinner', 14)) : null,
         ])));
       const markedCount = entries.filter((entry) => entry.marked).length;
       const completedCount = entries.filter((entry) => entry.completed).length;
@@ -8356,7 +8429,11 @@ window.__ModuleLoader__.load({
         'data-kind': kind,
         title: label,
       }, [
-        dot ? h('span', { key: 'dot', className: `smk-attn-dot is-${kind}`, 'aria-hidden': 'true' }) : h('span', { key: 'glyph', 'aria-hidden': 'true' }, '⚑'),
+        kind === 'running'
+          ? runningSpinner('icon', 10)
+          : dot
+            ? h('span', { key: 'dot', className: `smk-attn-dot is-${kind}`, 'aria-hidden': 'true' })
+            : h('span', { key: 'glyph', 'aria-hidden': 'true' }, '⚑'),
         h('span', { key: 'count', className: 'smk-attn-stat-count' }, String(count)),
       ]) : null);
       return h('div', {
@@ -8388,7 +8465,6 @@ window.__ModuleLoader__.load({
         }, [
           h('div', { key: 'head', className: 'smk-picker-head' }, [
             h('span', { key: 'title', className: 'smk-picker-title' }, t('picker.title')),
-            h('span', { key: 'count', className: 'smk-picker-count' }, `${panelItems.length === 0 ? 0 : panelIndex + 1}/${panelItems.length}`),
           ]),
           filterRow,
           list,

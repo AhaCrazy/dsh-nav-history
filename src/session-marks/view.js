@@ -355,6 +355,18 @@ function createSessionMarkToast(React, controller) {
 /** Compact attention dock: the unified detail list expands above it. */
 function createSessionAttentionHud(React, controller, t) {
   const h = React.createElement;
+  const runningSpinner = (key, size) => h('svg', {
+    key,
+    className: 'smk-running-spinner',
+    'data-state': 'ongoing',
+    width: size,
+    height: size,
+    viewBox: '0 0 24 24',
+    'aria-hidden': 'true',
+  }, h('g', { key: 'motion', className: 'smk-running-spin' }, [
+    h('circle', { key: 'track', className: 'smk-running-track', cx: 12, cy: 12, r: 9.5 }),
+    h('circle', { key: 'arc', className: 'smk-running-arc', cx: 12, cy: 12, r: 9.5 }),
+  ]));
 
   return function SessionAttentionHud() {
     const [, bump] = React.useState(0);
@@ -464,23 +476,29 @@ function createSessionAttentionHud(React, controller, t) {
     const panelItems = picker ? picker.items : [];
     const panelIndex = picker ? picker.index : 0;
     const filterRow = h('div', { key: 'filters', className: 'smk-attn-filters' }, [
-      h('label', { key: 'running', className: 'smk-attn-filter' }, [
-        h('input', {
-          key: 'input',
-          type: 'checkbox',
-          checked: controller.includeRunning(),
-          onChange: (event) => controller.setIncludeRunning(Boolean(event && event.target && event.target.checked)),
-        }),
-        h('span', { key: 'label' }, t('filter.running')),
+      h('button', {
+        key: 'running',
+        type: 'button',
+        className: 'smk-attn-filter-pill',
+        'data-filter': 'running',
+        'aria-pressed': controller.includeRunning() ? 'true' : 'false',
+        title: t('filter.running'),
+        onClick: () => controller.setIncludeRunning(!controller.includeRunning()),
+      }, [
+        h('span', { key: 'icon', className: 'smk-attn-filter-ring', 'aria-hidden': 'true' }),
+        h('span', { key: 'label' }, t('filter.runningShort')),
       ]),
-      h('label', { key: 'completed', className: 'smk-attn-filter' }, [
-        h('input', {
-          key: 'input',
-          type: 'checkbox',
-          checked: controller.includeCompleted(),
-          onChange: (event) => controller.setIncludeCompleted(Boolean(event && event.target && event.target.checked)),
-        }),
-        h('span', { key: 'label' }, t('filter.completed')),
+      h('button', {
+        key: 'completed',
+        type: 'button',
+        className: 'smk-attn-filter-pill',
+        'data-filter': 'completed',
+        'aria-pressed': controller.includeCompleted() ? 'true' : 'false',
+        title: t('filter.completed'),
+        onClick: () => controller.setIncludeCompleted(!controller.includeCompleted()),
+      }, [
+        h('span', { key: 'icon', className: 'smk-attn-filter-dot', 'aria-hidden': 'true' }),
+        h('span', { key: 'label' }, t('filter.completedShort')),
       ]),
     ]);
     const list = panelItems.length === 0
@@ -512,7 +530,7 @@ function createSessionAttentionHud(React, controller, t) {
           key: 'running',
           className: 'smk-picker-running',
           title: t('picker.running'),
-        }) : null,
+        }, runningSpinner('spinner', 14)) : null,
       ])));
     const markedCount = entries.filter((entry) => entry.marked).length;
     const completedCount = entries.filter((entry) => entry.completed).length;
@@ -527,7 +545,11 @@ function createSessionAttentionHud(React, controller, t) {
       'data-kind': kind,
       title: label,
     }, [
-      dot ? h('span', { key: 'dot', className: `smk-attn-dot is-${kind}`, 'aria-hidden': 'true' }) : h('span', { key: 'glyph', 'aria-hidden': 'true' }, '⚑'),
+      kind === 'running'
+        ? runningSpinner('icon', 10)
+        : dot
+          ? h('span', { key: 'dot', className: `smk-attn-dot is-${kind}`, 'aria-hidden': 'true' })
+          : h('span', { key: 'glyph', 'aria-hidden': 'true' }, '⚑'),
       h('span', { key: 'count', className: 'smk-attn-stat-count' }, String(count)),
     ]) : null);
     return h('div', {
@@ -559,7 +581,6 @@ function createSessionAttentionHud(React, controller, t) {
       }, [
         h('div', { key: 'head', className: 'smk-picker-head' }, [
           h('span', { key: 'title', className: 'smk-picker-title' }, t('picker.title')),
-          h('span', { key: 'count', className: 'smk-picker-count' }, `${panelItems.length === 0 ? 0 : panelIndex + 1}/${panelItems.length}`),
         ]),
         filterRow,
         list,
