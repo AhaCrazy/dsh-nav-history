@@ -31,4 +31,25 @@ jobs:
         run: npm test
 
       - name: Publish to npm through OIDC
-        run: npm publish
+        run: |
+          VERSION=$(node -p "require('./package.json').version")
+          if npm view "dsh-nav-history@$VERSION" version >/dev/null 2>&1; then
+            echo "dsh-nav-history@$VERSION is already public; skipping publish."
+          else
+            npm publish
+          fi
+
+      - name: Verify the published version
+        run: |
+          VERSION=$(node -p "require('./package.json').version")
+          for attempt in 1 2 3 4 5 6; do
+            if npm view "dsh-nav-history@$VERSION" version >/dev/null 2>&1; then
+              echo "dsh-nav-history@$VERSION is public."
+              exit 0
+            fi
+            echo "Waiting for dsh-nav-history@$VERSION to become public (attempt $attempt/6)..."
+            sleep 5
+          done
+          echo "::warning title=Publish is staged::dsh-nav-history@$VERSION is not public. Approve it with 'npm stage approve dsh-nav-history@$VERSION' or from the npmjs.com package staging page, then re-run this workflow."
+          npm stage list || true
+          exit 1

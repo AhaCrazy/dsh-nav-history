@@ -73,6 +73,7 @@ scripts/build.mjs  零依赖打包：拼装为 window.__ModuleLoader__ 形式的
 2. `npm test` 通过后提交并推送 `main`；
 3. 在 npm 包设置页 `<https://www.npmjs.com/package/dsh-nav-history/access>` 的 **Trusted Publisher** 中确认已配置 GitHub Actions：`AhaCrazy` / `dsh-nav-history` / `publish.yml`，并允许 **`npm publish`**；
 4. 打并推送版本 tag（如 `v1.3.0`），`Publish` workflow 会运行测试并发布，生成 provenance；
-5. 用 `npm view dsh-nav-history version` 验证。
+5. 工作流最后会查询 registry 确认版本已公开。若提示 **Publish is staged**，说明 npm 把本次发布放进了 staged 区：维护者在 `npm login` 后执行 `npm stage approve dsh-nav-history@<版本>`（或在 npmjs.com 的包 staging 页面完成 2FA 批准），再重新运行 workflow；
+6. 用 `npm view dsh-nav-history version` 验证。
 
 Trusted Publisher 配置创建后必须在 2 天内完成首次发布；工作流文件是 `.github/workflows/publish.yml`。
