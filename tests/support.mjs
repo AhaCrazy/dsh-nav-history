@@ -43,9 +43,21 @@ export const documentStub = {
   listenerCount: (type) => (documentListeners.has(type) ? 1 : 0),
 };
 
+const windowListeners = new Map();
 export const windowStub = {
-  addEventListener() {},
-  removeEventListener() {},
+  addEventListener: (type, listener) => {
+    if (!windowListeners.has(type)) windowListeners.set(type, new Set());
+    windowListeners.get(type).add(listener);
+  },
+  removeEventListener: (type, listener) => {
+    const listeners = windowListeners.get(type);
+    if (listeners) listeners.delete(listener);
+  },
+  dispatch: (type, event) => {
+    const listeners = windowListeners.get(type);
+    if (listeners) for (const listener of Array.from(listeners)) listener(event);
+  },
+  listenerCount: (type) => (windowListeners.get(type) ? windowListeners.get(type).size : 0),
 };
 
 globalThis.window = windowStub;

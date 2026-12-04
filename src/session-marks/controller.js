@@ -3,7 +3,7 @@
  * list, resolves titles and the visible session order from the host services,
  * and performs the actual session switch through `uiWorkspace.openSession`.
  */
-import { SM_SHORTCUT_IDS, SM_TOAST_MS } from './constants.js';
+import { SM_ATTENTION_HOLD_MS, SM_SHORTCUT_IDS, SM_TOAST_MS } from './constants.js';
 import { loadMarkState, saveMarkState } from './storage.js';
 import {
   addMark,
@@ -24,6 +24,10 @@ function createSessionMarks(options) {
   let toastTimer = null;
   let toastSeq = 0;
   let stopStatus = null;
+  let attentionOpen = false;
+  let attentionTimer = null;
+  let attentionKeyUp = null;
+  let attentionKeyWindow = null;
 
   const uiSession = (() => {
     try {
@@ -153,6 +157,72 @@ function createSessionMarks(options) {
     }
     const target = nextMarkedId(order, currentSessionId(), 1);
     return target === null ? false : open(target);
+  }
+
+  function setAttentionOpen(next) {
+    const value = next === true;
+    if (attentionOpen === value) return false;
+    attentionOpen = value;
+    publish();
+    return true;
+  }
+
+  function getAttentionOpen() {
+    return attentionOpen;
+  }
+
+  function openAttention() {
+    if (attentionEntries().length === 0) {
+      notify(t('toast.noAttention'));
+      return false;
+    }
+    setAttentionOpen(true);
+    return true;
+  }
+
+  function clearAttentionGesture() {
+    if (attentionTimer !== null) {
+      clearTimeout(attentionTimer);
+      attentionTimer = null;
+    }
+    if (attentionKeyUp !== null && attentionKeyWindow !== null) {
+      try {
+        attentionKeyWindow.removeEventListener('keyup', attentionKeyUp, true);
+      } catch (error) {
+        /* ignore */
+      }
+    }
+    attentionKeyUp = null;
+    attentionKeyWindow = null;
+  }
+
+  /**
+   * DSH dispatches shortcuts on keydown. Defer the jump to keyup and treat a
+   * held chord as "open the attention list" after one second.
+   */
+  function beginAttentionGesture() {
+    if (attentionTimer !== null) return;
+    const win = typeof window !== 'undefined' ? window : null;
+    if (!win || typeof win.addEventListener !== 'function') {
+      cycleAttention();
+      return;
+    }
+    attentionKeyWindow = win;
+    attentionKeyUp = () => {
+      const shortPress = attentionTimer !== null;
+      clearAttentionGesture();
+      if (shortPress) cycleAttention();
+    };
+    try {
+      win.addEventListener('keyup', attentionKeyUp, true);
+    } catch (error) {
+      cycleAttention();
+      return;
+    }
+    attentionTimer = setTimeout(() => {
+      attentionTimer = null;
+      openAttention();
+    }, SM_ATTENTION_HOLD_MS);
   }
 
   function getSnapshot() {
@@ -379,6 +449,8 @@ function createSessionMarks(options) {
   }
 
   function dispose() {
+    clearAttentionGesture();
+    setAttentionOpen(false);
     if (stopStatus !== null) {
       try {
         stopStatus();
@@ -411,6 +483,10 @@ function createSessionMarks(options) {
     open,
     cycle,
     cycleAttention,
+    beginAttentionGesture,
+    openAttention,
+    getAttentionOpen,
+    setAttentionOpen,
     notify,
     getToast,
     shortcutEntries,

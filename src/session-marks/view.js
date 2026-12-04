@@ -337,10 +337,10 @@ function createSessionAttentionHud(React, controller, t) {
 
   return function SessionAttentionHud() {
     const [, bump] = React.useState(0);
-    const [open, setOpen] = React.useState(false);
     const [left, setLeft] = React.useState(12);
     const rootRef = React.useRef(null);
     React.useEffect(() => controller.subscribe(() => bump((value) => value + 1)), []);
+    const open = controller.getAttentionOpen();
 
     React.useEffect(() => {
       const dom = typeof document !== 'undefined' ? document : null;
@@ -388,10 +388,10 @@ function createSessionAttentionHud(React, controller, t) {
         const root = rootRef.current;
         const target = event && event.target;
         if (root && target && typeof root.contains === 'function' && root.contains(target)) return;
-        setOpen(false);
+        controller.setAttentionOpen(false);
       };
       const closeOnEscape = (event) => {
-        if (event && event.key === 'Escape') setOpen(false);
+        if (event && event.key === 'Escape') controller.setAttentionOpen(false);
       };
       dom.addEventListener('pointerdown', closeOutside, true);
       dom.addEventListener('keydown', closeOnEscape, true);
@@ -414,7 +414,7 @@ function createSessionAttentionHud(React, controller, t) {
       className: 'smk-attn-item',
       title: entry.title || entry.sessionId,
       onClick: () => {
-        setOpen(false);
+        controller.setAttentionOpen(false);
         controller.open(entry.sessionId);
       },
     }, h('span', { className: 'smk-attn-item-title' }, entry.title || entry.sessionId));
@@ -447,7 +447,7 @@ function createSessionAttentionHud(React, controller, t) {
         title: t('attn.title'),
         'aria-label': t('attn.title'),
         'aria-expanded': open ? 'true' : 'false',
-        onClick: () => setOpen((value) => !value),
+        onClick: () => controller.setAttentionOpen(!open),
       }, [
         h('svg', {
           key: 'icon',

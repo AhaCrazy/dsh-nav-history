@@ -67,7 +67,7 @@ function registerSessionMarkShortcuts(shortcuts, controller, t) {
 
   add(SM_ATTENTION_ID, 'shortcut.attention', [
     'attention', 'next attention', 'next completed session', '关注', '下一个关注', '已完成会话', '待处理会话', '~',
-  ], () => { controller.cycleAttention(); }, attentionBinding());
+  ], () => { controller.beginAttentionGesture(); }, attentionBinding());
 
   return () => {
     for (const dispose of disposers.splice(0)) {

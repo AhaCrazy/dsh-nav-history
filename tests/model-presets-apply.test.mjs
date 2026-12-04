@@ -6,7 +6,7 @@
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { documentStub, findAll, loadBundle, renderComponent, renderNode, resetStorage, storage } from './support.mjs';
+import { documentStub, findAll, loadBundle, renderComponent, renderNode, resetStorage, storage, windowStub } from './support.mjs';
 
 const groups = [{
   id: 'p',
@@ -755,10 +755,14 @@ test('attention cycles unread completed sessions first and renders the HUD', () 
   assert.deepEqual(attention.defaults['web:windows'], { code: 'Backquote', modifiers: ['primary', 'alt'] });
   harness.selectionState.sessionId = 's1';
   attention.resolve({ region: 'page' }).run();
+  assert.deepEqual(harness.openedSessions, [], 'a tap waits for keyup');
+  windowStub.dispatch('keyup', { key: '~' });
   assert.deepEqual(harness.openedSessions, ['s2'], 'the first unread completion wins over marks');
   harness.selectionState.sessionId = 's2';
   attention.resolve({ region: 'page' }).run();
+  windowStub.dispatch('keyup', { key: '~' });
   assert.deepEqual(harness.openedSessions, ['s2', 's3']);
+  assert.equal(windowStub.listenerCount('keyup'), 0, 'the gesture listener is cleaned up');
 
   const hudSlot = harness.registeredSlots.find((item) => item.options.id === 'nav-history.session-marks.attention');
   assert.ok(hudSlot, 'the attention HUD is registered');
@@ -766,6 +770,25 @@ test('attention cycles unread completed sessions first and renders the HUD', () 
   assert.equal(hud[1]['data-dsh-nav-history'], 'attention-hud');
   const count = findAll(hud, (node) => Array.isArray(node) && node[1] && node[1].className === 'smk-attn-count')[0];
   assert.equal(count[2], '2');
+});
+
+test('holding the attention shortcut opens the list instead of jumping', async () => {
+  resetStorage();
+  const harness = applyBundle();
+  harness.setStatuses(new Map([['s2', { completionUnread: true }]]));
+  const attention = shortcut(harness, 'nav-history.marks.attention');
+  harness.selectionState.sessionId = 's1';
+  attention.resolve({ region: 'page' }).run();
+  assert.equal(windowStub.listenerCount('keyup'), 1);
+  await new Promise((resolve) => setTimeout(resolve, 1100));
+  assert.deepEqual(harness.openedSessions, [], 'the long hold does not jump');
+
+  const hudSlot = harness.registeredSlots.find((item) => item.options.id === 'nav-history.session-marks.attention');
+  const hud = renderComponent(hudSlot.component, {});
+  assert.ok(findAll(hud, (node) => Array.isArray(node) && node[1] && node[1].className === 'smk-attn-panel').length > 0,
+    'the attention list expands after one second');
+  windowStub.dispatch('keyup', { key: '~' });
+  assert.equal(windowStub.listenerCount('keyup'), 0);
 });
 
 test('session marks settings expose shortcut controls and filter subagent completions', () => {

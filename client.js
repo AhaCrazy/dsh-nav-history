@@ -6297,6 +6297,7 @@ window.__ModuleLoader__.load({
   const SM_PREV_ID = 'nav-history.marks.prev';
   const SM_ATTENTION_ID = 'nav-history.marks.attention';
   const SM_SHORTCUT_IDS = [SM_TOGGLE_ID, SM_NEXT_ID, SM_PREV_ID, SM_ATTENTION_ID];
+  const SM_ATTENTION_HOLD_MS = 1000;
   const SM_REGIONS = ['page', 'editable'];
   const SM_TOAST_MS = 1800;
 
@@ -6439,13 +6440,13 @@ window.__ModuleLoader__.load({
     'row.unmark': '取消标记会话',
     'row.marked': '已标记会话',
 
-    'config.hint': '在侧栏会话行的「…」菜单或悬停旗帜上标记会话；后台跑完的会话会出现在左下角关注角标里。默认 Alt+~ 会先跳未读完成、再跳标记会话；标记当前会话默认 Ctrl+Alt+M，可在工具页或「设置 → 通用 → 快捷键」中搜索「会话标记」修改。',
+    'config.hint': '在侧栏会话行的「…」菜单或悬停旗帜上标记会话；后台跑完的会话会出现在左下角关注角标里。Alt+~ 短按抬手时跳转、长按 1 秒展开列表；标记当前会话默认 Ctrl+Alt+M，可在工具页或「设置 → 通用 → 快捷键」中搜索「会话标记」修改。',
     'config.includeSubagents': '包含主会话之外的会话',
     'config.includeSubagentsHint': '关闭时只统计主会话的完成状态；开启后子会话 / 成员会话在后台完成时也会进入关注角标。',
     'config.showRowButton': '在会话行悬停时显示标记按钮',
     'config.showRowButtonHint': '关闭后仍可通过会话右键菜单标记，只是会话行悬停时不再显示旗帜按钮。',
     'config.shortcuts': '快捷键',
-    'config.shortcutHint': '点按键胶囊开始录制；Esc 取消。这里修改的是插件自己的命令，与「设置 → 通用 → 快捷键」同步。',
+    'config.shortcutHint': '点按键胶囊开始录制；Esc 取消。这里修改的是插件自己的命令，与「设置 → 通用 → 快捷键」同步。「关注」命令短按抬手时跳转，长按 1 秒展开关注列表。',
     'config.includeSubagentsLabel': '收集完成状态时包含子会话 / 成员会话',
     'shortcut.record': '点击录制快捷键',
     'shortcut.recording': '按下组合键…',
@@ -6494,13 +6495,13 @@ window.__ModuleLoader__.load({
     'row.unmark': 'Unmark session',
     'row.marked': 'Marked session',
 
-    'config.hint': 'Mark sessions from the sidebar row menu or hover flag; completed background sessions appear in the lower-left attention dock. Alt+~ jumps to unread completions first, then marks; marking the current session defaults to Ctrl+Alt+M and can be changed here or under Settings → General → Shortcuts by searching “Session marks”.',
+    'config.hint': 'Mark sessions from the sidebar row menu or hover flag; completed background sessions appear in the lower-left attention dock. Alt+~ jumps on key release when tapped and expands the dock after one second when held; marking the current session defaults to Ctrl+Alt+M and can be changed here or under Settings → General → Shortcuts by searching “Session marks”.',
     'config.includeSubagents': 'Include sessions other than the main session',
     'config.includeSubagentsHint': 'Off: only main sessions count as completed. On: subagent / team-member sessions also enter the attention dock when they finish in the background.',
     'config.showRowButton': 'Show the mark button when hovering a session row',
     'config.showRowButtonHint': 'Off: marking stays available from the session context menu; the hover flag is hidden.',
     'config.shortcuts': 'Shortcuts',
-    'config.shortcutHint': 'Click a key chip to record; Esc cancels. These are the plugin’s own commands and stay in sync with Settings → General → Shortcuts.',
+    'config.shortcutHint': 'Click a key chip to record; Esc cancels. These are the plugin’s own commands and stay in sync with Settings → General → Shortcuts. The attention command jumps on key release when tapped and expands the dock after one second when held.',
     'config.includeSubagentsLabel': 'Include subagent / member sessions in completion collection',
     'shortcut.record': 'Record shortcut',
     'shortcut.recording': 'Press keys…',
@@ -6752,6 +6753,10 @@ window.__ModuleLoader__.load({
     let toastTimer = null;
     let toastSeq = 0;
     let stopStatus = null;
+    let attentionOpen = false;
+    let attentionTimer = null;
+    let attentionKeyUp = null;
+    let attentionKeyWindow = null;
 
     const uiSession = (() => {
       try {
@@ -6881,6 +6886,72 @@ window.__ModuleLoader__.load({
       }
       const target = nextMarkedId(order, currentSessionId(), 1);
       return target === null ? false : open(target);
+    }
+
+    function setAttentionOpen(next) {
+      const value = next === true;
+      if (attentionOpen === value) return false;
+      attentionOpen = value;
+      publish();
+      return true;
+    }
+
+    function getAttentionOpen() {
+      return attentionOpen;
+    }
+
+    function openAttention() {
+      if (attentionEntries().length === 0) {
+        notify(t('toast.noAttention'));
+        return false;
+      }
+      setAttentionOpen(true);
+      return true;
+    }
+
+    function clearAttentionGesture() {
+      if (attentionTimer !== null) {
+        clearTimeout(attentionTimer);
+        attentionTimer = null;
+      }
+      if (attentionKeyUp !== null && attentionKeyWindow !== null) {
+        try {
+          attentionKeyWindow.removeEventListener('keyup', attentionKeyUp, true);
+        } catch (error) {
+          /* ignore */
+        }
+      }
+      attentionKeyUp = null;
+      attentionKeyWindow = null;
+    }
+
+    /**
+     * DSH dispatches shortcuts on keydown. Defer the jump to keyup and treat a
+     * held chord as "open the attention list" after one second.
+     */
+    function beginAttentionGesture() {
+      if (attentionTimer !== null) return;
+      const win = typeof window !== 'undefined' ? window : null;
+      if (!win || typeof win.addEventListener !== 'function') {
+        cycleAttention();
+        return;
+      }
+      attentionKeyWindow = win;
+      attentionKeyUp = () => {
+        const shortPress = attentionTimer !== null;
+        clearAttentionGesture();
+        if (shortPress) cycleAttention();
+      };
+      try {
+        win.addEventListener('keyup', attentionKeyUp, true);
+      } catch (error) {
+        cycleAttention();
+        return;
+      }
+      attentionTimer = setTimeout(() => {
+        attentionTimer = null;
+        openAttention();
+      }, SM_ATTENTION_HOLD_MS);
     }
 
     function getSnapshot() {
@@ -7107,6 +7178,8 @@ window.__ModuleLoader__.load({
     }
 
     function dispose() {
+      clearAttentionGesture();
+      setAttentionOpen(false);
       if (stopStatus !== null) {
         try {
           stopStatus();
@@ -7139,6 +7212,10 @@ window.__ModuleLoader__.load({
       open,
       cycle,
       cycleAttention,
+      beginAttentionGesture,
+      openAttention,
+      getAttentionOpen,
+      setAttentionOpen,
       notify,
       getToast,
       shortcutEntries,
@@ -7223,7 +7300,7 @@ window.__ModuleLoader__.load({
 
     add(SM_ATTENTION_ID, 'shortcut.attention', [
       'attention', 'next attention', 'next completed session', '关注', '下一个关注', '已完成会话', '待处理会话', '~',
-    ], () => { controller.cycleAttention(); }, attentionBinding());
+    ], () => { controller.beginAttentionGesture(); }, attentionBinding());
 
     return () => {
       for (const dispose of disposers.splice(0)) {
@@ -7575,10 +7652,10 @@ window.__ModuleLoader__.load({
 
     return function SessionAttentionHud() {
       const [, bump] = React.useState(0);
-      const [open, setOpen] = React.useState(false);
       const [left, setLeft] = React.useState(12);
       const rootRef = React.useRef(null);
       React.useEffect(() => controller.subscribe(() => bump((value) => value + 1)), []);
+      const open = controller.getAttentionOpen();
 
       React.useEffect(() => {
         const dom = typeof document !== 'undefined' ? document : null;
@@ -7626,10 +7703,10 @@ window.__ModuleLoader__.load({
           const root = rootRef.current;
           const target = event && event.target;
           if (root && target && typeof root.contains === 'function' && root.contains(target)) return;
-          setOpen(false);
+          controller.setAttentionOpen(false);
         };
         const closeOnEscape = (event) => {
-          if (event && event.key === 'Escape') setOpen(false);
+          if (event && event.key === 'Escape') controller.setAttentionOpen(false);
         };
         dom.addEventListener('pointerdown', closeOutside, true);
         dom.addEventListener('keydown', closeOnEscape, true);
@@ -7652,7 +7729,7 @@ window.__ModuleLoader__.load({
         className: 'smk-attn-item',
         title: entry.title || entry.sessionId,
         onClick: () => {
-          setOpen(false);
+          controller.setAttentionOpen(false);
           controller.open(entry.sessionId);
         },
       }, h('span', { className: 'smk-attn-item-title' }, entry.title || entry.sessionId));
@@ -7685,7 +7762,7 @@ window.__ModuleLoader__.load({
           title: t('attn.title'),
           'aria-label': t('attn.title'),
           'aria-expanded': open ? 'true' : 'false',
-          onClick: () => setOpen((value) => !value),
+          onClick: () => controller.setAttentionOpen(!open),
         }, [
           h('svg', {
             key: 'icon',

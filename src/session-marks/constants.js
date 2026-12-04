@@ -13,5 +13,6 @@ export const SM_NEXT_ID = 'nav-history.marks.next';
 export const SM_PREV_ID = 'nav-history.marks.prev';
 export const SM_ATTENTION_ID = 'nav-history.marks.attention';
 export const SM_SHORTCUT_IDS = [SM_TOGGLE_ID, SM_NEXT_ID, SM_PREV_ID, SM_ATTENTION_ID];
+export const SM_ATTENTION_HOLD_MS = 1000;
 export const SM_REGIONS = ['page', 'editable'];
 export const SM_TOAST_MS = 1800;
