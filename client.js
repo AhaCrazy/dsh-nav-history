@@ -8268,14 +8268,16 @@ window.__ModuleLoader__.load({
             setBottom(48);
             return;
           }
-          // Anchor to the shell's bottom row instead of the composer. This keeps the
-          // entry in the same place on chat, settings and every other page, and the
-          // page merely adds the same fixed gap above the footer.
+          // Anchor to the shell's bottom row instead of the composer. The composer
+          // stack is ~30px above the footer, so centering the 30px entry between
+          // them puts its bottom edge exactly at the footer's top edge; using the
+          // footer height as the viewport-bottom offset reproduces that final value
+          // on pages without a composer as well.
           let raw = null;
           if (bottomBar && typeof bottomBar.getBoundingClientRect === 'function') {
             const barRect = bottomBar.getBoundingClientRect();
             if (barRect && barRect.height > 0 && barRect.top > 0 && barRect.top < viewport) {
-              raw = Math.round(viewport - barRect.top + 12);
+              raw = Math.round(viewport - barRect.top);
             }
           }
           if (raw === null) setBottom(48);
