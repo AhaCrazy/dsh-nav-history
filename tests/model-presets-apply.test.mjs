@@ -937,3 +937,23 @@ test('attention anchor setting moves the dock between bottom-left and top-left',
   anchors[1][1].onClick();
   assert.equal(JSON.parse(storage.get('dsh.nav-history.marks.v1')).anchor, 'bottom');
 });
+
+test('attention list follows the rendered sidebar row order', () => {
+  resetStorage();
+  documentStub.setSessionRows(['s3', 's1', 's2']);
+  try {
+    const harness = applyBundle();
+    harness.setStatuses(new Map([
+      ['s1', { completionUnread: true }],
+      ['s2', { completionUnread: true }],
+      ['s3', { completionUnread: true }],
+    ]));
+    shortcut(harness, 'nav-history.marks.attention').resolve({ region: 'page' }).run();
+    assert.deepEqual(
+      harness.bundleWindow.__dshNavHistory.marks.picker().items.map((item) => item.sessionId),
+      ['s3', 's1', 's2'],
+    );
+  } finally {
+    documentStub.setSessionRows([]);
+  }
+});

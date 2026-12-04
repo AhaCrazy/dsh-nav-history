@@ -13,7 +13,7 @@ import {
   removeMark,
   toggleMark,
 } from '../src/session-marks/engine.js';
-import { workspaceSessionOrder } from '../src/session-navigation.js';
+import { domSessionOrder, sessionOrder, workspaceSessionOrder } from '../src/session-navigation.js';
 
 test('normalizeMarkState keeps unique non-empty ids and caps the list', () => {
   assert.deepEqual(normalizeMarkState(null).ids, []);
@@ -99,4 +99,51 @@ test('pickerNumberIndex maps only 1–9 to list rows', () => {
   assert.equal(pickerNumberIndex('10'), null);
   assert.equal(pickerNumberIndex('a'), null);
   assert.equal(pickerNumberIndex(1), null);
+});
+
+test('DOM row order overrides the stored workspace order', () => {
+  const rows = ['d', 'c'];
+  const doc = {
+    querySelectorAll: () => rows.map((id) => ({ getAttribute: () => `session:${id}` })),
+  };
+  assert.deepEqual(domSessionOrder(doc), ['d', 'c']);
+  const ctx = {
+    get: (name) => {
+      if (name === 'sessions') {
+        return {
+          list: {
+            getSnapshot: () => ({
+              ids: ['a', 'b', 'c', 'd'],
+              byId: {
+                a: { id: 'a', blank: false },
+                b: { id: 'b', blank: false },
+                c: { id: 'c', blank: false },
+                d: { id: 'd', blank: false },
+              },
+            }),
+          },
+        };
+      }
+      if (name === 'workspaces') {
+        return {
+          list: {
+            getSnapshot: () => ({
+              items: [
+                { workspaceId: 'w1', sessionIds: ['c', 'a'] },
+                { workspaceId: 'w2', sessionIds: ['d'] },
+              ],
+              pinnedSessionIds: ['d'],
+              archivedSessionIds: [],
+            }),
+          },
+        };
+      }
+      return undefined;
+    },
+  };
+  assert.deepEqual(workspaceSessionOrder(ctx, doc), ['d', 'c', 'a', 'b']);
+  const workspaceDoc = {
+    querySelectorAll: () => ['a', 'c', 'd'].map((id) => ({ getAttribute: () => `session:${id}` })),
+  };
+  assert.deepEqual(sessionOrder(ctx, 'c', workspaceDoc), ['a', 'c'], 'current-workspace order follows the sidebar');
 });

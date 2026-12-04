@@ -22,6 +22,7 @@ export function resetStorage() {
 export { storage };
 
 const documentListeners = new Map();
+let sessionRowOrder = [];
 export const documentStub = {
   createElement: () => ({
     setAttribute() {},
@@ -29,6 +30,14 @@ export const documentStub = {
     textContent: '',
   }),
   head: { appendChild() {} },
+  querySelectorAll: (selector) => {
+    if (selector !== '[data-row-key^="session:"]') return [];
+    return sessionRowOrder.map((id) => ({ getAttribute: () => `session:${id}` }));
+  },
+  /** Set the rendered sidebar row order for ordering tests. */
+  setSessionRows: (ids) => {
+    sessionRowOrder = Array.isArray(ids) ? [...ids] : [];
+  },
   addEventListener: (type, listener) => {
     documentListeners.set(type, listener);
   },

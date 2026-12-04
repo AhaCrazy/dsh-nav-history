@@ -30,11 +30,36 @@ function workspaceList(ctx) {
 }
 
 /**
- * All workspace sessions in the order the Workspace browser presents them:
- * Workspace groups in their saved order, pinned rows leading each group, then
- * the saved row order. Sessions without a workspace place follow the Host list.
+ * The browser's actual rendered row order, read from the session row keys DSH
+ * puts in the sidebar. This is authoritative for the selected sort mode,
+ * pinned placement, grouping and search mode; collapsed sections simply have
+ * no rows and are filled from the service fallback.
  */
-function workspaceSessionOrder(ctx) {
+function domSessionOrder(doc = typeof document === 'undefined' ? null : document) {
+  if (!doc || typeof doc.querySelectorAll !== 'function') return [];
+  let nodes;
+  try {
+    nodes = Array.from(doc.querySelectorAll('[data-row-key^="session:"]'));
+  } catch (error) {
+    return [];
+  }
+  const ids = [];
+  for (const node of nodes) {
+    if (!node || typeof node.getAttribute !== 'function') continue;
+    const key = node.getAttribute('data-row-key');
+    if (typeof key === 'string' && key.startsWith('session:') && key.length > 'session:'.length) {
+      ids.push(key.slice('session:'.length));
+    }
+  }
+  return ids;
+}
+
+/**
+ * All workspace sessions in the order the Workspace browser presents them.
+ * Visible rendered rows lead; collapsed/not-yet-rendered members follow from
+ * the service projection (Workspace groups, pinned rows, saved order, Host list).
+ */
+function workspaceSessionOrder(ctx, doc) {
   const list = sessionList(ctx);
   if (!list) return [];
   const workspaces = workspaceList(ctx);
@@ -47,6 +72,7 @@ function workspaceSessionOrder(ctx) {
     seen.add(id);
     ordered.push(id);
   };
+  for (const id of domSessionOrder(doc)) add(id);
   for (const item of items) {
     if (!item || !Array.isArray(item.sessionIds)) continue;
     const members = new Set(item.sessionIds);
@@ -57,11 +83,13 @@ function workspaceSessionOrder(ctx) {
   return ordered;
 }
 
-/** Visible session ids in browser order for the workspace holding the current
- * session. Pinned rows lead their workspace, then saved order. Archived, blank
- * and subagent rows are skipped because they are not ordinary navigation targets.
+/**
+ * Visible session ids in browser order for the workspace holding the current
+ * session. Rendered sidebar order leads; collapsed/not-yet-rendered members
+ * follow the same workspace projection. Archived, blank and subagent rows are
+ * skipped because they are not ordinary navigation targets.
  */
-function sessionOrder(ctx, currentId) {
+function sessionOrder(ctx, currentId, doc) {
   const list = sessionList(ctx);
   if (!list) return [];
   const workspaces = workspaceList(ctx);
@@ -75,17 +103,23 @@ function sessionOrder(ctx, currentId) {
   const pinned = workspaces && Array.isArray(workspaces.pinnedSessionIds) ? workspaces.pinnedSessionIds : [];
   const pinnedSet = new Set(pinned);
   const archived = new Set(workspaces && Array.isArray(workspaces.archivedSessionIds) ? workspaces.archivedSessionIds : []);
-  const ordered = workspace
+  const byId = list.byId || {};
+  const fallback = workspace
     ? [...pinned.filter((id) => memberSet.has(id)), ...members.filter((id) => !pinnedSet.has(id))]
     : [...members];
-  const byId = list.byId || {};
-  return ordered.filter((id) => {
-    if (typeof id !== 'string' || id === '' || archived.has(id)) return false;
+  const ordered = [];
+  const seen = new Set();
+  const add = (id) => {
+    if (!memberSet.has(id) || seen.has(id) || archived.has(id)) return;
     const summary = byId[id];
-    if (!summary || summary.blank === true) return false;
-    if (summary.origin === 'subagent') return false;
-    return true;
-  });
+    if (!summary || summary.blank === true) return;
+    if (summary.origin === 'subagent') return;
+    seen.add(id);
+    ordered.push(id);
+  };
+  for (const id of domSessionOrder(doc)) add(id);
+  for (const id of fallback) add(id);
+  return ordered;
 }
 
 /** Open the previous/next workspace session; returns whether a target was opened. */
@@ -106,4 +140,4 @@ function navigateWorkspaceSession(ctx, direction) {
   return false;
 }
 
-export { navigateWorkspaceSession, sessionOrder, workspaceSessionOrder };
+export { domSessionOrder, navigateWorkspaceSession, sessionOrder, workspaceSessionOrder };
