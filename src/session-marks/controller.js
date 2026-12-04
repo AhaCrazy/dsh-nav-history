@@ -28,6 +28,7 @@ function createSessionMarks(options) {
   let attentionTimer = null;
   let attentionKeyUp = null;
   let attentionKeyWindow = null;
+  let markPicker = null;
 
   const uiSession = (() => {
     try {
@@ -163,6 +164,7 @@ function createSessionMarks(options) {
     const value = next === true;
     if (attentionOpen === value) return false;
     attentionOpen = value;
+    if (value) markPicker = null;
     publish();
     return true;
   }
@@ -223,6 +225,71 @@ function createSessionMarks(options) {
       attentionTimer = null;
       openAttention();
     }, SM_ATTENTION_HOLD_MS);
+  }
+
+  function markPickerItems() {
+    const completed = new Set(completedEntries().map((entry) => entry.sessionId));
+    return entries().map((entry) => ({
+      ...entry,
+      completed: completed.has(entry.sessionId),
+    }));
+  }
+
+  function getMarkPicker() {
+    if (markPicker === null) return null;
+    const items = markPickerItems();
+    if (items.length === 0) {
+      markPicker = null;
+      return null;
+    }
+    const index = Math.max(0, Math.min(markPicker.index, items.length - 1));
+    return { index, direction: markPicker.direction, items };
+  }
+
+  /** Open the manual chooser for marked sessions without opening any session. */
+  function openMarkPicker(direction) {
+    const items = markPickerItems();
+    if (items.length === 0) {
+      notify(t('toast.none'));
+      return false;
+    }
+    const order = items.map((item) => item.sessionId);
+    const target = nextMarkedId(order, currentSessionId(), direction);
+    const index = Math.max(0, items.findIndex((item) => item.sessionId === target));
+    markPicker = { index, direction };
+    setAttentionOpen(false);
+    publish();
+    return true;
+  }
+
+  function moveMarkPicker(delta) {
+    const picker = getMarkPicker();
+    if (picker === null) return false;
+    const length = picker.items.length;
+    markPicker = {
+      ...markPicker,
+      index: (picker.index + (delta >= 0 ? 1 : -1) + length) % length,
+    };
+    publish();
+    return true;
+  }
+
+  function confirmMarkPicker(index) {
+    const picker = getMarkPicker();
+    if (picker === null) return false;
+    const chosen = Number.isInteger(index)
+      ? picker.items[Math.max(0, Math.min(index, picker.items.length - 1))]
+      : picker.items[picker.index];
+    markPicker = null;
+    publish();
+    return chosen ? open(chosen.sessionId) : false;
+  }
+
+  function closeMarkPicker() {
+    if (markPicker === null) return false;
+    markPicker = null;
+    publish();
+    return true;
   }
 
   function getSnapshot() {
@@ -450,6 +517,7 @@ function createSessionMarks(options) {
 
   function dispose() {
     clearAttentionGesture();
+    markPicker = null;
     setAttentionOpen(false);
     if (stopStatus !== null) {
       try {
@@ -487,6 +555,11 @@ function createSessionMarks(options) {
     openAttention,
     getAttentionOpen,
     setAttentionOpen,
+    openMarkPicker,
+    getMarkPicker,
+    moveMarkPicker,
+    confirmMarkPicker,
+    closeMarkPicker,
     notify,
     getToast,
     shortcutEntries,

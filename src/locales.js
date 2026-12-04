@@ -14,6 +14,8 @@ const zh = {
   count: '{index}/{total}',
   prevMessage: '上一条用户消息',
   nextMessage: '下一条用户消息',
+  prevSession: '工作区上一个会话',
+  nextSession: '工作区下一个会话',
 
   'config.title': '导航历史',
   'config.groupDisplay': '显示',
@@ -24,7 +26,7 @@ const zh = {
   'config.entryWidth': '每个页面的最大宽度',
   'config.widthValue': '{width} px',
   'config.widthHint': '限制每个页面记录在导航条中的最大宽度，超出部分省略。可选范围 64–320 像素。',
-  'config.shortcuts': '「后退 / 前进 / 上一条用户消息 / 下一条用户消息」快捷键可在 设置 → 通用 → 快捷键 中查看和修改。',
+  'config.shortcuts': '「后退 / 前进 / 工作区会话切换」快捷键可在 设置 → 通用 → 快捷键 中查看和修改；上一条 / 下一条用户消息默认使用 Ctrl+PgUp / Ctrl+PgDn（桌面插件内置，Web 浏览器可能保留该组合键）。',
 };
 
 const en = {
@@ -35,6 +37,8 @@ const en = {
   count: '{index}/{total}',
   prevMessage: 'Previous user message',
   nextMessage: 'Next user message',
+  prevSession: 'Previous workspace session',
+  nextSession: 'Next workspace session',
 
   'config.title': 'Navigation history',
   'config.groupDisplay': 'Display',
@@ -45,7 +49,7 @@ const en = {
   'config.entryWidth': 'Maximum width per page',
   'config.widthValue': '{width} px',
   'config.widthHint': 'Caps how wide one page entry may grow in the strip; longer titles are truncated. Allowed range: 64–320 px.',
-  'config.shortcuts': 'The Back / Forward / Previous message / Next message shortcuts can be viewed and rebound in Settings → General → Shortcuts.',
+  'config.shortcuts': 'Back / Forward / workspace session switching can be viewed and rebound in Settings → General → Shortcuts; Previous/Next user message default to Ctrl+PgUp / Ctrl+PgDn (desktop plugin layer; web browsers may reserve that chord).',
 };
 
 export { zh, en };

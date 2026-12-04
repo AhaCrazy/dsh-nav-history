@@ -1,8 +1,8 @@
 /** Session-marks copy. Toolset list copy lives in toolset/locales.js. */
 const marksZh = {
   'shortcut.toggle': '会话标记：标记 / 取消标记当前会话',
-  'shortcut.next': '会话标记：跳到下一个标记会话',
-  'shortcut.prev': '会话标记：跳到上一个标记会话',
+  'shortcut.next': '会话标记：选择下一个标记会话（Enter 打开）',
+  'shortcut.prev': '会话标记：选择上一个标记会话（Enter 打开）',
   'shortcut.attention': '关注：跳到下一个（已完成优先）',
 
   'attn.title': '关注会话',
@@ -11,13 +11,17 @@ const marksZh = {
   'attn.empty': '没有待关注的会话',
   'attn.open': '打开会话',
 
+  'picker.title': '选择标记会话',
+  'picker.hint': '↑↓ 选择 · Enter 打开 · Esc 取消',
+  'picker.completed': '有未读完成标记',
+
   'menu.mark': '标记会话',
   'menu.unmark': '取消标记',
   'row.mark': '标记会话',
   'row.unmark': '取消标记会话',
   'row.marked': '已标记会话',
 
-  'config.hint': '在侧栏会话行的「…」菜单或悬停旗帜上标记会话；后台跑完的会话会出现在左下角关注角标里。Alt+~ 短按抬手时跳转、长按 1 秒展开列表；标记当前会话默认 Ctrl+Alt+M，可在工具页或「设置 → 通用 → 快捷键」中搜索「会话标记」修改。',
+  'config.hint': '在侧栏会话行的「…」菜单或悬停旗帜上标记会话；标记跳转命令会先打开选择框，用 ↑↓ 选择、Enter 打开、Esc 取消，未确认前不会切换会话，也不会清掉其它会话的完成标记。后台跑完的会话会出现在左下角关注角标里；Alt+~ 短按抬手时跳转、长按 1 秒展开列表；标记当前会话默认 Ctrl+Alt+M，可在工具页或「设置 → 通用 → 快捷键」中搜索「会话标记」修改。',
   'config.includeSubagents': '包含主会话之外的会话',
   'config.includeSubagentsHint': '关闭时只统计主会话的完成状态；开启后子会话 / 成员会话在后台完成时也会进入关注角标。',
   'config.showRowButton': '在会话行悬停时显示标记按钮',
@@ -56,8 +60,8 @@ const marksZh = {
 
 const marksEn = {
   'shortcut.toggle': 'Session marks: mark / unmark the current session',
-  'shortcut.next': 'Session marks: jump to the next marked session',
-  'shortcut.prev': 'Session marks: jump to the previous marked session',
+  'shortcut.next': 'Session marks: choose the next marked session (Enter to open)',
+  'shortcut.prev': 'Session marks: choose the previous marked session (Enter to open)',
   'shortcut.attention': 'Attention: jump to the next (completed first)',
 
   'attn.title': 'Sessions needing attention',
@@ -66,13 +70,17 @@ const marksEn = {
   'attn.empty': 'Nothing needs attention',
   'attn.open': 'Open session',
 
+  'picker.title': 'Choose a marked session',
+  'picker.hint': '↑↓ choose · Enter open · Esc cancel',
+  'picker.completed': 'Has an unread completion',
+
   'menu.mark': 'Mark session',
   'menu.unmark': 'Unmark session',
   'row.mark': 'Mark session',
   'row.unmark': 'Unmark session',
   'row.marked': 'Marked session',
 
-  'config.hint': 'Mark sessions from the sidebar row menu or hover flag; completed background sessions appear in the lower-left attention dock. Alt+~ jumps on key release when tapped and expands the dock after one second when held; marking the current session defaults to Ctrl+Alt+M and can be changed here or under Settings → General → Shortcuts by searching “Session marks”.',
+  'config.hint': 'Mark sessions from the sidebar row menu or hover flag; the mark-jump commands open a chooser first — use ↑↓ to choose, Enter to open, Esc to cancel. Nothing switches or clears another session’s completion marker until you confirm. Completed background sessions appear in the lower-left attention dock; Alt+~ jumps on key release when tapped and expands the dock after one second when held; marking the current session defaults to Ctrl+Alt+M and can be changed here or under Settings → General → Shortcuts by searching “Session marks”.',
   'config.includeSubagents': 'Include sessions other than the main session',
   'config.includeSubagentsHint': 'Off: only main sessions count as completed. On: subagent / team-member sessions also enter the attention dock when they finish in the background.',
   'config.showRowButton': 'Show the mark button when hovering a session row',

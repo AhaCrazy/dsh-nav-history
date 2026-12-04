@@ -19,7 +19,7 @@ test('apply registers the bottom bar, shortcuts and tracking subscriptions', () 
   }));
   const plugin = createClientModule(ReactStub);
   assert.equal(plugin.name, 'dsh-nav-history');
-  assert.deepEqual(plugin.inject, ['slots', 'locale', 'layout', 'uiWorkspace', 'sessions', 'shortcuts', 'contextMenus', 'uiSession']);
+  assert.deepEqual(plugin.inject, ['slots', 'locale', 'layout', 'uiWorkspace', 'sessions', 'workspaces', 'shortcuts', 'contextMenus', 'uiSession']);
 
   const state = { panelId: null, sessionId: 's1' };
   const panelSubs = new Set();
@@ -117,6 +117,7 @@ test('apply registers the bottom bar, shortcuts and tracking subscriptions', () 
     sessions: {
       list: {
         getSnapshot: () => ({
+          ids: ['s1', 's2'],
           byId: {
             s1: { id: 's1', displayTitle: '主会话', retainedBy: { mainView: 1 } },
             s2: { id: 's2', displayTitle: '成员会话', retainedBy: { mainView: 0 } },
@@ -126,6 +127,16 @@ test('apply registers the bottom bar, shortcuts and tracking subscriptions', () 
           listSubs.add(listener);
           return () => listSubs.delete(listener);
         },
+      },
+    },
+    workspaces: {
+      list: {
+        getSnapshot: () => ({
+          items: [{ workspaceId: 'w1', sessionIds: ['s1', 's2'] }],
+          pinnedSessionIds: [],
+          archivedSessionIds: [],
+        }),
+        subscribe: () => () => {},
       },
     },
     get(name) {
@@ -169,7 +180,7 @@ test('apply registers the bottom bar, shortcuts and tracking subscriptions', () 
   assert.ok(ctx.slots.injected.includes('sidebar.workspaces.session.row.action'));
   assert.ok(ctx.slots.injected.includes('sidebar.session.row.trailing'));
   assert.ok(ctx.slots.injected.includes('contextMenu.icon'));
-  assert.equal(registeredSlots.length, 9);
+  assert.equal(registeredSlots.length, 10);
   const markIconSlot = registeredSlots.find((item) => item.options.name === 'contextMenu.icon');
   assert.equal(markIconSlot.options.key, 'nav-history.session-mark');
   const barSlot = registeredSlots.find((item) => item.options.name === 'shell.bottom');
@@ -202,6 +213,8 @@ test('apply registers the bottom bar, shortcuts and tracking subscriptions', () 
     'nav-history.presets.slot7',
     'nav-history.presets.slot8',
     'nav-history.presets.slot9',
+    'nav-history.session.next',
+    'nav-history.session.prev',
   ]);
   const shortcutLabels = Object.fromEntries(registeredShortcuts.map((item) => [item.id, item.label()]));
   assert.equal(shortcutLabels['nav-history.history.back'], 'Nav History: back');
@@ -215,13 +228,17 @@ test('apply registers the bottom bar, shortcuts and tracking subscriptions', () 
   assert.equal(shortcutLabels['nav-history.marks.next'], 'Nav History: shortcut.next');
   assert.equal(shortcutLabels['nav-history.marks.prev'], 'Nav History: shortcut.prev');
   assert.equal(shortcutLabels['nav-history.marks.attention'], 'Nav History: shortcut.attention');
+  assert.equal(shortcutLabels['nav-history.session.prev'], 'Nav History: prevSession');
+  assert.equal(shortcutLabels['nav-history.session.next'], 'Nav History: nextSession');
   const markToggle = registeredShortcuts.find((item) => item.id === 'nav-history.marks.toggle');
   assert.deepEqual(markToggle.defaults['desktop:windows'], { code: 'KeyM', modifiers: ['control', 'alt'] });
   assert.deepEqual(markToggle.defaults['web:windows'], { code: 'KeyM', modifiers: ['primary', 'alt'] });
   for (const shortcut of registeredShortcuts) {
     if (/^nav-history\.presets\.slot[1-9]$/u.test(shortcut.id)
-      || /^nav-history\.marks\.(next|prev)$/u.test(shortcut.id)) {
-      // New slots and the prev/next mark commands start unbound.
+      || /^nav-history\.marks\.(next|prev)$/u.test(shortcut.id)
+      || /^nav-history\.history\.(prev|next)-message$/u.test(shortcut.id)) {
+      // New slots, the prev/next mark commands and the Page-key message
+      // commands start without a registry binding.
       assert.deepEqual(shortcut.defaults, {}, `${shortcut.id} must not bring a default chord`);
       continue;
     }
@@ -241,8 +258,12 @@ test('apply registers the bottom bar, shortcuts and tracking subscriptions', () 
   }
   const prevMessage = registeredShortcuts.find((item) => item.id === 'nav-history.history.prev-message');
   const nextMessage = registeredShortcuts.find((item) => item.id === 'nav-history.history.next-message');
-  assert.deepEqual(prevMessage.defaults['desktop:windows'], { code: 'ArrowUp', modifiers: ['alt'] });
-  assert.deepEqual(nextMessage.defaults['desktop:windows'], { code: 'ArrowDown', modifiers: ['alt'] });
+  const prevSession = registeredShortcuts.find((item) => item.id === 'nav-history.session.prev');
+  const nextSession = registeredShortcuts.find((item) => item.id === 'nav-history.session.next');
+  assert.deepEqual(prevMessage.defaults, {});
+  assert.deepEqual(nextMessage.defaults, {});
+  assert.deepEqual(prevSession.defaults['desktop:windows'], { code: 'ArrowUp', modifiers: ['alt'] });
+  assert.deepEqual(nextSession.defaults['desktop:windows'], { code: 'ArrowDown', modifiers: ['alt'] });
   assert.ok(prevMessage.aliases.includes('nav history previous message'));
   assert.ok(nextMessage.aliases.includes('nav history next message'));
   // The shortcut also handles presses while the composer has focus; the

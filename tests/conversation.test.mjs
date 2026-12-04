@@ -13,7 +13,7 @@ import {
   setMessageNavigationHost,
   turnAtAnchor,
 } from '../src/conversation.js';
-import { repeatDirection } from '../src/shortcuts.js';
+import { messagePageDirection, repeatDirection } from '../src/shortcuts.js';
 
 const rect = (top, bottom, width = 800, height = bottom - top) => ({
   top,
@@ -230,4 +230,15 @@ test('navigateUserMessage reports false without a rail or transcript', () => {
   assert.equal(navigateUserMessage('down', fakeDoc({})), false);
   assert.equal(navigateUserMessage('down', { querySelectorAll: () => [] }), false);
   assert.equal(navigateUserMessage('down', null), false);
+});
+
+test('Ctrl+PageUp/PageDown are the message-navigation defaults', () => {
+  const gesture = (code, overrides = {}) => ({ code, ctrlKey: true, altKey: false, shiftKey: false, metaKey: false, ...overrides });
+  assert.equal(messagePageDirection(gesture('PageUp')), 'up');
+  assert.equal(messagePageDirection(gesture('PageDown')), 'down');
+  assert.equal(messagePageDirection(gesture('PageUp', { altKey: true })), null);
+  assert.equal(messagePageDirection(gesture('PageDown', { shiftKey: true })), null);
+  assert.equal(messagePageDirection({ code: 'PageUp' }), null);
+  assert.equal(messagePageDirection(gesture('PageUp', { defaultPrevented: true })), null);
+  assert.equal(messagePageDirection(gesture('PageUp', { isComposing: true })), null);
 });

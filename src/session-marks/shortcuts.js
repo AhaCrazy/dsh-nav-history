@@ -59,11 +59,11 @@ function registerSessionMarkShortcuts(shortcuts, controller, t) {
 
   add(SM_NEXT_ID, 'shortcut.next', [
     'next marked session', 'next session mark', '下一个标记会话', '会话标记下一个', '标记会话下一个',
-  ], () => { controller.cycle(1); });
+  ], () => { controller.openMarkPicker(1); });
 
   add(SM_PREV_ID, 'shortcut.prev', [
     'previous marked session', 'prev marked session', '上一个标记会话', '会话标记上一个', '标记会话上一个',
-  ], () => { controller.cycle(-1); });
+  ], () => { controller.openMarkPicker(-1); });
 
   add(SM_ATTENTION_ID, 'shortcut.attention', [
     'attention', 'next attention', 'next completed session', '关注', '下一个关注', '已完成会话', '待处理会话', '~',

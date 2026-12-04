@@ -177,12 +177,23 @@ function makeContext(initial) {
           : undefined),
       }),
     },
+    workspaces: {
+      list: {
+        getSnapshot: () => ({
+          items: [{ workspaceId: 'w1', sessionIds: ['s1', 's2', 's3'] }],
+          pinnedSessionIds: [],
+          archivedSessionIds: [],
+        }),
+        subscribe: () => () => {},
+      },
+    },
   };
 
   services.shortcuts = ctx.shortcuts;
   services.uiWorkspace = ctx.uiWorkspace;
   services.sessions = ctx.sessions;
   services.uiSession = ctx.uiSession;
+  services.workspaces = ctx.workspaces;
   services.layout = ctx.layout;
   services.modelDirectories = { directoryFor: () => directory };
 
@@ -190,9 +201,10 @@ function makeContext(initial) {
 }
 
 function applyBundle(initial) {
-  const { plugin } = loadBundle();
+  const { plugin, window: bundleWindow } = loadBundle();
   const harness = makeContext(initial || readySnapshot({ provider: 'p', model: 'm2', reasoningEffort: 'low' }));
   plugin.apply(harness.ctx);
+  harness.bundleWindow = bundleWindow;
   return harness;
 }
 
@@ -213,6 +225,7 @@ test('the bundle registers all three capabilities and the preset surfaces', () =
     'conversation.input.model.options',
     'plugins.bundle.config',
     'shell.bottom',
+    'shell.overlay',
     'shell.overlay',
     'shell.overlay',
     'shell.overlay',
@@ -715,13 +728,24 @@ test('session marks toggle from the native session menu and row, cycle with shor
   const prev = shortcut(harness, 'nav-history.marks.prev');
   harness.selectionState.sessionId = 's1';
   next.resolve({ region: 'page' }).run();
-  assert.deepEqual(harness.openedSessions, ['s2'], 'from an unmarked session, next opens the first mark');
-  harness.selectionState.sessionId = 's2';
-  harness.openedSessions.length = 0;
-  next.resolve({ region: 'page' }).run();
-  assert.deepEqual(harness.openedSessions, ['s3']);
+  assert.deepEqual(harness.openedSessions, [], 'next opens the chooser instead of jumping');
+  const firstPicker = harness.bundleWindow.__dshNavHistory.marks.picker();
+  assert.deepEqual(firstPicker.items.map((item) => item.sessionId), ['s2', 's3']);
+  assert.equal(firstPicker.index, 0, 'from an unmarked session, next highlights the first mark');
+  const pickerSlot = harness.registeredSlots.find((item) => item.options.id === 'nav-history.session-marks.picker');
+  const pickerTree = renderComponent(pickerSlot.component, {});
+  const pickerDialog = findAll(pickerTree, (node) => Array.isArray(node) && node[1] && node[1]['data-dsh-nav-history'] === 'session-mark-picker')[0];
+  assert.ok(pickerDialog, 'the picker overlay renders');
+  harness.bundleWindow.__dshNavHistory.marks.pickerMove(1);
+  assert.equal(harness.bundleWindow.__dshNavHistory.marks.picker().index, 1);
+  harness.bundleWindow.__dshNavHistory.marks.pickerConfirm();
+  assert.deepEqual(harness.openedSessions, ['s3'], 'Enter opens only the highlighted mark');
+
   harness.selectionState.sessionId = 's3';
   prev.resolve({ region: 'page' }).run();
+  assert.deepEqual(harness.openedSessions, ['s3']);
+  assert.equal(harness.bundleWindow.__dshNavHistory.marks.picker().index, 0, 'prev highlights the previous mark');
+  harness.bundleWindow.__dshNavHistory.marks.pickerConfirm();
   assert.deepEqual(harness.openedSessions, ['s3', 's2']);
 
   harness.selectionState.sessionId = 's1';
@@ -741,6 +765,24 @@ test('session marks toggle from the native session menu and row, cycle with shor
   assert.equal(markCurrent[2], 'config.markCurrent');
   markCurrent[1].onClick();
   assert.deepEqual(JSON.parse(storage.get('dsh.nav-history.marks.v1')).ids, ['s2', 's3', 's1']);
+});
+
+test('workspace session shortcuts follow the current workspace order', () => {
+  resetStorage();
+  const harness = applyBundle();
+  const next = shortcut(harness, 'nav-history.session.next');
+  const prev = shortcut(harness, 'nav-history.session.prev');
+  assert.deepEqual(next.defaults['desktop:windows'], { code: 'ArrowDown', modifiers: ['alt'] });
+  assert.deepEqual(prev.defaults['desktop:windows'], { code: 'ArrowUp', modifiers: ['alt'] });
+  harness.selectionState.sessionId = 's1';
+  next.resolve({ region: 'page' }).run();
+  assert.deepEqual(harness.openedSessions, ['s2']);
+  harness.selectionState.sessionId = 's2';
+  next.resolve({ region: 'page' }).run();
+  assert.deepEqual(harness.openedSessions, ['s2', 's3']);
+  harness.selectionState.sessionId = 's3';
+  prev.resolve({ region: 'page' }).run();
+  assert.deepEqual(harness.openedSessions, ['s2', 's3', 's2']);
 });
 
 test('attention cycles unread completed sessions first and renders the HUD', () => {

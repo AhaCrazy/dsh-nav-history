@@ -28,7 +28,8 @@ src/
   storage.js    localStorage 读写
   history.js    与 UI 无关的历史栈控制器（可单测）
   conversation.js  会话内「上一条 / 下一条用户消息」定位（激活原生 TurnNavigator 相邻 mark）
-  shortcuts.js  快捷键注册、鼠标侧键
+  shortcuts.js  快捷键注册、鼠标侧键、Ctrl+PgUp/PgDn 消息定位（DSH 注册表不接受 PageUp/PageDown 物理键，故用本地键盘层）
+  session-navigation.js  当前工作区内的上/下一个会话选择
   view.js       底栏与「导航历史」工具设置页的 React 组件工厂
   model-presets/    常用模型配置：constants / locales / styles / utils / engine（纯逻辑）/ storage / controller / caret / shortcuts / view
   session-marks/    会话标记：constants / locales / styles / engine（纯逻辑）/ storage / controller / shortcuts / view

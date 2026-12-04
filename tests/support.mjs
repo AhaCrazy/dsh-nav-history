@@ -122,7 +122,7 @@ export function loadBundle() {
         if (id === 'react') return ReactStub;
         throw new Error(`unexpected module request: ${id}`);
       });
-  return { registration, plugin, source };
+  return { registration, plugin, source, window: win };
 }
 
 /** Minimal controller harness: fake stores plus fake navigation APIs. */

@@ -21,6 +21,7 @@ const MODULES = [
   'src/locales.js',
   'src/styles.js',
   'src/utils.js',
+  'src/session-navigation.js',
   'src/storage.js',
   'src/toolset/constants.js',
   'src/toolset/locales.js',

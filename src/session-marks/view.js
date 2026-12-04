@@ -331,6 +331,95 @@ function createSessionMarkToast(React, controller) {
   };
 }
 
+/** Keyboard-driven chooser for marked sessions; nothing opens until Enter. */
+function createSessionMarkPicker(React, controller, t) {
+  const h = React.createElement;
+
+  return function SessionMarkPicker() {
+    const [, bump] = React.useState(0);
+    const rootRef = React.useRef(null);
+    React.useEffect(() => controller.subscribe(() => bump((value) => value + 1)), []);
+    const picker = controller.getMarkPicker();
+
+    React.useEffect(() => {
+      if (!picker) return undefined;
+      const dom = typeof document !== 'undefined' ? document : null;
+      if (dom === null || typeof dom.addEventListener !== 'function') return undefined;
+      const onKeyDown = (event) => {
+        if (!event || event.defaultPrevented || event.isComposing) return;
+        const plain = !event.ctrlKey && !event.altKey && !event.metaKey;
+        if (event.key === 'Escape') {
+          event.preventDefault();
+          event.stopPropagation();
+          controller.closeMarkPicker();
+          return;
+        }
+        if (event.key === 'ArrowUp') {
+          event.preventDefault();
+          event.stopPropagation();
+          controller.moveMarkPicker(-1);
+          return;
+        }
+        if (event.key === 'ArrowDown') {
+          event.preventDefault();
+          event.stopPropagation();
+          controller.moveMarkPicker(1);
+          return;
+        }
+        if (!plain) return;
+        if (event.key === 'Enter') {
+          event.preventDefault();
+          event.stopPropagation();
+          controller.confirmMarkPicker();
+        }
+      };
+      dom.addEventListener('keydown', onKeyDown, true);
+      return () => dom.removeEventListener('keydown', onKeyDown, true);
+    }, [picker ? `${picker.index}:${picker.items.length}` : 'closed']);
+
+    if (!picker) return null;
+    const close = () => controller.closeMarkPicker();
+    return h('div', {
+      className: 'smk-picker-backdrop',
+      onPointerDown: (event) => {
+        if (event && event.target === event.currentTarget) close();
+      },
+    }, h('div', {
+      ref: rootRef,
+      className: 'smk-picker',
+      role: 'dialog',
+      'aria-modal': 'true',
+      'aria-label': t('picker.title'),
+      'data-dsh-nav-history': 'session-mark-picker',
+    }, [
+      h('div', { key: 'head', className: 'smk-picker-head' }, [
+        h('span', { key: 'title', className: 'smk-picker-title' }, t('picker.title')),
+        h('span', { key: 'count', className: 'smk-picker-count' }, `${picker.index + 1}/${picker.items.length}`),
+      ]),
+      h('div', { key: 'list', className: 'smk-picker-list', role: 'listbox' }, picker.items.map((entry, index) => h('button', {
+        key: entry.sessionId,
+        type: 'button',
+        role: 'option',
+        'aria-selected': index === picker.index ? 'true' : 'false',
+        className: `smk-picker-item${index === picker.index ? ' smk-picker-item-active' : ''}`,
+        onPointerDown: (event) => {
+          if (event && typeof event.preventDefault === 'function') event.preventDefault();
+        },
+        onClick: () => controller.confirmMarkPicker(index),
+      }, [
+        h('span', { key: 'badge', className: 'smk-picker-badge' }, String(index + 1)),
+        h('span', { key: 'title', className: 'smk-picker-item-title' }, entry.title || entry.sessionId),
+        entry.completed ? h('span', {
+          key: 'done',
+          className: 'smk-picker-done',
+          title: t('picker.completed'),
+        }) : null,
+      ]))),
+      h('div', { key: 'hint', className: 'smk-picker-hint' }, t('picker.hint')),
+    ]));
+  };
+}
+
 /** WC3-style attention dock: unread completions first, then marked sessions. */
 function createSessionAttentionHud(React, controller, t) {
   const h = React.createElement;
@@ -478,6 +567,7 @@ export {
   createSessionAttentionHud,
   createSessionMarkIndicator,
   createSessionMarkMenuIcon,
+  createSessionMarkPicker,
   createSessionMarkRowButton,
   createSessionMarksSettings,
   createSessionMarkToast,

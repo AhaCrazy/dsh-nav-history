@@ -199,6 +199,105 @@ const SM_CSS = `
     font-size: 12px;
     color: var(--dsw-alias-label-tertiary);
   }
+  .smk-picker-backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 2300;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 24px;
+    background: rgba(0, 0, 0, 0.16);
+    pointer-events: auto;
+  }
+  .smk-picker {
+    width: min(420px, 80vw);
+    max-height: min(420px, 60vh);
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    border: 1px solid var(--dsw-alias-border-l1);
+    border-radius: 12px;
+    background: var(--dsw-alias-bg-layer-2);
+    box-shadow: var(--dsw-elevation-prominent);
+  }
+  .smk-picker-head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 12px 14px 8px;
+  }
+  .smk-picker-title {
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--dsw-alias-label-primary);
+  }
+  .smk-picker-count {
+    font-size: 11.5px;
+    color: var(--dsw-alias-label-tertiary);
+  }
+  .smk-picker-list {
+    min-height: 0;
+    overflow: auto;
+    padding: 0 6px 6px;
+  }
+  .smk-picker-item {
+    appearance: none;
+    width: 100%;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 9px;
+    border: 0;
+    border-radius: 8px;
+    background: none;
+    color: var(--dsw-alias-label-primary);
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+  }
+  .smk-picker-item:hover,
+  .smk-picker-item:focus-visible {
+    background: var(--dsw-alias-interactive-bg-hover);
+    outline: none;
+  }
+  .smk-picker-item-active {
+    background: var(--dsw-alias-interactive-bg-selected, var(--dsw-alias-interactive-bg-hover));
+  }
+  .smk-picker-badge {
+    flex: 0 0 auto;
+    width: 18px;
+    height: 18px;
+    border-radius: 5px;
+    background: var(--dsw-alias-bg-layer-1);
+    color: var(--dsw-alias-label-tertiary);
+    font-size: 10.5px;
+    font-weight: 600;
+    line-height: 18px;
+    text-align: center;
+  }
+  .smk-picker-item-title {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 12.5px;
+  }
+  .smk-picker-done {
+    flex: 0 0 auto;
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--dsw-alias-status-success, #3fb950);
+  }
+  .smk-picker-hint {
+    padding: 8px 14px 11px;
+    border-top: 1px solid var(--dsw-alias-border-l1);
+    color: var(--dsw-alias-label-tertiary);
+    font-size: 11px;
+  }
 `;
 
 export { SM_CSS };

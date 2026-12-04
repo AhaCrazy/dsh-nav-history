@@ -18,7 +18,7 @@ export const WIDTH_STEP = 8;
 export const DEFAULT_ENTRY_WIDTH = 160;
 
 /** Client services this plugin reads; kept next to the constants for one place to change. */
-export const INJECT = ['slots', 'locale', 'layout', 'uiWorkspace', 'sessions', 'shortcuts', 'contextMenus', 'uiSession'];
+export const INJECT = ['slots', 'locale', 'layout', 'uiWorkspace', 'sessions', 'workspaces', 'shortcuts', 'contextMenus', 'uiSession'];
 
 /**
  * Command ids follow `nav-history.<tool>.<action>`. The settings list sorts by
@@ -30,6 +30,8 @@ export const COMMAND_IDS = {
   forward: 'nav-history.history.forward',
   prevMessage: 'nav-history.history.prev-message',
   nextMessage: 'nav-history.history.next-message',
+  prevSession: 'nav-history.session.prev',
+  nextSession: 'nav-history.session.next',
 };
 
 /** Ids used before the per-tool prefix: their stored overrides are migrated once. */

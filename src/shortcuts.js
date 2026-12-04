@@ -1,6 +1,7 @@
 import { COMMAND_IDS, LABEL_PREFIX, LEGACY_COMMAND_IDS } from './constants.js';
 import { navigateUserMessage } from './conversation.js';
 import { migrateLegacyCommandIds } from './shortcut-migration.js';
+import { navigateWorkspaceSession } from './session-navigation.js';
 
 function installMouseButtons(controller) {
   if (typeof window === 'undefined' || typeof window.addEventListener !== 'function') return () => {};
@@ -62,30 +63,45 @@ function registerShortcuts(ctx, controller, t) {  const shortcuts = ctx.shortcut
       id: COMMAND_IDS.prevMessage,
       labelKey: 'prevMessage',
       aliases: ['previous message', 'prev message', '上一条用户消息', '上一条消息', 'nav history previous message'],
-      win: { code: 'ArrowUp', modifiers: ['alt'] },
-      mac: { code: 'ArrowUp', modifiers: ['alt'] },
+      defaults: {},
       run: () => navigateUserMessage('up'),
     },
     {
       id: COMMAND_IDS.nextMessage,
       labelKey: 'nextMessage',
       aliases: ['next message', '下一条用户消息', '下一条消息', 'nav history next message'],
+      defaults: {},
+      run: () => navigateUserMessage('down'),
+    },
+    {
+      id: COMMAND_IDS.prevSession,
+      labelKey: 'prevSession',
+      aliases: ['previous session', 'prev session', '上一条会话', '上一个会话', '工作区上一个会话'],
+      win: { code: 'ArrowUp', modifiers: ['alt'] },
+      mac: { code: 'ArrowUp', modifiers: ['alt'] },
+      run: () => navigateWorkspaceSession(ctx, -1),
+    },
+    {
+      id: COMMAND_IDS.nextSession,
+      labelKey: 'nextSession',
+      aliases: ['next session', '下一条会话', '下一个会话', '工作区下一个会话'],
       win: { code: 'ArrowDown', modifiers: ['alt'] },
       mac: { code: 'ArrowDown', modifiers: ['alt'] },
-      run: () => navigateUserMessage('down'),
+      run: () => navigateWorkspaceSession(ctx, 1),
     },
   ];
   for (const binding of bindings) {
+    const defaults = binding.defaults || {
+      'desktop:windows': binding.win,
+      'desktop:macos': binding.mac,
+    };
     try {
       disposers.push(
         shortcuts.register({
           id: binding.id,
           label: () => `${LABEL_PREFIX}${t(binding.labelKey)}`,
           aliases: binding.aliases,
-          defaults: {
-            'desktop:windows': binding.win,
-            'desktop:macos': binding.mac,
-          },
+          defaults,
           regions: ['page', 'editable'],
           modals: [],
           resolve: (context) => {
@@ -188,4 +204,45 @@ export function installRepeatNavigation(ctx) {
   };
 }
 
-export { installMouseButtons, registerShortcuts };
+/** Direction for Ctrl+PageUp/PageDown message navigation, or null. */
+function messagePageDirection(event) {
+  if (!event || event.defaultPrevented || event.isComposing) return null;
+  if (!event.ctrlKey || event.altKey || event.shiftKey || event.metaKey) return null;
+  if (event.code === 'PageUp') return 'up';
+  if (event.code === 'PageDown') return 'down';
+  return null;
+}
+
+/**
+ * DSH's shortcut registry does not accept PageUp/PageDown physical codes, so
+ * the message-navigation defaults are handled by this local layer instead.
+ * It intentionally runs in capture so a local editor cannot consume the chord.
+ */
+function installPageMessageNavigation() {
+  if (typeof window === 'undefined' || typeof window.addEventListener !== 'function') return () => {};
+  const onKeyDown = (event) => {
+    const direction = messagePageDirection(event);
+    if (direction === null) return;
+    const target = event.target;
+    if (target && typeof target.closest === 'function' && target.closest('.xterm')) return;
+    try {
+      if (document && typeof document.querySelector === 'function'
+        && document.querySelector('[role="dialog"][aria-modal="true"]')) return;
+    } catch (error) {
+      // a missing document is only possible outside the browser harness
+    }
+    event.preventDefault();
+    event.stopPropagation();
+    navigateUserMessage(direction);
+  };
+  window.addEventListener('keydown', onKeyDown, true);
+  return () => {
+    try {
+      window.removeEventListener('keydown', onKeyDown, true);
+    } catch (error) {
+      // ignore
+    }
+  };
+}
+
+export { installMouseButtons, installPageMessageNavigation, messagePageDirection, registerShortcuts };

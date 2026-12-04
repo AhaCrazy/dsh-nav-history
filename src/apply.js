@@ -24,7 +24,7 @@ import {
   resolveSessionLabel,
 } from './utils.js';
 import { loadHistory, loadSettings, saveHistory, saveSettings } from './storage.js';
-import { installMouseButtons, installRepeatNavigation, registerShortcuts } from './shortcuts.js';
+import { installMouseButtons, installPageMessageNavigation, installRepeatNavigation, registerShortcuts } from './shortcuts.js';
 import { createNavBar, createNavHistorySettings } from './view.js';
 import { MP_NS } from './model-presets/constants.js';
 import { MP_CSS } from './model-presets/styles.js';
@@ -47,6 +47,7 @@ import {
   createSessionAttentionHud,
   createSessionMarkIndicator,
   createSessionMarkMenuIcon,
+  createSessionMarkPicker,
   createSessionMarkRowButton,
   createSessionMarksSettings,
   createSessionMarkToast,
@@ -214,6 +215,7 @@ export function createClientModule(React) {
     const MarkIndicator = createToolGate(React, createSessionMarkIndicator(React, marks, marksT), marksGate);
     const MarkToast = createToolGate(React, createSessionMarkToast(React, marks), marksGate);
     const MarkAttentionHud = createToolGate(React, createSessionAttentionHud(React, marks, marksT), marksGate);
+    const MarkPicker = createToolGate(React, createSessionMarkPicker(React, marks, marksT), marksGate);
 
     const tools = [
       {
@@ -418,6 +420,13 @@ export function createClientModule(React) {
         MarkAttentionHud,
       ),
     ));
+    keep(ctx.slots.inject('shell.overlay', () =>
+      registerIntoSlot(
+        'shell.overlay',
+        { id: 'nav-history.session-marks.picker', locale: SM_NS },
+        MarkPicker,
+      ),
+    ));
     keep(ctx.slots.inject('contextMenu.icon', () =>
       registerIntoSlot(
         'contextMenu.icon',
@@ -468,6 +477,7 @@ export function createClientModule(React) {
       disposers.push(installGated(navGate, () => installSequence([
         () => installMouseButtons(controller),
         () => installRepeatNavigation(ctx),
+        () => installPageMessageNavigation(),
         () => registerShortcuts(ctx, controller, fallbackT),
       ])));
       disposers.push(installGated(
@@ -594,8 +604,12 @@ export function createClientModule(React) {
               const sessionId = marks.currentSessionId();
               return sessionId === null ? false : marks.toggle(sessionId);
             },
-            next: () => marks.cycle(1),
-            prev: () => marks.cycle(-1),
+            next: () => marks.openMarkPicker(1),
+            prev: () => marks.openMarkPicker(-1),
+            picker: () => marks.getMarkPicker(),
+            pickerMove: (delta) => marks.moveMarkPicker(delta),
+            pickerConfirm: (index) => marks.confirmMarkPicker(index),
+            pickerCancel: () => marks.closeMarkPicker(),
             clear: () => marks.clear(),
           },
         };

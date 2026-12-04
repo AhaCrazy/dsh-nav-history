@@ -23,7 +23,7 @@ window.__ModuleLoader__.load({
   const DEFAULT_ENTRY_WIDTH = 160;
 
   /** Client services this plugin reads; kept next to the constants for one place to change. */
-  const INJECT = ['slots', 'locale', 'layout', 'uiWorkspace', 'sessions', 'shortcuts', 'contextMenus', 'uiSession'];
+  const INJECT = ['slots', 'locale', 'layout', 'uiWorkspace', 'sessions', 'workspaces', 'shortcuts', 'contextMenus', 'uiSession'];
 
   /**
    * Command ids follow `nav-history.<tool>.<action>`. The settings list sorts by
@@ -35,6 +35,8 @@ window.__ModuleLoader__.load({
     forward: 'nav-history.history.forward',
     prevMessage: 'nav-history.history.prev-message',
     nextMessage: 'nav-history.history.next-message',
+    prevSession: 'nav-history.session.prev',
+    nextSession: 'nav-history.session.next',
   };
 
   /** Ids used before the per-tool prefix: their stored overrides are migrated once. */
@@ -61,6 +63,8 @@ window.__ModuleLoader__.load({
     count: '{index}/{total}',
     prevMessage: '上一条用户消息',
     nextMessage: '下一条用户消息',
+    prevSession: '工作区上一个会话',
+    nextSession: '工作区下一个会话',
 
     'config.title': '导航历史',
     'config.groupDisplay': '显示',
@@ -71,7 +75,7 @@ window.__ModuleLoader__.load({
     'config.entryWidth': '每个页面的最大宽度',
     'config.widthValue': '{width} px',
     'config.widthHint': '限制每个页面记录在导航条中的最大宽度，超出部分省略。可选范围 64–320 像素。',
-    'config.shortcuts': '「后退 / 前进 / 上一条用户消息 / 下一条用户消息」快捷键可在 设置 → 通用 → 快捷键 中查看和修改。',
+    'config.shortcuts': '「后退 / 前进 / 工作区会话切换」快捷键可在 设置 → 通用 → 快捷键 中查看和修改；上一条 / 下一条用户消息默认使用 Ctrl+PgUp / Ctrl+PgDn（桌面插件内置，Web 浏览器可能保留该组合键）。',
   };
 
   const en = {
@@ -82,6 +86,8 @@ window.__ModuleLoader__.load({
     count: '{index}/{total}',
     prevMessage: 'Previous user message',
     nextMessage: 'Next user message',
+    prevSession: 'Previous workspace session',
+    nextSession: 'Next workspace session',
 
     'config.title': 'Navigation history',
     'config.groupDisplay': 'Display',
@@ -92,7 +98,7 @@ window.__ModuleLoader__.load({
     'config.entryWidth': 'Maximum width per page',
     'config.widthValue': '{width} px',
     'config.widthHint': 'Caps how wide one page entry may grow in the strip; longer titles are truncated. Allowed range: 64–320 px.',
-    'config.shortcuts': 'The Back / Forward / Previous message / Next message shortcuts can be viewed and rebound in Settings → General → Shortcuts.',
+    'config.shortcuts': 'Back / Forward / workspace session switching can be viewed and rebound in Settings → General → Shortcuts; Previous/Next user message default to Ctrl+PgUp / Ctrl+PgDn (desktop plugin layer; web browsers may reserve that chord).',
   };
 
   const CSS = `
@@ -367,6 +373,86 @@ window.__ModuleLoader__.load({
     if (!Number.isFinite(numeric)) return DEFAULT_ENTRY_WIDTH;
     const snapped = Math.round(numeric / WIDTH_STEP) * WIDTH_STEP;
     return Math.min(MAX_ENTRY_WIDTH, Math.max(MIN_ENTRY_WIDTH, snapped));
+  }
+
+  /** Select the previous/next visible session in the current workspace. */
+
+  function service(ctx, name) {
+    try {
+      return ctx && typeof ctx.get === 'function' ? ctx.get(name) : undefined;
+    } catch (error) {
+      return undefined;
+    }
+  }
+
+  function sessionList(ctx) {
+    const sessions = service(ctx, 'sessions');
+    if (!sessions || !sessions.list || typeof sessions.list.getSnapshot !== 'function') return null;
+    try {
+      return sessions.list.getSnapshot() || null;
+    } catch (error) {
+      return null;
+    }
+  }
+
+  function workspaceList(ctx) {
+    const workspaces = service(ctx, 'workspaces');
+    if (!workspaces || !workspaces.list || typeof workspaces.list.getSnapshot !== 'function') return null;
+    try {
+      return workspaces.list.getSnapshot() || null;
+    } catch (error) {
+      return null;
+    }
+  }
+
+  /**
+   * Visible session ids in browser order for the workspace holding the current
+   * session. Pinned rows lead their workspace, then saved order. Archived, blank
+   * and subagent rows are skipped because they are not ordinary navigation targets.
+   */
+  function sessionOrder(ctx, currentId) {
+    const list = sessionList(ctx);
+    if (!list) return [];
+    const workspaces = workspaceList(ctx);
+    const items = workspaces && Array.isArray(workspaces.items) ? workspaces.items : [];
+    const currentWorkspace = currentId === null || currentId === undefined
+      ? null
+      : items.find((item) => item && Array.isArray(item.sessionIds) && item.sessionIds.includes(currentId));
+    const workspace = currentWorkspace || items.find((item) => item && Array.isArray(item.sessionIds) && item.sessionIds.length > 0) || null;
+    const members = workspace ? workspace.sessionIds : (Array.isArray(list.ids) ? list.ids : []);
+    const memberSet = new Set(members);
+    const pinned = workspaces && Array.isArray(workspaces.pinnedSessionIds) ? workspaces.pinnedSessionIds : [];
+    const pinnedSet = new Set(pinned);
+    const archived = new Set(workspaces && Array.isArray(workspaces.archivedSessionIds) ? workspaces.archivedSessionIds : []);
+    const ordered = workspace
+      ? [...pinned.filter((id) => memberSet.has(id)), ...members.filter((id) => !pinnedSet.has(id))]
+      : [...members];
+    const byId = list.byId || {};
+    return ordered.filter((id) => {
+      if (typeof id !== 'string' || id === '' || archived.has(id)) return false;
+      const summary = byId[id];
+      if (!summary || summary.blank === true) return false;
+      if (summary.origin === 'subagent') return false;
+      return true;
+    });
+  }
+
+  /** Open the previous/next workspace session; returns whether a target was opened. */
+  function navigateWorkspaceSession(ctx, direction) {
+    const currentId = readLocation(ctx).sessionId;
+    const order = sessionOrder(ctx, currentId);
+    if (order.length === 0) return false;
+    const at = currentId === null ? -1 : order.indexOf(currentId);
+    let index;
+    if (at < 0) index = direction > 0 ? 0 : order.length - 1;
+    else index = (at + direction + order.length) % order.length;
+    const target = order[index];
+    if (target === currentId && order.length === 1) return false;
+    if (ctx.uiWorkspace && typeof ctx.uiWorkspace.openSession === 'function') {
+      ctx.uiWorkspace.openSession(target);
+      return true;
+    }
+    return false;
   }
 
   function loadHistory() {
@@ -2360,30 +2446,45 @@ window.__ModuleLoader__.load({
         id: COMMAND_IDS.prevMessage,
         labelKey: 'prevMessage',
         aliases: ['previous message', 'prev message', '上一条用户消息', '上一条消息', 'nav history previous message'],
-        win: { code: 'ArrowUp', modifiers: ['alt'] },
-        mac: { code: 'ArrowUp', modifiers: ['alt'] },
+        defaults: {},
         run: () => navigateUserMessage('up'),
       },
       {
         id: COMMAND_IDS.nextMessage,
         labelKey: 'nextMessage',
         aliases: ['next message', '下一条用户消息', '下一条消息', 'nav history next message'],
+        defaults: {},
+        run: () => navigateUserMessage('down'),
+      },
+      {
+        id: COMMAND_IDS.prevSession,
+        labelKey: 'prevSession',
+        aliases: ['previous session', 'prev session', '上一条会话', '上一个会话', '工作区上一个会话'],
+        win: { code: 'ArrowUp', modifiers: ['alt'] },
+        mac: { code: 'ArrowUp', modifiers: ['alt'] },
+        run: () => navigateWorkspaceSession(ctx, -1),
+      },
+      {
+        id: COMMAND_IDS.nextSession,
+        labelKey: 'nextSession',
+        aliases: ['next session', '下一条会话', '下一个会话', '工作区下一个会话'],
         win: { code: 'ArrowDown', modifiers: ['alt'] },
         mac: { code: 'ArrowDown', modifiers: ['alt'] },
-        run: () => navigateUserMessage('down'),
+        run: () => navigateWorkspaceSession(ctx, 1),
       },
     ];
     for (const binding of bindings) {
+      const defaults = binding.defaults || {
+        'desktop:windows': binding.win,
+        'desktop:macos': binding.mac,
+      };
       try {
         disposers.push(
           shortcuts.register({
             id: binding.id,
             label: () => `${LABEL_PREFIX}${t(binding.labelKey)}`,
             aliases: binding.aliases,
-            defaults: {
-              'desktop:windows': binding.win,
-              'desktop:macos': binding.mac,
-            },
+            defaults,
             regions: ['page', 'editable'],
             modals: [],
             resolve: (context) => {
@@ -2482,6 +2583,47 @@ window.__ModuleLoader__.load({
         } catch (error) {
           // ignore
         }
+      }
+    };
+  }
+
+  /** Direction for Ctrl+PageUp/PageDown message navigation, or null. */
+  function messagePageDirection(event) {
+    if (!event || event.defaultPrevented || event.isComposing) return null;
+    if (!event.ctrlKey || event.altKey || event.shiftKey || event.metaKey) return null;
+    if (event.code === 'PageUp') return 'up';
+    if (event.code === 'PageDown') return 'down';
+    return null;
+  }
+
+  /**
+   * DSH's shortcut registry does not accept PageUp/PageDown physical codes, so
+   * the message-navigation defaults are handled by this local layer instead.
+   * It intentionally runs in capture so a local editor cannot consume the chord.
+   */
+  function installPageMessageNavigation() {
+    if (typeof window === 'undefined' || typeof window.addEventListener !== 'function') return () => {};
+    const onKeyDown = (event) => {
+      const direction = messagePageDirection(event);
+      if (direction === null) return;
+      const target = event.target;
+      if (target && typeof target.closest === 'function' && target.closest('.xterm')) return;
+      try {
+        if (document && typeof document.querySelector === 'function'
+          && document.querySelector('[role="dialog"][aria-modal="true"]')) return;
+      } catch (error) {
+        // a missing document is only possible outside the browser harness
+      }
+      event.preventDefault();
+      event.stopPropagation();
+      navigateUserMessage(direction);
+    };
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => {
+      try {
+        window.removeEventListener('keydown', onKeyDown, true);
+      } catch (error) {
+        // ignore
       }
     };
   }
@@ -6424,8 +6566,8 @@ window.__ModuleLoader__.load({
   /** Session-marks copy. Toolset list copy lives in toolset/locales.js. */
   const marksZh = {
     'shortcut.toggle': '会话标记：标记 / 取消标记当前会话',
-    'shortcut.next': '会话标记：跳到下一个标记会话',
-    'shortcut.prev': '会话标记：跳到上一个标记会话',
+    'shortcut.next': '会话标记：选择下一个标记会话（Enter 打开）',
+    'shortcut.prev': '会话标记：选择上一个标记会话（Enter 打开）',
     'shortcut.attention': '关注：跳到下一个（已完成优先）',
 
     'attn.title': '关注会话',
@@ -6434,13 +6576,17 @@ window.__ModuleLoader__.load({
     'attn.empty': '没有待关注的会话',
     'attn.open': '打开会话',
 
+    'picker.title': '选择标记会话',
+    'picker.hint': '↑↓ 选择 · Enter 打开 · Esc 取消',
+    'picker.completed': '有未读完成标记',
+
     'menu.mark': '标记会话',
     'menu.unmark': '取消标记',
     'row.mark': '标记会话',
     'row.unmark': '取消标记会话',
     'row.marked': '已标记会话',
 
-    'config.hint': '在侧栏会话行的「…」菜单或悬停旗帜上标记会话；后台跑完的会话会出现在左下角关注角标里。Alt+~ 短按抬手时跳转、长按 1 秒展开列表；标记当前会话默认 Ctrl+Alt+M，可在工具页或「设置 → 通用 → 快捷键」中搜索「会话标记」修改。',
+    'config.hint': '在侧栏会话行的「…」菜单或悬停旗帜上标记会话；标记跳转命令会先打开选择框，用 ↑↓ 选择、Enter 打开、Esc 取消，未确认前不会切换会话，也不会清掉其它会话的完成标记。后台跑完的会话会出现在左下角关注角标里；Alt+~ 短按抬手时跳转、长按 1 秒展开列表；标记当前会话默认 Ctrl+Alt+M，可在工具页或「设置 → 通用 → 快捷键」中搜索「会话标记」修改。',
     'config.includeSubagents': '包含主会话之外的会话',
     'config.includeSubagentsHint': '关闭时只统计主会话的完成状态；开启后子会话 / 成员会话在后台完成时也会进入关注角标。',
     'config.showRowButton': '在会话行悬停时显示标记按钮',
@@ -6479,8 +6625,8 @@ window.__ModuleLoader__.load({
 
   const marksEn = {
     'shortcut.toggle': 'Session marks: mark / unmark the current session',
-    'shortcut.next': 'Session marks: jump to the next marked session',
-    'shortcut.prev': 'Session marks: jump to the previous marked session',
+    'shortcut.next': 'Session marks: choose the next marked session (Enter to open)',
+    'shortcut.prev': 'Session marks: choose the previous marked session (Enter to open)',
     'shortcut.attention': 'Attention: jump to the next (completed first)',
 
     'attn.title': 'Sessions needing attention',
@@ -6489,13 +6635,17 @@ window.__ModuleLoader__.load({
     'attn.empty': 'Nothing needs attention',
     'attn.open': 'Open session',
 
+    'picker.title': 'Choose a marked session',
+    'picker.hint': '↑↓ choose · Enter open · Esc cancel',
+    'picker.completed': 'Has an unread completion',
+
     'menu.mark': 'Mark session',
     'menu.unmark': 'Unmark session',
     'row.mark': 'Mark session',
     'row.unmark': 'Unmark session',
     'row.marked': 'Marked session',
 
-    'config.hint': 'Mark sessions from the sidebar row menu or hover flag; completed background sessions appear in the lower-left attention dock. Alt+~ jumps on key release when tapped and expands the dock after one second when held; marking the current session defaults to Ctrl+Alt+M and can be changed here or under Settings → General → Shortcuts by searching “Session marks”.',
+    'config.hint': 'Mark sessions from the sidebar row menu or hover flag; the mark-jump commands open a chooser first — use ↑↓ to choose, Enter to open, Esc to cancel. Nothing switches or clears another session’s completion marker until you confirm. Completed background sessions appear in the lower-left attention dock; Alt+~ jumps on key release when tapped and expands the dock after one second when held; marking the current session defaults to Ctrl+Alt+M and can be changed here or under Settings → General → Shortcuts by searching “Session marks”.',
     'config.includeSubagents': 'Include sessions other than the main session',
     'config.includeSubagentsHint': 'Off: only main sessions count as completed. On: subagent / team-member sessions also enter the attention dock when they finish in the background.',
     'config.showRowButton': 'Show the mark button when hovering a session row',
@@ -6733,6 +6883,105 @@ window.__ModuleLoader__.load({
       font-size: 12px;
       color: var(--dsw-alias-label-tertiary);
     }
+    .smk-picker-backdrop {
+      position: fixed;
+      inset: 0;
+      z-index: 2300;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 24px;
+      background: rgba(0, 0, 0, 0.16);
+      pointer-events: auto;
+    }
+    .smk-picker {
+      width: min(420px, 80vw);
+      max-height: min(420px, 60vh);
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      border: 1px solid var(--dsw-alias-border-l1);
+      border-radius: 12px;
+      background: var(--dsw-alias-bg-layer-2);
+      box-shadow: var(--dsw-elevation-prominent);
+    }
+    .smk-picker-head {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 12px 14px 8px;
+    }
+    .smk-picker-title {
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--dsw-alias-label-primary);
+    }
+    .smk-picker-count {
+      font-size: 11.5px;
+      color: var(--dsw-alias-label-tertiary);
+    }
+    .smk-picker-list {
+      min-height: 0;
+      overflow: auto;
+      padding: 0 6px 6px;
+    }
+    .smk-picker-item {
+      appearance: none;
+      width: 100%;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 8px 9px;
+      border: 0;
+      border-radius: 8px;
+      background: none;
+      color: var(--dsw-alias-label-primary);
+      font: inherit;
+      text-align: left;
+      cursor: pointer;
+    }
+    .smk-picker-item:hover,
+    .smk-picker-item:focus-visible {
+      background: var(--dsw-alias-interactive-bg-hover);
+      outline: none;
+    }
+    .smk-picker-item-active {
+      background: var(--dsw-alias-interactive-bg-selected, var(--dsw-alias-interactive-bg-hover));
+    }
+    .smk-picker-badge {
+      flex: 0 0 auto;
+      width: 18px;
+      height: 18px;
+      border-radius: 5px;
+      background: var(--dsw-alias-bg-layer-1);
+      color: var(--dsw-alias-label-tertiary);
+      font-size: 10.5px;
+      font-weight: 600;
+      line-height: 18px;
+      text-align: center;
+    }
+    .smk-picker-item-title {
+      flex: 1 1 auto;
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      font-size: 12.5px;
+    }
+    .smk-picker-done {
+      flex: 0 0 auto;
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: var(--dsw-alias-status-success, #3fb950);
+    }
+    .smk-picker-hint {
+      padding: 8px 14px 11px;
+      border-top: 1px solid var(--dsw-alias-border-l1);
+      color: var(--dsw-alias-label-tertiary);
+      font-size: 11px;
+    }
   `;
 
   /**
@@ -6757,6 +7006,7 @@ window.__ModuleLoader__.load({
     let attentionTimer = null;
     let attentionKeyUp = null;
     let attentionKeyWindow = null;
+    let markPicker = null;
 
     const uiSession = (() => {
       try {
@@ -6892,6 +7142,7 @@ window.__ModuleLoader__.load({
       const value = next === true;
       if (attentionOpen === value) return false;
       attentionOpen = value;
+      if (value) markPicker = null;
       publish();
       return true;
     }
@@ -6952,6 +7203,71 @@ window.__ModuleLoader__.load({
         attentionTimer = null;
         openAttention();
       }, SM_ATTENTION_HOLD_MS);
+    }
+
+    function markPickerItems() {
+      const completed = new Set(completedEntries().map((entry) => entry.sessionId));
+      return entries().map((entry) => ({
+        ...entry,
+        completed: completed.has(entry.sessionId),
+      }));
+    }
+
+    function getMarkPicker() {
+      if (markPicker === null) return null;
+      const items = markPickerItems();
+      if (items.length === 0) {
+        markPicker = null;
+        return null;
+      }
+      const index = Math.max(0, Math.min(markPicker.index, items.length - 1));
+      return { index, direction: markPicker.direction, items };
+    }
+
+    /** Open the manual chooser for marked sessions without opening any session. */
+    function openMarkPicker(direction) {
+      const items = markPickerItems();
+      if (items.length === 0) {
+        notify(t('toast.none'));
+        return false;
+      }
+      const order = items.map((item) => item.sessionId);
+      const target = nextMarkedId(order, currentSessionId(), direction);
+      const index = Math.max(0, items.findIndex((item) => item.sessionId === target));
+      markPicker = { index, direction };
+      setAttentionOpen(false);
+      publish();
+      return true;
+    }
+
+    function moveMarkPicker(delta) {
+      const picker = getMarkPicker();
+      if (picker === null) return false;
+      const length = picker.items.length;
+      markPicker = {
+        ...markPicker,
+        index: (picker.index + (delta >= 0 ? 1 : -1) + length) % length,
+      };
+      publish();
+      return true;
+    }
+
+    function confirmMarkPicker(index) {
+      const picker = getMarkPicker();
+      if (picker === null) return false;
+      const chosen = Number.isInteger(index)
+        ? picker.items[Math.max(0, Math.min(index, picker.items.length - 1))]
+        : picker.items[picker.index];
+      markPicker = null;
+      publish();
+      return chosen ? open(chosen.sessionId) : false;
+    }
+
+    function closeMarkPicker() {
+      if (markPicker === null) return false;
+      markPicker = null;
+      publish();
+      return true;
     }
 
     function getSnapshot() {
@@ -7179,6 +7495,7 @@ window.__ModuleLoader__.load({
 
     function dispose() {
       clearAttentionGesture();
+      markPicker = null;
       setAttentionOpen(false);
       if (stopStatus !== null) {
         try {
@@ -7216,6 +7533,11 @@ window.__ModuleLoader__.load({
       openAttention,
       getAttentionOpen,
       setAttentionOpen,
+      openMarkPicker,
+      getMarkPicker,
+      moveMarkPicker,
+      confirmMarkPicker,
+      closeMarkPicker,
       notify,
       getToast,
       shortcutEntries,
@@ -7292,11 +7614,11 @@ window.__ModuleLoader__.load({
 
     add(SM_NEXT_ID, 'shortcut.next', [
       'next marked session', 'next session mark', '下一个标记会话', '会话标记下一个', '标记会话下一个',
-    ], () => { controller.cycle(1); });
+    ], () => { controller.openMarkPicker(1); });
 
     add(SM_PREV_ID, 'shortcut.prev', [
       'previous marked session', 'prev marked session', '上一个标记会话', '会话标记上一个', '标记会话上一个',
-    ], () => { controller.cycle(-1); });
+    ], () => { controller.openMarkPicker(-1); });
 
     add(SM_ATTENTION_ID, 'shortcut.attention', [
       'attention', 'next attention', 'next completed session', '关注', '下一个关注', '已完成会话', '待处理会话', '~',
@@ -7646,6 +7968,95 @@ window.__ModuleLoader__.load({
     };
   }
 
+  /** Keyboard-driven chooser for marked sessions; nothing opens until Enter. */
+  function createSessionMarkPicker(React, controller, t) {
+    const h = React.createElement;
+
+    return function SessionMarkPicker() {
+      const [, bump] = React.useState(0);
+      const rootRef = React.useRef(null);
+      React.useEffect(() => controller.subscribe(() => bump((value) => value + 1)), []);
+      const picker = controller.getMarkPicker();
+
+      React.useEffect(() => {
+        if (!picker) return undefined;
+        const dom = typeof document !== 'undefined' ? document : null;
+        if (dom === null || typeof dom.addEventListener !== 'function') return undefined;
+        const onKeyDown = (event) => {
+          if (!event || event.defaultPrevented || event.isComposing) return;
+          const plain = !event.ctrlKey && !event.altKey && !event.metaKey;
+          if (event.key === 'Escape') {
+            event.preventDefault();
+            event.stopPropagation();
+            controller.closeMarkPicker();
+            return;
+          }
+          if (event.key === 'ArrowUp') {
+            event.preventDefault();
+            event.stopPropagation();
+            controller.moveMarkPicker(-1);
+            return;
+          }
+          if (event.key === 'ArrowDown') {
+            event.preventDefault();
+            event.stopPropagation();
+            controller.moveMarkPicker(1);
+            return;
+          }
+          if (!plain) return;
+          if (event.key === 'Enter') {
+            event.preventDefault();
+            event.stopPropagation();
+            controller.confirmMarkPicker();
+          }
+        };
+        dom.addEventListener('keydown', onKeyDown, true);
+        return () => dom.removeEventListener('keydown', onKeyDown, true);
+      }, [picker ? `${picker.index}:${picker.items.length}` : 'closed']);
+
+      if (!picker) return null;
+      const close = () => controller.closeMarkPicker();
+      return h('div', {
+        className: 'smk-picker-backdrop',
+        onPointerDown: (event) => {
+          if (event && event.target === event.currentTarget) close();
+        },
+      }, h('div', {
+        ref: rootRef,
+        className: 'smk-picker',
+        role: 'dialog',
+        'aria-modal': 'true',
+        'aria-label': t('picker.title'),
+        'data-dsh-nav-history': 'session-mark-picker',
+      }, [
+        h('div', { key: 'head', className: 'smk-picker-head' }, [
+          h('span', { key: 'title', className: 'smk-picker-title' }, t('picker.title')),
+          h('span', { key: 'count', className: 'smk-picker-count' }, `${picker.index + 1}/${picker.items.length}`),
+        ]),
+        h('div', { key: 'list', className: 'smk-picker-list', role: 'listbox' }, picker.items.map((entry, index) => h('button', {
+          key: entry.sessionId,
+          type: 'button',
+          role: 'option',
+          'aria-selected': index === picker.index ? 'true' : 'false',
+          className: `smk-picker-item${index === picker.index ? ' smk-picker-item-active' : ''}`,
+          onPointerDown: (event) => {
+            if (event && typeof event.preventDefault === 'function') event.preventDefault();
+          },
+          onClick: () => controller.confirmMarkPicker(index),
+        }, [
+          h('span', { key: 'badge', className: 'smk-picker-badge' }, String(index + 1)),
+          h('span', { key: 'title', className: 'smk-picker-item-title' }, entry.title || entry.sessionId),
+          entry.completed ? h('span', {
+            key: 'done',
+            className: 'smk-picker-done',
+            title: t('picker.completed'),
+          }) : null,
+        ]))),
+        h('div', { key: 'hint', className: 'smk-picker-hint' }, t('picker.hint')),
+      ]));
+    };
+  }
+
   /** WC3-style attention dock: unread completions first, then marked sessions. */
   function createSessionAttentionHud(React, controller, t) {
     const h = React.createElement;
@@ -7939,6 +8350,7 @@ window.__ModuleLoader__.load({
       const MarkIndicator = createToolGate(React, createSessionMarkIndicator(React, marks, marksT), marksGate);
       const MarkToast = createToolGate(React, createSessionMarkToast(React, marks), marksGate);
       const MarkAttentionHud = createToolGate(React, createSessionAttentionHud(React, marks, marksT), marksGate);
+      const MarkPicker = createToolGate(React, createSessionMarkPicker(React, marks, marksT), marksGate);
 
       const tools = [
         {
@@ -8143,6 +8555,13 @@ window.__ModuleLoader__.load({
           MarkAttentionHud,
         ),
       ));
+      keep(ctx.slots.inject('shell.overlay', () =>
+        registerIntoSlot(
+          'shell.overlay',
+          { id: 'nav-history.session-marks.picker', locale: SM_NS },
+          MarkPicker,
+        ),
+      ));
       keep(ctx.slots.inject('contextMenu.icon', () =>
         registerIntoSlot(
           'contextMenu.icon',
@@ -8193,6 +8612,7 @@ window.__ModuleLoader__.load({
         disposers.push(installGated(navGate, () => installSequence([
           () => installMouseButtons(controller),
           () => installRepeatNavigation(ctx),
+          () => installPageMessageNavigation(),
           () => registerShortcuts(ctx, controller, fallbackT),
         ])));
         disposers.push(installGated(
@@ -8319,8 +8739,12 @@ window.__ModuleLoader__.load({
                 const sessionId = marks.currentSessionId();
                 return sessionId === null ? false : marks.toggle(sessionId);
               },
-              next: () => marks.cycle(1),
-              prev: () => marks.cycle(-1),
+              next: () => marks.openMarkPicker(1),
+              prev: () => marks.openMarkPicker(-1),
+              picker: () => marks.getMarkPicker(),
+              pickerMove: (delta) => marks.moveMarkPicker(delta),
+              pickerConfirm: (index) => marks.confirmMarkPicker(index),
+              pickerCancel: () => marks.closeMarkPicker(),
               clear: () => marks.clear(),
             },
           };
