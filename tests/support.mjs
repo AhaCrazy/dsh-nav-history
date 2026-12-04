@@ -23,6 +23,7 @@ export { storage };
 
 const documentListeners = new Map();
 let sessionRowOrder = [];
+let sidebarVisible = false;
 export const documentStub = {
   createElement: () => ({
     setAttribute() {},
@@ -30,6 +31,7 @@ export const documentStub = {
     textContent: '',
   }),
   head: { appendChild() {} },
+  querySelector: (selector) => (selector === '[data-sidebar-scrollport]' && sidebarVisible ? {} : null),
   querySelectorAll: (selector) => {
     if (selector !== '[data-row-key^="session:"]') return [];
     return sessionRowOrder.map((id) => ({ getAttribute: () => `session:${id}` }));
@@ -37,6 +39,11 @@ export const documentStub = {
   /** Set the rendered sidebar row order for ordering tests. */
   setSessionRows: (ids) => {
     sessionRowOrder = Array.isArray(ids) ? [...ids] : [];
+    sidebarVisible = sessionRowOrder.length > 0;
+  },
+  /** Mount or unmount the sidebar without any rows. */
+  setSidebarMounted: (mounted) => {
+    sidebarVisible = mounted === true;
   },
   addEventListener: (type, listener) => {
     documentListeners.set(type, listener);

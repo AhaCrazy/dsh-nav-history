@@ -4,7 +4,7 @@
  * and performs the actual session switch through `uiWorkspace.openSession`.
  */
 import { SM_SHORTCUT_IDS, SM_TOAST_MS } from './constants.js';
-import { workspaceSessionOrder } from '../session-navigation.js';
+import { visibleCurrentSessionIds } from '../session-navigation.js';
 import { loadMarkState, saveMarkState } from './storage.js';
 import {
   addMark,
@@ -179,12 +179,9 @@ function createSessionMarks(options) {
       : []);
     const candidates = new Set([...markedIds, ...completedIds, ...runningIds]);
     if (candidates.size === 0) return [];
-    const order = workspaceSessionOrder(ctx);
     const ordered = [];
-    const seen = new Set();
-    const add = (sessionId) => {
-      if (!candidates.has(sessionId) || seen.has(sessionId)) return;
-      seen.add(sessionId);
+    for (const sessionId of visibleCurrentSessionIds(ctx)) {
+      if (!candidates.has(sessionId)) continue;
       ordered.push({
         sessionId,
         title: titleOf(sessionId),
@@ -193,11 +190,7 @@ function createSessionMarks(options) {
         completed: completedIds.has(sessionId),
         running: runningIds.has(sessionId),
       });
-    };
-    for (const sessionId of order) add(sessionId);
-    // Marks or completion/running rows missing from the workspace projection
-    // stay reachable at the end instead of silently disappearing.
-    for (const sessionId of candidates) add(sessionId);
+    }
     return ordered;
   }
 

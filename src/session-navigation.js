@@ -122,6 +122,45 @@ function sessionOrder(ctx, currentId, doc) {
   return ordered;
 }
 
+/** Whether the workspace sidebar is currently mounted in the document. */
+function sidebarMounted(doc = typeof document === 'undefined' ? null : document) {
+  if (!doc || typeof doc.querySelector !== 'function') return false;
+  try {
+    return doc.querySelector('[data-sidebar-scrollport]') !== null;
+  } catch (error) {
+    return false;
+  }
+}
+
+/**
+ * The sessions the current workspace actually shows: rendered sidebar rows
+ * intersected with the Workspace membership. When the sidebar is not mounted,
+ * fall back to the visible Workspace members so navigation still works outside
+ * the browser surface.
+ */
+function visibleCurrentSessionIds(ctx) {
+  const list = sessionList(ctx);
+  if (!list) return [];
+  const currentId = readLocation(ctx).sessionId;
+  if (currentId === null || currentId === undefined) return [];
+  const workspaces = workspaceList(ctx);
+  const items = workspaces && Array.isArray(workspaces.items) ? workspaces.items : [];
+  const workspace = items.find((item) => item && Array.isArray(item.sessionIds) && item.sessionIds.includes(currentId));
+  if (!workspace) return [];
+  const byId = list.byId || {};
+  const archived = new Set(workspaces && Array.isArray(workspaces.archivedSessionIds) ? workspaces.archivedSessionIds : []);
+  const members = workspace.sessionIds.filter((id) => {
+    const summary = byId[id];
+    if (!summary || summary.blank === true || summary.origin === 'subagent') return false;
+    return true;
+  });
+  const memberSet = new Set(members);
+  const rendered = domSessionOrder().filter((id) => memberSet.has(id));
+  if (rendered.length > 0) return rendered;
+  if (sidebarMounted()) return [];
+  return members.filter((id) => !archived.has(id));
+}
+
 /** Open the previous/next workspace session; returns whether a target was opened. */
 function navigateWorkspaceSession(ctx, direction) {
   const currentId = readLocation(ctx).sessionId;
@@ -140,4 +179,4 @@ function navigateWorkspaceSession(ctx, direction) {
   return false;
 }
 
-export { domSessionOrder, navigateWorkspaceSession, sessionOrder, workspaceSessionOrder };
+export { domSessionOrder, navigateWorkspaceSession, sessionOrder, sidebarMounted, visibleCurrentSessionIds, workspaceSessionOrder };

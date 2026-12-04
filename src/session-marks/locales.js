@@ -26,9 +26,9 @@ const marksZh = {
   'row.unmark': '取消标记会话',
   'row.marked': '已标记会话',
 
-  'config.hint': '在侧栏会话行的「…」菜单或悬停旗帜上标记会话。标记跳转命令和 Alt+~ 都会打开同一个「关注会话」详情列表：按工作区实际顺序列出已标记会话，并可在列表顶部勾选是否额外包含「进行中」和「已完成」的会话；用 ↑↓ 选择、1–9 直接打开对应行、Enter 打开、Esc 取消，确认前不会切换会话，也不会清掉其它会话的完成标记。标记当前会话默认 Ctrl+Alt+M，可在工具页或「设置 → 通用 → 快捷键」中搜索「会话标记」修改。',
+  'config.hint': '在侧栏会话行的「…」菜单或悬停旗帜上标记会话。标记跳转命令和 Alt+~ 都会打开同一个「关注会话」详情列表：只列出当前工作区中按「视图选项」实际可见的会话（跟随排序、归档筛选和搜索），并可在列表顶部勾选是否额外包含「进行中」和「已完成」的会话；用 ↑↓ 选择、1–9 直接打开对应行、Enter 打开、Esc 取消，确认前不会切换会话，也不会清掉其它会话的完成标记。标记当前会话默认 Ctrl+Alt+M，可在工具页或「设置 → 通用 → 快捷键」中搜索「会话标记」修改。',
   'config.includeSubagents': '包含主会话之外的会话',
-  'config.includeSubagentsHint': '关闭时只统计主会话的完成状态；开启后子会话 / 成员会话在后台完成时也会进入关注角标。',
+  'config.includeSubagentsHint': '该开关保留用于底层完成状态收集；关注列表只显示当前工作区侧栏可见的会话，而 DSH 侧栏不展示子会话，因此子会话 / 成员会话不会进入列表。',
   'config.showRowButton': '在会话行悬停时显示标记按钮',
   'config.showRowButtonHint': '关闭后仍可通过会话右键菜单标记，只是会话行悬停时不再显示旗帜按钮。',
   'config.anchor': '关注列表按钮位置',
@@ -94,9 +94,9 @@ const marksEn = {
   'row.unmark': 'Unmark session',
   'row.marked': 'Marked session',
 
-  'config.hint': 'Mark sessions from the sidebar row menu or hover flag. The mark-jump commands and Alt+~ open the same attention detail list: marked sessions in actual workspace order, with checkboxes to also include running and completed sessions; use ↑↓ to choose, 1–9 to open a numbered row, Enter to open, Esc to cancel. Nothing switches or clears another session’s completion marker until you confirm. Marking the current session defaults to Ctrl+Alt+M and can be changed here or under Settings → General → Shortcuts by searching “Session marks”.',
+  'config.hint': 'Mark sessions from the sidebar row menu or hover flag. The mark-jump commands and Alt+~ open the same attention detail list: only sessions actually visible in the current workspace under View options are listed (following sort, archived filter and search), with checkboxes to also include running and completed sessions; use ↑↓ to choose, 1–9 to open a numbered row, Enter to open, Esc to cancel. Nothing switches or clears another session’s completion marker until you confirm. Marking the current session defaults to Ctrl+Alt+M and can be changed here or under Settings → General → Shortcuts by searching “Session marks”.',
   'config.includeSubagents': 'Include sessions other than the main session',
-  'config.includeSubagentsHint': 'Off: only main sessions count as completed. On: subagent / team-member sessions also enter the attention dock when they finish in the background.',
+  'config.includeSubagentsHint': 'Retained for the underlying completion collection. The attention list only shows sessions visible in the current workspace sidebar; DSH does not render subagent sessions there, so they do not appear in the list.',
   'config.showRowButton': 'Show the mark button when hovering a session row',
   'config.showRowButtonHint': 'Off: marking stays available from the session context menu; the hover flag is hidden.',
   'config.anchor': 'Attention list button position',
