@@ -9,6 +9,7 @@ import {
   nextMarkedId,
   normalizeMarkState,
   orderMarkedSessions,
+  pickerNumberIndex,
   removeMark,
   toggleMark,
 } from '../src/session-marks/engine.js';
@@ -82,4 +83,13 @@ test('workspaceSessionOrder follows groups, pinned rows and Host fallback', () =
     },
   };
   assert.deepEqual(workspaceSessionOrder(ctx), ['c', 'a', 'd', 'b']);
+});
+
+test('pickerNumberIndex maps only 1–9 to list rows', () => {
+  assert.equal(pickerNumberIndex('1'), 0);
+  assert.equal(pickerNumberIndex('9'), 8);
+  assert.equal(pickerNumberIndex('0'), null);
+  assert.equal(pickerNumberIndex('10'), null);
+  assert.equal(pickerNumberIndex('a'), null);
+  assert.equal(pickerNumberIndex(1), null);
 });

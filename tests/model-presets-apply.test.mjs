@@ -860,3 +860,23 @@ test('session marks settings expose shortcut controls and filter subagent comple
   const rowSlot = harness.registeredSlots.find((item) => item.options.name === 'sidebar.workspaces.session.row.action');
   assert.equal(renderComponent(rowSlot.component, { sessionId: 's1' }), null, 'the row hover button can be hidden');
 });
+
+test('attention list number keys open the corresponding row', () => {
+  resetStorage();
+  const harness = applyBundle();
+  harness.setStatuses(new Map([
+    ['s1', { completionUnread: true }],
+    ['s2', { completionUnread: true }],
+    ['s3', { completionUnread: true }],
+  ]));
+  const attention = shortcut(harness, 'nav-history.marks.attention');
+  attention.resolve({ region: 'page' }).run();
+  assert.deepEqual(harness.openedSessions, []);
+  assert.equal(harness.bundleWindow.__dshNavHistory.marks.pickerNumber('2'), true);
+  assert.deepEqual(harness.openedSessions, ['s2']);
+  assert.equal(harness.bundleWindow.__dshNavHistory.marks.picker(), null);
+  // Out-of-range numbers do nothing and leave the list open for another choice.
+  attention.resolve({ region: 'page' }).run();
+  assert.equal(harness.bundleWindow.__dshNavHistory.marks.pickerNumber('9'), false);
+  assert.ok(harness.bundleWindow.__dshNavHistory.marks.picker());
+});

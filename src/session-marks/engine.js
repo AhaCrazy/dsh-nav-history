@@ -91,6 +91,15 @@ function nextMarkedId(order, currentId, delta) {
   return ids[(index + offset + ids.length) % ids.length];
 }
 
+/**
+ * Zero-based detail-list row for a one-key shortcut: 1–9 map to rows 1–9.
+ * Other keys, including 0, are not quick-open shortcuts.
+ */
+function pickerNumberIndex(key) {
+  if (typeof key !== 'string' || !/^[1-9]$/u.test(key)) return null;
+  return Number(key) - 1;
+}
+
 export {
   addMark,
   clearMarks,
@@ -99,6 +108,7 @@ export {
   nextMarkedId,
   normalizeMarkState,
   orderMarkedSessions,
+  pickerNumberIndex,
   removeMark,
   toggleMark,
 };

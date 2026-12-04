@@ -12,7 +12,7 @@ const marksZh = {
   'attn.open': '打开会话',
 
   'picker.title': '关注会话',
-  'picker.hint': '↑↓ 选择 · Enter 打开 · Esc 取消',
+  'picker.hint': '↑↓ 选择 · 1–9 快速打开 · Enter 打开 · Esc 取消',
   'picker.completed': '有未读完成标记',
   'picker.marked': '已标记会话',
 
@@ -72,7 +72,7 @@ const marksEn = {
   'attn.open': 'Open session',
 
   'picker.title': 'Sessions needing attention',
-  'picker.hint': '↑↓ choose · Enter open · Esc cancel',
+  'picker.hint': '↑↓ choose · 1–9 quick open · Enter open · Esc cancel',
   'picker.completed': 'Has an unread completion',
   'picker.marked': 'Marked session',
 

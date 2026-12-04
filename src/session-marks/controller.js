@@ -12,6 +12,7 @@ import {
   hasMark,
   nextMarkedId,
   orderMarkedSessions,
+  pickerNumberIndex,
   removeMark,
 } from './engine.js';
 
@@ -214,6 +215,14 @@ function createSessionMarks(options) {
     markPicker = null;
     publish();
     return chosen ? open(chosen.sessionId) : false;
+  }
+
+  /** Open the row whose visible 1-based number was pressed, if it exists. */
+  function confirmMarkPickerNumber(key) {
+    const index = pickerNumberIndex(key);
+    const picker = getMarkPicker();
+    if (index === null || picker === null || index >= picker.items.length) return false;
+    return confirmMarkPicker(index);
   }
 
   function closeMarkPicker() {
@@ -483,6 +492,7 @@ function createSessionMarks(options) {
     getMarkPicker,
     moveMarkPicker,
     confirmMarkPicker,
+    confirmMarkPickerNumber,
     closeMarkPicker,
     notify,
     getToast,

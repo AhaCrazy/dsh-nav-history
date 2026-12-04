@@ -1,4 +1,5 @@
 /** React surfaces for session marks: settings page, row controls and toast. */
+import { pickerNumberIndex } from './engine.js';
 
 function useMarked(React, controller, sessionId) {
   const [marked, setMarked] = React.useState(() => controller.isMarked(sessionId));
@@ -420,7 +421,15 @@ function createSessionAttentionHud(React, controller, t) {
           controller.moveMarkPicker(1);
           return;
         }
-        if (plain && event.key === 'Enter') {
+        if (!plain) return;
+        const numberIndex = pickerNumberIndex(event.key);
+        if (numberIndex !== null) {
+          event.preventDefault();
+          event.stopPropagation();
+          if (numberIndex < picker.items.length) controller.confirmMarkPickerNumber(event.key);
+          return;
+        }
+        if (event.key === 'Enter') {
           event.preventDefault();
           event.stopPropagation();
           controller.confirmMarkPicker();

@@ -6561,6 +6561,15 @@ window.__ModuleLoader__.load({
     return ids[(index + offset + ids.length) % ids.length];
   }
 
+  /**
+   * Zero-based detail-list row for a one-key shortcut: 1–9 map to rows 1–9.
+   * Other keys, including 0, are not quick-open shortcuts.
+   */
+  function pickerNumberIndex(key) {
+    if (typeof key !== 'string' || !/^[1-9]$/u.test(key)) return null;
+    return Number(key) - 1;
+  }
+
   /** localStorage persistence for the independent session-mark list. */
 
 
@@ -6603,7 +6612,7 @@ window.__ModuleLoader__.load({
     'attn.open': '打开会话',
 
     'picker.title': '关注会话',
-    'picker.hint': '↑↓ 选择 · Enter 打开 · Esc 取消',
+    'picker.hint': '↑↓ 选择 · 1–9 快速打开 · Enter 打开 · Esc 取消',
     'picker.completed': '有未读完成标记',
     'picker.marked': '已标记会话',
 
@@ -6663,7 +6672,7 @@ window.__ModuleLoader__.load({
     'attn.open': 'Open session',
 
     'picker.title': 'Sessions needing attention',
-    'picker.hint': '↑↓ choose · Enter open · Esc cancel',
+    'picker.hint': '↑↓ choose · 1–9 quick open · Enter open · Esc cancel',
     'picker.completed': 'Has an unread completion',
     'picker.marked': 'Marked session',
 
@@ -7167,6 +7176,14 @@ window.__ModuleLoader__.load({
       return chosen ? open(chosen.sessionId) : false;
     }
 
+    /** Open the row whose visible 1-based number was pressed, if it exists. */
+    function confirmMarkPickerNumber(key) {
+      const index = pickerNumberIndex(key);
+      const picker = getMarkPicker();
+      if (index === null || picker === null || index >= picker.items.length) return false;
+      return confirmMarkPicker(index);
+    }
+
     function closeMarkPicker() {
       if (markPicker === null) return false;
       markPicker = null;
@@ -7434,6 +7451,7 @@ window.__ModuleLoader__.load({
       getMarkPicker,
       moveMarkPicker,
       confirmMarkPicker,
+      confirmMarkPickerNumber,
       closeMarkPicker,
       notify,
       getToast,
@@ -7954,7 +7972,15 @@ window.__ModuleLoader__.load({
             controller.moveMarkPicker(1);
             return;
           }
-          if (plain && event.key === 'Enter') {
+          if (!plain) return;
+          const numberIndex = pickerNumberIndex(event.key);
+          if (numberIndex !== null) {
+            event.preventDefault();
+            event.stopPropagation();
+            if (numberIndex < picker.items.length) controller.confirmMarkPickerNumber(event.key);
+            return;
+          }
+          if (event.key === 'Enter') {
             event.preventDefault();
             event.stopPropagation();
             controller.confirmMarkPicker();
@@ -8574,6 +8600,7 @@ window.__ModuleLoader__.load({
               picker: () => marks.getMarkPicker(),
               pickerMove: (delta) => marks.moveMarkPicker(delta),
               pickerConfirm: (index) => marks.confirmMarkPicker(index),
+              pickerNumber: (key) => marks.confirmMarkPickerNumber(String(key)),
               pickerCancel: () => marks.closeMarkPicker(),
               clear: () => marks.clear(),
             },

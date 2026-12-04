@@ -601,6 +601,7 @@ export function createClientModule(React) {
             picker: () => marks.getMarkPicker(),
             pickerMove: (delta) => marks.moveMarkPicker(delta),
             pickerConfirm: (index) => marks.confirmMarkPicker(index),
+            pickerNumber: (key) => marks.confirmMarkPickerNumber(String(key)),
             pickerCancel: () => marks.closeMarkPicker(),
             clear: () => marks.clear(),
           },
