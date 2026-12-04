@@ -17,7 +17,7 @@ const marksZh = {
   'row.unmark': '取消标记会话',
   'row.marked': '已标记会话',
 
-  'config.hint': '在侧栏会话行的「…」菜单或悬停旗帜上标记会话，然后即可在标记之间快速跳转。快捷键默认未绑定，可在「设置 → 通用 → 快捷键」中搜索「会话标记」后自行绑定。',
+  'config.hint': '在侧栏会话行的「…」菜单或悬停旗帜上标记会话；后台跑完的会话会出现在左下角关注角标里。默认 Alt+~（即 Alt+Shift+`）会先跳未读完成、再跳标记会话；标记快捷键默认未绑定，可在「设置 → 通用 → 快捷键」中搜索「会话标记」后自行绑定。',
   'config.empty': '还没有标记任何会话。',
   'config.markCurrent': '标记当前会话',
   'config.unmarkCurrent': '取消标记当前会话',
@@ -53,7 +53,7 @@ const marksEn = {
   'row.unmark': 'Unmark session',
   'row.marked': 'Marked session',
 
-  'config.hint': 'Mark sessions from the sidebar row menu or the hover flag, then jump between them. The shortcuts are unbound by default; assign them in Settings → General → Shortcuts by searching for “Session marks”.',
+  'config.hint': 'Mark sessions from the sidebar row menu or hover flag; completed background sessions appear in the lower-left attention dock. Alt+~ (Alt+Shift+`) jumps to unread completions first, then marks; the three mark shortcuts are unbound by default and can be assigned under Settings → General → Shortcuts by searching “Session marks”.',
   'config.empty': 'No marked sessions yet.',
   'config.markCurrent': 'Mark current session',
   'config.unmarkCurrent': 'Unmark current session',
