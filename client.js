@@ -8292,6 +8292,7 @@ window.__ModuleLoader__.load({
         const win = typeof window !== 'undefined' ? window : null;
         let sidebar = null;
         let composer = null;
+        let bottomBar = null;
         const measure = () => {
           sidebar = dom.querySelector('[data-sidebar-scrollport]') || dom.querySelector('[data-sidebar-toggle]');
           if (!sidebar || typeof sidebar.getBoundingClientRect !== 'function') {
@@ -8302,19 +8303,33 @@ window.__ModuleLoader__.load({
             else setLeft(12);
           }
           composer = dom.querySelector('[data-composer-card]') || dom.querySelector('[data-composer-seat]');
+          bottomBar = dom.querySelector('[data-shell-bottom]');
           const viewport = win && typeof win.innerHeight === 'number' ? win.innerHeight : 0;
           if (!composer || typeof composer.getBoundingClientRect !== 'function' || viewport <= 0) {
             setBottom(48);
             return;
           }
           const rect = composer.getBoundingClientRect();
-          const gap = viewport - rect.bottom;
-          if (!(gap > 0) || !(rect.bottom > 0)) {
+          if (!(rect.bottom > 0)) {
             setBottom(48);
             return;
           }
-          // Center the 30px entry bar between the composer's bottom edge and the viewport bottom.
-          setBottom(Math.max(8, Math.round(gap / 2 - 15)));
+          // The shell's bottom row (footer / status bar) is not part of the main area.
+          let floor = viewport;
+          if (bottomBar && typeof bottomBar.getBoundingClientRect === 'function') {
+            const barRect = bottomBar.getBoundingClientRect();
+            if (barRect && barRect.height > 0 && barRect.top > rect.bottom && barRect.top < viewport) {
+              floor = barRect.top;
+            }
+          }
+          if (!(floor > rect.bottom)) {
+            setBottom(48);
+            return;
+          }
+          // Center the 30px entry bar between the composer's bottom edge and the
+          // main-area floor, then convert that center into a viewport-bottom offset.
+          const center = (rect.bottom + floor) / 2;
+          setBottom(Math.max(8, Math.round(viewport - center - 15)));
         };
         measure();
         if (win && typeof win.addEventListener === 'function') win.addEventListener('resize', measure);
@@ -8324,6 +8339,7 @@ window.__ModuleLoader__.load({
             observer = new ResizeObserver(measure);
             if (sidebar) observer.observe(sidebar);
             if (composer) observer.observe(composer);
+            if (bottomBar) observer.observe(bottomBar);
           } catch (error) {
             observer = null;
           }
