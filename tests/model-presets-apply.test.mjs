@@ -880,3 +880,37 @@ test('attention list number keys open the corresponding row', () => {
   assert.equal(harness.bundleWindow.__dshNavHistory.marks.pickerNumber('9'), false);
   assert.ok(harness.bundleWindow.__dshNavHistory.marks.picker());
 });
+
+test('attention filters include running and completed sessions', () => {
+  resetStorage();
+  const harness = applyBundle();
+  harness.setStatuses(new Map([
+    ['s1', { running: true }],
+    ['s2', { completionUnread: true }],
+  ]));
+  const attention = shortcut(harness, 'nav-history.marks.attention');
+  attention.resolve({ region: 'page' }).run();
+
+  const hudSlot = harness.registeredSlots.find((item) => item.options.id === 'nav-history.session-marks.attention');
+  let hud = renderComponent(hudSlot.component, {});
+  const inputs = () => findAll(hud, (node) => Array.isArray(node) && node[1] && node[1].type === 'checkbox');
+  assert.equal(inputs()[0][1].checked, false, 'running is excluded by default');
+  assert.equal(inputs()[1][1].checked, true, 'completed is included by default');
+  assert.deepEqual(harness.bundleWindow.__dshNavHistory.marks.picker().items.map((item) => item.sessionId), ['s2']);
+
+  inputs()[0][1].onChange({ target: { checked: true } });
+  hud = renderComponent(hudSlot.component, {});
+  assert.deepEqual(harness.bundleWindow.__dshNavHistory.marks.picker().items.map((item) => item.sessionId), ['s1', 's2']);
+  assert.equal(JSON.parse(storage.get('dsh.nav-history.marks.v1')).includeRunning, true);
+
+  inputs()[1][1].onChange({ target: { checked: false } });
+  hud = renderComponent(hudSlot.component, {});
+  assert.deepEqual(harness.bundleWindow.__dshNavHistory.marks.picker().items.map((item) => item.sessionId), ['s1']);
+  assert.equal(JSON.parse(storage.get('dsh.nav-history.marks.v1')).includeCompleted, false);
+
+  inputs()[0][1].onChange({ target: { checked: false } });
+  hud = renderComponent(hudSlot.component, {});
+  assert.deepEqual(harness.bundleWindow.__dshNavHistory.marks.picker().items, []);
+  assert.ok(findAll(hud, (node) => Array.isArray(node) && node[1] && node[1].className === 'smk-attn-empty').length > 0,
+    'the open panel remains visible with filters when empty');
+});

@@ -6478,7 +6478,14 @@ window.__ModuleLoader__.load({
    */
 
   function markEmptyState() {
-    return { version: SM_VERSION, ids: [], includeSubagents: false, showRowButton: true };
+    return {
+      version: SM_VERSION,
+      ids: [],
+      includeSubagents: false,
+      showRowButton: true,
+      includeRunning: false,
+      includeCompleted: true,
+    };
   }
 
   function normalizeMarkState(raw) {
@@ -6499,6 +6506,8 @@ window.__ModuleLoader__.load({
       ids,
       includeSubagents: raw.includeSubagents === true,
       showRowButton: raw.showRowButton !== false,
+      includeRunning: raw.includeRunning === true,
+      includeCompleted: raw.includeCompleted !== false,
     };
   }
 
@@ -6592,6 +6601,8 @@ window.__ModuleLoader__.load({
         ids: state.ids,
         includeSubagents: state.includeSubagents === true,
         showRowButton: state.showRowButton !== false,
+        includeRunning: state.includeRunning === true,
+        includeCompleted: state.includeCompleted !== false,
       }));
     } catch (error) {
       /* quota/privacy mode: marks stay in memory only */
@@ -6608,13 +6619,17 @@ window.__ModuleLoader__.load({
     'attn.title': '关注会话',
     'attn.completed': '已完成（{count}）',
     'attn.marked': '已标记（{count}）',
-    'attn.empty': '没有待关注的会话',
+    'attn.empty': '没有符合当前筛选的会话',
     'attn.open': '打开会话',
 
     'picker.title': '关注会话',
     'picker.hint': '↑↓ 选择 · 1–9 快速打开 · Enter 打开 · Esc 取消',
     'picker.completed': '有未读完成标记',
     'picker.marked': '已标记会话',
+    'picker.running': '进行中',
+
+    'filter.running': '包含进行中的会话',
+    'filter.completed': '包含已完成的会话',
 
     'menu.mark': '标记会话',
     'menu.unmark': '取消标记',
@@ -6622,7 +6637,7 @@ window.__ModuleLoader__.load({
     'row.unmark': '取消标记会话',
     'row.marked': '已标记会话',
 
-    'config.hint': '在侧栏会话行的「…」菜单或悬停旗帜上标记会话。标记跳转命令和 Alt+~ 现在都会打开同一个「关注会话」详情列表：按工作区实际顺序列出已标记会话，以及存在未读完成标记的会话；用 ↑↓ 选择、Enter 打开、Esc 取消，确认前不会切换会话，也不会清掉其它会话的完成标记。标记当前会话默认 Ctrl+Alt+M，可在工具页或「设置 → 通用 → 快捷键」中搜索「会话标记」修改。',
+    'config.hint': '在侧栏会话行的「…」菜单或悬停旗帜上标记会话。标记跳转命令和 Alt+~ 都会打开同一个「关注会话」详情列表：按工作区实际顺序列出已标记会话，并可在列表顶部勾选是否额外包含「进行中」和「已完成」的会话；用 ↑↓ 选择、1–9 直接打开对应行、Enter 打开、Esc 取消，确认前不会切换会话，也不会清掉其它会话的完成标记。标记当前会话默认 Ctrl+Alt+M，可在工具页或「设置 → 通用 → 快捷键」中搜索「会话标记」修改。',
     'config.includeSubagents': '包含主会话之外的会话',
     'config.includeSubagentsHint': '关闭时只统计主会话的完成状态；开启后子会话 / 成员会话在后台完成时也会进入关注角标。',
     'config.showRowButton': '在会话行悬停时显示标记按钮',
@@ -6668,13 +6683,17 @@ window.__ModuleLoader__.load({
     'attn.title': 'Sessions needing attention',
     'attn.completed': 'Completed ({count})',
     'attn.marked': 'Marked ({count})',
-    'attn.empty': 'Nothing needs attention',
+    'attn.empty': 'No sessions match these filters',
     'attn.open': 'Open session',
 
     'picker.title': 'Sessions needing attention',
     'picker.hint': '↑↓ choose · 1–9 quick open · Enter open · Esc cancel',
     'picker.completed': 'Has an unread completion',
     'picker.marked': 'Marked session',
+    'picker.running': 'Running',
+
+    'filter.running': 'Include running sessions',
+    'filter.completed': 'Include completed sessions',
 
     'menu.mark': 'Mark session',
     'menu.unmark': 'Unmark session',
@@ -6682,7 +6701,7 @@ window.__ModuleLoader__.load({
     'row.unmark': 'Unmark session',
     'row.marked': 'Marked session',
 
-    'config.hint': 'Mark sessions from the sidebar row menu or hover flag. The mark-jump commands and Alt+~ now open the same attention detail list: marked sessions plus sessions with an unread completion, in actual workspace order. Use ↑↓ to choose, Enter to open, Esc to cancel; nothing switches or clears another session’s completion marker until you confirm. Marking the current session defaults to Ctrl+Alt+M and can be changed here or under Settings → General → Shortcuts by searching “Session marks”.',
+    'config.hint': 'Mark sessions from the sidebar row menu or hover flag. The mark-jump commands and Alt+~ open the same attention detail list: marked sessions in actual workspace order, with checkboxes to also include running and completed sessions; use ↑↓ to choose, 1–9 to open a numbered row, Enter to open, Esc to cancel. Nothing switches or clears another session’s completion marker until you confirm. Marking the current session defaults to Ctrl+Alt+M and can be changed here or under Settings → General → Shortcuts by searching “Session marks”.',
     'config.includeSubagents': 'Include sessions other than the main session',
     'config.includeSubagentsHint': 'Off: only main sessions count as completed. On: subagent / team-member sessions also enter the attention dock when they finish in the background.',
     'config.showRowButton': 'Show the mark button when hovering a session row',
@@ -6880,6 +6899,33 @@ window.__ModuleLoader__.load({
       background: var(--dsw-alias-bg-layer-2);
       box-shadow: var(--dsw-elevation-prominent);
     }
+    .smk-attn-filters {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 4px 12px;
+      padding: 0 12px 8px;
+    }
+    .smk-attn-filter {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      color: var(--dsw-alias-label-secondary);
+      font-size: 11.5px;
+      cursor: pointer;
+      user-select: none;
+    }
+    .smk-attn-filter input {
+      width: 13px;
+      height: 13px;
+      margin: 0;
+      accent-color: var(--dsw-alias-brand-primary);
+    }
+    .smk-attn-empty {
+      padding: 12px;
+      color: var(--dsw-alias-label-tertiary);
+      font-size: 12px;
+      text-align: center;
+    }
     .smk-picker-head {
       display: flex;
       align-items: baseline;
@@ -6897,6 +6943,7 @@ window.__ModuleLoader__.load({
       color: var(--dsw-alias-label-tertiary);
     }
     .smk-picker-list {
+      flex: 1 1 auto;
       min-height: 0;
       max-height: min(340px, 48vh);
       overflow: auto;
@@ -6957,6 +7004,13 @@ window.__ModuleLoader__.load({
       color: var(--dsw-alias-brand-primary);
       font-size: 12px;
       line-height: 1;
+    }
+    .smk-picker-running {
+      flex: 0 0 auto;
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      border: 1px solid var(--dsw-alias-brand-primary);
     }
     .smk-picker-hint {
       padding: 8px 14px 11px;
@@ -7097,14 +7151,46 @@ window.__ModuleLoader__.load({
     }
 
     /**
-     * Marked sessions plus sessions with an unread completion, in the order the
-     * workspace browser actually presents them. A session that is both appears
-     * once with both flags.
+     * Sessions DSH reports as running right now, in sidebar order. The official
+     * status wins over the summary fallback.
+     */
+    function runningEntries() {
+      const statuses = statusMap();
+      const list = sessionList();
+      const sessionIds = list && Array.isArray(list.ids) ? list.ids : [];
+      return sessionIds
+        .filter((sessionId) => {
+          const status = statuses.get(sessionId);
+          const running = status && typeof status.running === 'boolean'
+            ? status.running
+            : summaryOf(sessionId)?.running === true;
+          if (running !== true) return false;
+          if (state.includeSubagents === true) return true;
+          const summary = summaryOf(sessionId);
+          return !(summary && summary.origin === 'subagent');
+        })
+        .map((sessionId) => ({
+          sessionId,
+          title: titleOf(sessionId),
+          cwd: cwdOf(sessionId),
+          reason: 'running',
+        }));
+    }
+
+    /**
+     * Marked sessions plus optionally completed/running sessions, in the order
+     * the workspace browser actually presents them. Each session appears once
+     * with flags for every matching reason.
      */
     function attentionEntries() {
       const markedIds = new Set(state.ids);
-      const completedIds = new Set(completedEntries().map((entry) => entry.sessionId));
-      const candidates = new Set([...markedIds, ...completedIds]);
+      const completedIds = new Set(state.includeCompleted !== false
+        ? completedEntries().map((entry) => entry.sessionId)
+        : []);
+      const runningIds = new Set(state.includeRunning === true
+        ? runningEntries().map((entry) => entry.sessionId)
+        : []);
+      const candidates = new Set([...markedIds, ...completedIds, ...runningIds]);
       if (candidates.size === 0) return [];
       const order = workspaceSessionOrder(ctx);
       const ordered = [];
@@ -7118,11 +7204,12 @@ window.__ModuleLoader__.load({
           cwd: cwdOf(sessionId),
           marked: markedIds.has(sessionId),
           completed: completedIds.has(sessionId),
+          running: runningIds.has(sessionId),
         });
       };
       for (const sessionId of order) add(sessionId);
-      // Marks or completion rows missing from the workspace projection stay
-      // reachable at the end instead of silently disappearing.
+      // Marks or completion/running rows missing from the workspace projection
+      // stay reachable at the end instead of silently disappearing.
       for (const sessionId of candidates) add(sessionId);
       return ordered;
     }
@@ -7134,21 +7221,12 @@ window.__ModuleLoader__.load({
     function getMarkPicker() {
       if (markPicker === null) return null;
       const items = markPickerItems();
-      if (items.length === 0) {
-        markPicker = null;
-        return null;
-      }
-      const index = Math.max(0, Math.min(markPicker.index, items.length - 1));
+      const index = items.length === 0 ? 0 : Math.max(0, Math.min(markPicker.index, items.length - 1));
       return { index, items };
     }
 
     /** Open the unified attention detail list; no session opens until Enter. */
     function openMarkPicker() {
-      const items = markPickerItems();
-      if (items.length === 0) {
-        notify(t('toast.noAttention'));
-        return false;
-      }
       markPicker = { index: 0 };
       publish();
       return true;
@@ -7156,7 +7234,7 @@ window.__ModuleLoader__.load({
 
     function moveMarkPicker(delta) {
       const picker = getMarkPicker();
-      if (picker === null) return false;
+      if (picker === null || picker.items.length === 0) return false;
       const length = picker.items.length;
       markPicker = {
         index: (picker.index + (delta >= 0 ? 1 : -1) + length) % length,
@@ -7197,6 +7275,8 @@ window.__ModuleLoader__.load({
         ids: state.ids.slice(),
         includeSubagents: state.includeSubagents === true,
         showRowButton: state.showRowButton !== false,
+        includeRunning: state.includeRunning === true,
+        includeCompleted: state.includeCompleted !== false,
         entries: entries(),
       };
     }
@@ -7250,6 +7330,24 @@ window.__ModuleLoader__.load({
       const enabled = value !== false;
       if (state.showRowButton === enabled) return false;
       state = { ...state, showRowButton: enabled };
+      persist();
+      publish();
+      return true;
+    }
+
+    function setIncludeRunning(value) {
+      const enabled = value === true;
+      if (state.includeRunning === enabled) return false;
+      state = { ...state, includeRunning: enabled };
+      persist();
+      publish();
+      return true;
+    }
+
+    function setIncludeCompleted(value) {
+      const enabled = value !== false;
+      if (state.includeCompleted === enabled) return false;
+      state = { ...state, includeCompleted: enabled };
       persist();
       publish();
       return true;
@@ -7445,6 +7543,10 @@ window.__ModuleLoader__.load({
       includeSubagents: () => state.includeSubagents === true,
       setShowRowButton,
       showRowButton: () => state.showRowButton !== false,
+      setIncludeRunning,
+      includeRunning: () => state.includeRunning === true,
+      setIncludeCompleted,
+      includeCompleted: () => state.includeCompleted !== false,
       open,
       cycle,
       openMarkPicker,
@@ -7991,7 +8093,60 @@ window.__ModuleLoader__.load({
       }, [picker ? `${picker.index}:${picker.items.length}` : 'closed']);
 
       const entries = controller.attentionEntries();
-      if (entries.length === 0) return null;
+      if (entries.length === 0 && !open) return null;
+      const panelItems = picker ? picker.items : [];
+      const panelIndex = picker ? picker.index : 0;
+      const filterRow = h('div', { key: 'filters', className: 'smk-attn-filters' }, [
+        h('label', { key: 'running', className: 'smk-attn-filter' }, [
+          h('input', {
+            key: 'input',
+            type: 'checkbox',
+            checked: controller.includeRunning(),
+            onChange: (event) => controller.setIncludeRunning(Boolean(event && event.target && event.target.checked)),
+          }),
+          h('span', { key: 'label' }, t('filter.running')),
+        ]),
+        h('label', { key: 'completed', className: 'smk-attn-filter' }, [
+          h('input', {
+            key: 'input',
+            type: 'checkbox',
+            checked: controller.includeCompleted(),
+            onChange: (event) => controller.setIncludeCompleted(Boolean(event && event.target && event.target.checked)),
+          }),
+          h('span', { key: 'label' }, t('filter.completed')),
+        ]),
+      ]);
+      const list = panelItems.length === 0
+        ? h('div', { key: 'empty', className: 'smk-attn-empty' }, t('attn.empty'))
+        : h('div', { key: 'list', className: 'smk-picker-list', role: 'listbox' }, panelItems.map((entry, index) => h('button', {
+          key: entry.sessionId,
+          type: 'button',
+          role: 'option',
+          'aria-selected': index === panelIndex ? 'true' : 'false',
+          className: `smk-picker-item${index === panelIndex ? ' smk-picker-item-active' : ''}`,
+          onPointerDown: (event) => {
+            if (event && typeof event.preventDefault === 'function') event.preventDefault();
+          },
+          onClick: () => controller.confirmMarkPicker(index),
+        }, [
+          h('span', { key: 'badge', className: 'smk-picker-badge' }, String(index + 1)),
+          h('span', { key: 'title', className: 'smk-picker-item-title' }, entry.title || entry.sessionId),
+          entry.marked ? h('span', {
+            key: 'marked',
+            className: 'smk-picker-mark',
+            title: t('picker.marked'),
+          }, '⚑') : null,
+          entry.completed ? h('span', {
+            key: 'done',
+            className: 'smk-picker-done',
+            title: t('picker.completed'),
+          }) : null,
+          entry.running ? h('span', {
+            key: 'running',
+            className: 'smk-picker-running',
+            title: t('picker.running'),
+          }) : null,
+        ])));
       return h('div', {
         ref: rootRef,
         className: 'smk-attn',
@@ -8031,32 +8186,10 @@ window.__ModuleLoader__.load({
         }, [
           h('div', { key: 'head', className: 'smk-picker-head' }, [
             h('span', { key: 'title', className: 'smk-picker-title' }, t('picker.title')),
-            h('span', { key: 'count', className: 'smk-picker-count' }, `${picker.index + 1}/${picker.items.length}`),
+            h('span', { key: 'count', className: 'smk-picker-count' }, `${panelItems.length === 0 ? 0 : panelIndex + 1}/${panelItems.length}`),
           ]),
-          h('div', { key: 'list', className: 'smk-picker-list', role: 'listbox' }, picker.items.map((entry, index) => h('button', {
-            key: entry.sessionId,
-            type: 'button',
-            role: 'option',
-            'aria-selected': index === picker.index ? 'true' : 'false',
-            className: `smk-picker-item${index === picker.index ? ' smk-picker-item-active' : ''}`,
-            onPointerDown: (event) => {
-              if (event && typeof event.preventDefault === 'function') event.preventDefault();
-            },
-            onClick: () => controller.confirmMarkPicker(index),
-          }, [
-            h('span', { key: 'badge', className: 'smk-picker-badge' }, String(index + 1)),
-            h('span', { key: 'title', className: 'smk-picker-item-title' }, entry.title || entry.sessionId),
-            entry.marked ? h('span', {
-              key: 'marked',
-              className: 'smk-picker-mark',
-              title: t('picker.marked'),
-            }, '⚑') : null,
-            entry.completed ? h('span', {
-              key: 'done',
-              className: 'smk-picker-done',
-              title: t('picker.completed'),
-            }) : null,
-          ]))),
+          filterRow,
+          list,
           h('div', { key: 'hint', className: 'smk-picker-hint' }, t('picker.hint')),
         ]) : null,
       ]);

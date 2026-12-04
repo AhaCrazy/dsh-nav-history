@@ -159,6 +159,33 @@ const SM_CSS = `
     background: var(--dsw-alias-bg-layer-2);
     box-shadow: var(--dsw-elevation-prominent);
   }
+  .smk-attn-filters {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 12px;
+    padding: 0 12px 8px;
+  }
+  .smk-attn-filter {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    color: var(--dsw-alias-label-secondary);
+    font-size: 11.5px;
+    cursor: pointer;
+    user-select: none;
+  }
+  .smk-attn-filter input {
+    width: 13px;
+    height: 13px;
+    margin: 0;
+    accent-color: var(--dsw-alias-brand-primary);
+  }
+  .smk-attn-empty {
+    padding: 12px;
+    color: var(--dsw-alias-label-tertiary);
+    font-size: 12px;
+    text-align: center;
+  }
   .smk-picker-head {
     display: flex;
     align-items: baseline;
@@ -176,6 +203,7 @@ const SM_CSS = `
     color: var(--dsw-alias-label-tertiary);
   }
   .smk-picker-list {
+    flex: 1 1 auto;
     min-height: 0;
     max-height: min(340px, 48vh);
     overflow: auto;
@@ -236,6 +264,13 @@ const SM_CSS = `
     color: var(--dsw-alias-brand-primary);
     font-size: 12px;
     line-height: 1;
+  }
+  .smk-picker-running {
+    flex: 0 0 auto;
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    border: 1px solid var(--dsw-alias-brand-primary);
   }
   .smk-picker-hint {
     padding: 8px 14px 11px;

@@ -8,13 +8,17 @@ const marksZh = {
   'attn.title': '关注会话',
   'attn.completed': '已完成（{count}）',
   'attn.marked': '已标记（{count}）',
-  'attn.empty': '没有待关注的会话',
+  'attn.empty': '没有符合当前筛选的会话',
   'attn.open': '打开会话',
 
   'picker.title': '关注会话',
   'picker.hint': '↑↓ 选择 · 1–9 快速打开 · Enter 打开 · Esc 取消',
   'picker.completed': '有未读完成标记',
   'picker.marked': '已标记会话',
+  'picker.running': '进行中',
+
+  'filter.running': '包含进行中的会话',
+  'filter.completed': '包含已完成的会话',
 
   'menu.mark': '标记会话',
   'menu.unmark': '取消标记',
@@ -22,7 +26,7 @@ const marksZh = {
   'row.unmark': '取消标记会话',
   'row.marked': '已标记会话',
 
-  'config.hint': '在侧栏会话行的「…」菜单或悬停旗帜上标记会话。标记跳转命令和 Alt+~ 现在都会打开同一个「关注会话」详情列表：按工作区实际顺序列出已标记会话，以及存在未读完成标记的会话；用 ↑↓ 选择、Enter 打开、Esc 取消，确认前不会切换会话，也不会清掉其它会话的完成标记。标记当前会话默认 Ctrl+Alt+M，可在工具页或「设置 → 通用 → 快捷键」中搜索「会话标记」修改。',
+  'config.hint': '在侧栏会话行的「…」菜单或悬停旗帜上标记会话。标记跳转命令和 Alt+~ 都会打开同一个「关注会话」详情列表：按工作区实际顺序列出已标记会话，并可在列表顶部勾选是否额外包含「进行中」和「已完成」的会话；用 ↑↓ 选择、1–9 直接打开对应行、Enter 打开、Esc 取消，确认前不会切换会话，也不会清掉其它会话的完成标记。标记当前会话默认 Ctrl+Alt+M，可在工具页或「设置 → 通用 → 快捷键」中搜索「会话标记」修改。',
   'config.includeSubagents': '包含主会话之外的会话',
   'config.includeSubagentsHint': '关闭时只统计主会话的完成状态；开启后子会话 / 成员会话在后台完成时也会进入关注角标。',
   'config.showRowButton': '在会话行悬停时显示标记按钮',
@@ -68,13 +72,17 @@ const marksEn = {
   'attn.title': 'Sessions needing attention',
   'attn.completed': 'Completed ({count})',
   'attn.marked': 'Marked ({count})',
-  'attn.empty': 'Nothing needs attention',
+  'attn.empty': 'No sessions match these filters',
   'attn.open': 'Open session',
 
   'picker.title': 'Sessions needing attention',
   'picker.hint': '↑↓ choose · 1–9 quick open · Enter open · Esc cancel',
   'picker.completed': 'Has an unread completion',
   'picker.marked': 'Marked session',
+  'picker.running': 'Running',
+
+  'filter.running': 'Include running sessions',
+  'filter.completed': 'Include completed sessions',
 
   'menu.mark': 'Mark session',
   'menu.unmark': 'Unmark session',
@@ -82,7 +90,7 @@ const marksEn = {
   'row.unmark': 'Unmark session',
   'row.marked': 'Marked session',
 
-  'config.hint': 'Mark sessions from the sidebar row menu or hover flag. The mark-jump commands and Alt+~ now open the same attention detail list: marked sessions plus sessions with an unread completion, in actual workspace order. Use ↑↓ to choose, Enter to open, Esc to cancel; nothing switches or clears another session’s completion marker until you confirm. Marking the current session defaults to Ctrl+Alt+M and can be changed here or under Settings → General → Shortcuts by searching “Session marks”.',
+  'config.hint': 'Mark sessions from the sidebar row menu or hover flag. The mark-jump commands and Alt+~ open the same attention detail list: marked sessions in actual workspace order, with checkboxes to also include running and completed sessions; use ↑↓ to choose, 1–9 to open a numbered row, Enter to open, Esc to cancel. Nothing switches or clears another session’s completion marker until you confirm. Marking the current session defaults to Ctrl+Alt+M and can be changed here or under Settings → General → Shortcuts by searching “Session marks”.',
   'config.includeSubagents': 'Include sessions other than the main session',
   'config.includeSubagentsHint': 'Off: only main sessions count as completed. On: subagent / team-member sessions also enter the attention dock when they finish in the background.',
   'config.showRowButton': 'Show the mark button when hovering a session row',

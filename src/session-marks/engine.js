@@ -8,7 +8,14 @@
 import { SM_MAX_MARKS, SM_VERSION } from './constants.js';
 
 function markEmptyState() {
-  return { version: SM_VERSION, ids: [], includeSubagents: false, showRowButton: true };
+  return {
+    version: SM_VERSION,
+    ids: [],
+    includeSubagents: false,
+    showRowButton: true,
+    includeRunning: false,
+    includeCompleted: true,
+  };
 }
 
 function normalizeMarkState(raw) {
@@ -29,6 +36,8 @@ function normalizeMarkState(raw) {
     ids,
     includeSubagents: raw.includeSubagents === true,
     showRowButton: raw.showRowButton !== false,
+    includeRunning: raw.includeRunning === true,
+    includeCompleted: raw.includeCompleted !== false,
   };
 }
 

@@ -440,7 +440,60 @@ function createSessionAttentionHud(React, controller, t) {
     }, [picker ? `${picker.index}:${picker.items.length}` : 'closed']);
 
     const entries = controller.attentionEntries();
-    if (entries.length === 0) return null;
+    if (entries.length === 0 && !open) return null;
+    const panelItems = picker ? picker.items : [];
+    const panelIndex = picker ? picker.index : 0;
+    const filterRow = h('div', { key: 'filters', className: 'smk-attn-filters' }, [
+      h('label', { key: 'running', className: 'smk-attn-filter' }, [
+        h('input', {
+          key: 'input',
+          type: 'checkbox',
+          checked: controller.includeRunning(),
+          onChange: (event) => controller.setIncludeRunning(Boolean(event && event.target && event.target.checked)),
+        }),
+        h('span', { key: 'label' }, t('filter.running')),
+      ]),
+      h('label', { key: 'completed', className: 'smk-attn-filter' }, [
+        h('input', {
+          key: 'input',
+          type: 'checkbox',
+          checked: controller.includeCompleted(),
+          onChange: (event) => controller.setIncludeCompleted(Boolean(event && event.target && event.target.checked)),
+        }),
+        h('span', { key: 'label' }, t('filter.completed')),
+      ]),
+    ]);
+    const list = panelItems.length === 0
+      ? h('div', { key: 'empty', className: 'smk-attn-empty' }, t('attn.empty'))
+      : h('div', { key: 'list', className: 'smk-picker-list', role: 'listbox' }, panelItems.map((entry, index) => h('button', {
+        key: entry.sessionId,
+        type: 'button',
+        role: 'option',
+        'aria-selected': index === panelIndex ? 'true' : 'false',
+        className: `smk-picker-item${index === panelIndex ? ' smk-picker-item-active' : ''}`,
+        onPointerDown: (event) => {
+          if (event && typeof event.preventDefault === 'function') event.preventDefault();
+        },
+        onClick: () => controller.confirmMarkPicker(index),
+      }, [
+        h('span', { key: 'badge', className: 'smk-picker-badge' }, String(index + 1)),
+        h('span', { key: 'title', className: 'smk-picker-item-title' }, entry.title || entry.sessionId),
+        entry.marked ? h('span', {
+          key: 'marked',
+          className: 'smk-picker-mark',
+          title: t('picker.marked'),
+        }, '⚑') : null,
+        entry.completed ? h('span', {
+          key: 'done',
+          className: 'smk-picker-done',
+          title: t('picker.completed'),
+        }) : null,
+        entry.running ? h('span', {
+          key: 'running',
+          className: 'smk-picker-running',
+          title: t('picker.running'),
+        }) : null,
+      ])));
     return h('div', {
       ref: rootRef,
       className: 'smk-attn',
@@ -480,32 +533,10 @@ function createSessionAttentionHud(React, controller, t) {
       }, [
         h('div', { key: 'head', className: 'smk-picker-head' }, [
           h('span', { key: 'title', className: 'smk-picker-title' }, t('picker.title')),
-          h('span', { key: 'count', className: 'smk-picker-count' }, `${picker.index + 1}/${picker.items.length}`),
+          h('span', { key: 'count', className: 'smk-picker-count' }, `${panelItems.length === 0 ? 0 : panelIndex + 1}/${panelItems.length}`),
         ]),
-        h('div', { key: 'list', className: 'smk-picker-list', role: 'listbox' }, picker.items.map((entry, index) => h('button', {
-          key: entry.sessionId,
-          type: 'button',
-          role: 'option',
-          'aria-selected': index === picker.index ? 'true' : 'false',
-          className: `smk-picker-item${index === picker.index ? ' smk-picker-item-active' : ''}`,
-          onPointerDown: (event) => {
-            if (event && typeof event.preventDefault === 'function') event.preventDefault();
-          },
-          onClick: () => controller.confirmMarkPicker(index),
-        }, [
-          h('span', { key: 'badge', className: 'smk-picker-badge' }, String(index + 1)),
-          h('span', { key: 'title', className: 'smk-picker-item-title' }, entry.title || entry.sessionId),
-          entry.marked ? h('span', {
-            key: 'marked',
-            className: 'smk-picker-mark',
-            title: t('picker.marked'),
-          }, '⚑') : null,
-          entry.completed ? h('span', {
-            key: 'done',
-            className: 'smk-picker-done',
-            title: t('picker.completed'),
-          }) : null,
-        ]))),
+        filterRow,
+        list,
         h('div', { key: 'hint', className: 'smk-picker-hint' }, t('picker.hint')),
       ]) : null,
     ]);

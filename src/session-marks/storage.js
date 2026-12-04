@@ -21,6 +21,8 @@ function saveMarkState(state) {
       ids: state.ids,
       includeSubagents: state.includeSubagents === true,
       showRowButton: state.showRowButton !== false,
+      includeRunning: state.includeRunning === true,
+      includeCompleted: state.includeCompleted !== false,
     }));
   } catch (error) {
     /* quota/privacy mode: marks stay in memory only */
