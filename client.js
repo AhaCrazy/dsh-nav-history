@@ -8242,11 +8242,30 @@ window.__ModuleLoader__.load({
         const dom = typeof document !== 'undefined' ? document : null;
         if (dom === null || typeof dom.querySelector !== 'function') return undefined;
         const win = typeof window !== 'undefined' ? window : null;
-        let sidebar = null;
-        let composer = null;
-        let bottomBar = null;
+        let stopped = false;
+        let observer = null;
+        const watched = new Set();
+        const observe = (element) => {
+          if (!element || typeof ResizeObserver !== 'function') return;
+          if (observer === null) {
+            try {
+              observer = new ResizeObserver(() => measure());
+            } catch (error) {
+              observer = null;
+              return;
+            }
+          }
+          if (watched.has(element)) return;
+          try {
+            observer.observe(element);
+            watched.add(element);
+          } catch (error) {
+            /* ignore */
+          }
+        };
         const measure = () => {
-          sidebar = dom.querySelector('[data-sidebar-scrollport]') || dom.querySelector('[data-sidebar-toggle]');
+          if (stopped) return;
+          const sidebar = dom.querySelector('[data-sidebar-scrollport]') || dom.querySelector('[data-sidebar-toggle]');
           if (!sidebar || typeof sidebar.getBoundingClientRect !== 'function') {
             setLeft(12);
           } else {
@@ -8254,15 +8273,20 @@ window.__ModuleLoader__.load({
             if (rect && rect.width > 0 && rect.right > 0) setLeft(Math.round(rect.right) + 12);
             else setLeft(12);
           }
-          composer = dom.querySelector('[data-composer-card]') || dom.querySelector('[data-composer-seat]');
-          bottomBar = dom.querySelector('[data-shell-bottom]');
+          const composer = dom.querySelector('[data-composer-card]') || dom.querySelector('[data-composer-seat]');
+          const bottomBar = dom.querySelector('[data-shell-bottom]');
+          observe(sidebar);
+          observe(composer);
+          observe(bottomBar);
           const viewport = win && typeof win.innerHeight === 'number' ? win.innerHeight : 0;
           if (!composer || typeof composer.getBoundingClientRect !== 'function' || viewport <= 0) {
             setBottom(48);
             return;
           }
           const rect = composer.getBoundingClientRect();
-          if (!(rect.bottom > 0)) {
+          // A transient/hidden composer can report a stale or zero box during startup;
+          // only trust a visible card in the lower part of the viewport.
+          if (!(rect.width > 0 && rect.height > 0 && rect.bottom > viewport * 0.4)) {
             setBottom(48);
             return;
           }
@@ -8281,22 +8305,38 @@ window.__ModuleLoader__.load({
           // Center the 30px entry bar between the composer's bottom edge and the
           // main-area floor, then convert that center into a viewport-bottom offset.
           const center = (rect.bottom + floor) / 2;
-          setBottom(Math.max(8, Math.round(viewport - center - 15)));
+          const raw = Math.round(viewport - center - 15);
+          setBottom(Math.min(Math.max(8, raw), Math.max(8, viewport - 40)));
         };
         measure();
-        if (win && typeof win.addEventListener === 'function') win.addEventListener('resize', measure);
-        let observer = null;
-        if (typeof ResizeObserver === 'function') {
-          try {
-            observer = new ResizeObserver(measure);
-            if (sidebar) observer.observe(sidebar);
-            if (composer) observer.observe(composer);
-            if (bottomBar) observer.observe(bottomBar);
-          } catch (error) {
-            observer = null;
+        // On desktop restart the shell, composer and footer can mount after this
+        // component; keep re-measuring through the settling window so a transient
+        // fallback value never becomes the final sticky position.
+        const realDocument = Boolean(dom.documentElement);
+        let rafId = 0;
+        const timers = [];
+        if (realDocument && typeof requestAnimationFrame === 'function') {
+          let frames = 0;
+          const tick = () => {
+            if (stopped) return;
+            measure();
+            frames += 1;
+            if (frames < 90) rafId = requestAnimationFrame(tick);
+          };
+          rafId = requestAnimationFrame(tick);
+        }
+        if (realDocument && win && typeof win.setTimeout === 'function') {
+          for (const delay of [80, 200, 500, 1000, 1800, 3000]) {
+            timers.push(win.setTimeout(measure, delay));
           }
         }
+        if (win && typeof win.addEventListener === 'function') win.addEventListener('resize', measure);
         return () => {
+          stopped = true;
+          if (rafId && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(rafId);
+          if (win && typeof win.clearTimeout === 'function') {
+            for (const timer of timers) win.clearTimeout(timer);
+          }
           if (win && typeof win.removeEventListener === 'function') win.removeEventListener('resize', measure);
           if (observer !== null) {
             try {
