@@ -25,6 +25,11 @@ const toolZh = {
   'tool.presets.desc': '把「模型 + 思考档位」存成槽位，Alt+Shift+1…9 一键切换',
   'tool.presets.summary': '已存 {count} 个',
   'tool.presets.summaryEmpty': '尚未配置 · 在模型菜单里保存',
+
+  'tool.marks.title': '会话标记',
+  'tool.marks.desc': '给侧栏会话打标记，并在标记会话之间快速跳转（快捷键默认未绑定）',
+  'tool.marks.summary': '已标记 {count} 个会话',
+  'tool.marks.summaryEmpty': '尚未标记 · 从会话行菜单或悬停旗帜开始',
 };
 
 const toolEn = {
@@ -48,6 +53,11 @@ const toolEn = {
   'tool.presets.desc': 'Save model + thinking-effort pairs as slots and switch with Alt+Shift+1…9',
   'tool.presets.summary': '{count} saved',
   'tool.presets.summaryEmpty': 'Nothing saved — add one from the model menu',
+
+  'tool.marks.title': 'Session marks',
+  'tool.marks.desc': 'Mark sidebar sessions and jump between marks (shortcuts are unbound by default)',
+  'tool.marks.summary': '{count} marked sessions',
+  'tool.marks.summaryEmpty': 'No marks yet — start from a row menu or hover flag',
 };
 
 export { toolZh, toolEn };

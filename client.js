@@ -5,7 +5,7 @@ window.__ModuleLoader__.load({
     const React = require('react');
   const NS = 'nav-history';
   const PKG = 'dsh-nav-history';
-  const VERSION = '1.0.0';
+  const VERSION = '1.1.0';
   /** Prefix every shortcut title so the commands are easy to find in the shortcut list. */
   const LABEL_PREFIX = 'Nav History: ';
   const LIMIT = 100;
@@ -424,6 +424,7 @@ window.__ModuleLoader__.load({
   /** Stable ids of the tools this bundle exposes. Never reuse one for another feature. */
   const TOOL_NAV = 'nav-history';
   const TOOL_PRESETS = 'model-presets';
+  const TOOL_MARKS = 'session-marks';
 
   /**
    * Persisted enable map. A missing entry means "enabled", so a tool added in a
@@ -464,6 +465,11 @@ window.__ModuleLoader__.load({
     'tool.presets.desc': '把「模型 + 思考档位」存成槽位，Alt+Shift+1…9 一键切换',
     'tool.presets.summary': '已存 {count} 个',
     'tool.presets.summaryEmpty': '尚未配置 · 在模型菜单里保存',
+
+    'tool.marks.title': '会话标记',
+    'tool.marks.desc': '给侧栏会话打标记，并在标记会话之间快速跳转（快捷键默认未绑定）',
+    'tool.marks.summary': '已标记 {count} 个会话',
+    'tool.marks.summaryEmpty': '尚未标记 · 从会话行菜单或悬停旗帜开始',
   };
 
   const toolEn = {
@@ -487,6 +493,11 @@ window.__ModuleLoader__.load({
     'tool.presets.desc': 'Save model + thinking-effort pairs as slots and switch with Alt+Shift+1…9',
     'tool.presets.summary': '{count} saved',
     'tool.presets.summaryEmpty': 'Nothing saved — add one from the model menu',
+
+    'tool.marks.title': 'Session marks',
+    'tool.marks.desc': 'Mark sidebar sessions and jump between marks (shortcuts are unbound by default)',
+    'tool.marks.summary': '{count} marked sessions',
+    'tool.marks.summaryEmpty': 'No marks yet — start from a row menu or hover flag',
   };
 
   /**
@@ -1044,6 +1055,7 @@ window.__ModuleLoader__.load({
   const ICON_PATHS = {
     'nav-history': 'M8 3.2a4.8 4.8 0 1 1-4.6 3.4M3.2 3.6v3.2h3.2',
     'model-presets': 'M3 4.6h10M3 8h10M3 11.4h10M6 3.2v2.8M10.4 6.6v2.8M5.2 10v2.8',
+    'session-marks': 'M4 2.6h8v10.8L8 10.7l-4 2.7V2.6Z',
   };
 
   /** One stroke icon per known tool id, with a neutral fallback. */
@@ -6271,6 +6283,734 @@ window.__ModuleLoader__.load({
   }
 
   /**
+   * Session marks: a local, independent list of sessions the user wants to jump
+   * between. This is deliberately separate from the third-party archive
+   * manager's favorites; the plugin stays self-contained.
+   */
+  const SM_NS = 'session-marks';
+  const SM_STORE_KEY = 'dsh.nav-history.marks.v1';
+  const SM_VERSION = 1;
+  const SM_MAX_MARKS = 200;
+
+  const SM_TOGGLE_ID = 'nav-history.marks.toggle';
+  const SM_NEXT_ID = 'nav-history.marks.next';
+  const SM_PREV_ID = 'nav-history.marks.prev';
+  const SM_REGIONS = ['page', 'editable'];
+  const SM_TOAST_MS = 1800;
+
+  /**
+   * Pure mark-list logic. Mark order is not stored as a user-visible order:
+   * sessions are visited in the sidebar's session-list order so jumps follow the
+   * list the user actually sees. Mark ids absent from the current list are kept
+   * at the end, preserving their mark order, so a temporarily missing session is
+   * not silently forgotten.
+   */
+
+  function markEmptyState() {
+    return { version: SM_VERSION, ids: [] };
+  }
+
+  function normalizeMarkState(raw) {
+    if (!raw || typeof raw !== 'object') return markEmptyState();
+    const source = Array.isArray(raw.ids) ? raw.ids : [];
+    const ids = [];
+    const seen = new Set();
+    for (const value of source) {
+      if (typeof value !== 'string' || value.trim() === '') continue;
+      const id = value.trim();
+      if (seen.has(id)) continue;
+      seen.add(id);
+      ids.push(id);
+      if (ids.length >= SM_MAX_MARKS) break;
+    }
+    return { version: SM_VERSION, ids };
+  }
+
+  function hasMark(state, sessionId) {
+    return Boolean(state && Array.isArray(state.ids) && state.ids.includes(String(sessionId)));
+  }
+
+  function addMark(state, sessionId) {
+    const id = String(sessionId);
+    if (hasMark(state, id)) return state;
+    if (state.ids.length >= SM_MAX_MARKS) return state;
+    return { ...state, ids: [...state.ids, id] };
+  }
+
+  function removeMark(state, sessionId) {
+    const id = String(sessionId);
+    if (!hasMark(state, id)) return state;
+    return { ...state, ids: state.ids.filter((entry) => entry !== id) };
+  }
+
+  function toggleMark(state, sessionId) {
+    return hasMark(state, sessionId) ? removeMark(state, sessionId) : addMark(state, sessionId);
+  }
+
+  function clearMarks(state) {
+    return state.ids.length === 0 ? state : { ...state, ids: [] };
+  }
+
+  /**
+   * Mark ids in the host session-list order, then unlisted marks in mark order.
+   * Empty or malformed lists simply fall back to the mark order.
+   */
+  function orderMarkedSessions(markIds, sessionIds) {
+    const marks = Array.isArray(markIds) ? markIds : [];
+    if (marks.length === 0) return [];
+    const listed = Array.isArray(sessionIds) ? sessionIds : [];
+    const position = new Map();
+    listed.forEach((id, index) => position.set(String(id), index));
+    const inList = [];
+    const missing = [];
+    for (const id of marks) {
+      if (position.has(id)) inList.push(id);
+      else missing.push(id);
+    }
+    inList.sort((left, right) => position.get(left) - position.get(right));
+    return [...inList, ...missing];
+  }
+
+  /**
+   * The next id in a wrap-around cycle. When the current session is not marked,
+   * forward starts at the first mark and backward at the last.
+   */
+  function nextMarkedId(order, currentId, delta) {
+    const ids = Array.isArray(order) ? order.filter((id) => typeof id === 'string' && id !== '') : [];
+    if (ids.length === 0) return null;
+    const forward = !(Number(delta) < 0);
+    const index = ids.indexOf(String(currentId));
+    if (index < 0) return forward ? ids[0] : ids[ids.length - 1];
+    const offset = forward ? 1 : -1;
+    return ids[(index + offset + ids.length) % ids.length];
+  }
+
+  /** localStorage persistence for the independent session-mark list. */
+
+
+  function loadMarkState() {
+    try {
+      if (typeof localStorage === 'undefined') return markEmptyState();
+      const raw = localStorage.getItem(SM_STORE_KEY);
+      if (raw === null || raw === '') return markEmptyState();
+      return normalizeMarkState(JSON.parse(raw));
+    } catch (error) {
+      return markEmptyState();
+    }
+  }
+
+  function saveMarkState(state) {
+    try {
+      if (typeof localStorage === 'undefined') return;
+      localStorage.setItem(SM_STORE_KEY, JSON.stringify({ version: 1, ids: state.ids }));
+    } catch (error) {
+      /* quota/privacy mode: marks stay in memory only */
+    }
+  }
+
+  /** Session-marks copy. Toolset list copy lives in toolset/locales.js. */
+  const marksZh = {
+    'shortcut.toggle': '会话标记：标记 / 取消标记当前会话',
+    'shortcut.next': '会话标记：跳到下一个标记会话',
+    'shortcut.prev': '会话标记：跳到上一个标记会话',
+
+    'menu.mark': '标记会话',
+    'menu.unmark': '取消标记',
+    'row.mark': '标记会话',
+    'row.unmark': '取消标记会话',
+    'row.marked': '已标记会话',
+
+    'config.hint': '在侧栏会话行的「…」菜单或悬停旗帜上标记会话，然后即可在标记之间快速跳转。快捷键默认未绑定，可在「设置 → 通用 → 快捷键」中搜索「会话标记」后自行绑定。',
+    'config.empty': '还没有标记任何会话。',
+    'config.markCurrent': '标记当前会话',
+    'config.unmarkCurrent': '取消标记当前会话',
+    'config.clear': '清空标记',
+    'config.clearConfirm': '再次点击清空全部',
+    'config.remove': '取消标记',
+    'config.open': '打开会话',
+    'config.count': '已标记 {count} 个会话',
+
+    'toast.none': '还没有标记的会话',
+    'toast.noCurrent': '没有打开的会话',
+    'toast.marked': '已标记会话',
+    'toast.unmarked': '已取消标记',
+    'toast.cleared': '已清空会话标记',
+  };
+
+  const marksEn = {
+    'shortcut.toggle': 'Session marks: mark / unmark the current session',
+    'shortcut.next': 'Session marks: jump to the next marked session',
+    'shortcut.prev': 'Session marks: jump to the previous marked session',
+
+    'menu.mark': 'Mark session',
+    'menu.unmark': 'Unmark session',
+    'row.mark': 'Mark session',
+    'row.unmark': 'Unmark session',
+    'row.marked': 'Marked session',
+
+    'config.hint': 'Mark sessions from the sidebar row menu or the hover flag, then jump between them. The shortcuts are unbound by default; assign them in Settings → General → Shortcuts by searching for “Session marks”.',
+    'config.empty': 'No marked sessions yet.',
+    'config.markCurrent': 'Mark current session',
+    'config.unmarkCurrent': 'Unmark current session',
+    'config.clear': 'Clear marks',
+    'config.clearConfirm': 'Click again to clear all',
+    'config.remove': 'Unmark',
+    'config.open': 'Open session',
+    'config.count': '{count} marked sessions',
+
+    'toast.none': 'No marked sessions yet',
+    'toast.noCurrent': 'No session is open',
+    'toast.marked': 'Session marked',
+    'toast.unmarked': 'Session unmarked',
+    'toast.cleared': 'Session marks cleared',
+  };
+
+  /** Inline CSS for the session-mark settings, row controls and toast. */
+  const SM_CSS = `
+    .smk-hint {
+      margin: 0 0 10px;
+      font-size: 12px;
+      line-height: 1.5;
+      color: var(--dsw-alias-label-secondary);
+    }
+    .smk-actions {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+      margin-bottom: 10px;
+    }
+    .smk-item .smk-cwd {
+      flex: 1 1 160px;
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      font-size: 11.5px;
+      color: var(--dsw-alias-label-tertiary);
+    }
+    .smk-item .smk-open {
+      appearance: none;
+      border: 0;
+      padding: 0;
+      background: none;
+      text-align: left;
+      cursor: pointer;
+      color: var(--dsw-alias-label-primary);
+      font: inherit;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .smk-item .smk-open:hover {
+      text-decoration: underline;
+    }
+    .smk-item .smk-open:focus-visible {
+      outline: 2px solid var(--dsw-alias-brand-primary);
+      outline-offset: 2px;
+      border-radius: 4px;
+    }
+    .smk-menu-item {
+      appearance: none;
+      border: 0;
+      background: none;
+      width: 100%;
+      text-align: left;
+      padding: 6px 10px;
+      border-radius: 7px;
+      color: var(--dsw-alias-label-primary);
+      font: inherit;
+      cursor: pointer;
+    }
+    .smk-menu-item:hover,
+    .smk-menu-item:focus-visible {
+      background: var(--dsw-alias-interactive-bg-hover);
+      outline: none;
+    }
+    .smk-row-btn {
+      appearance: none;
+      border: 0;
+      background: transparent;
+      width: 22px;
+      height: 22px;
+      padding: 0;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      border-radius: 6px;
+      color: var(--dsw-alias-label-secondary);
+      cursor: pointer;
+    }
+    .smk-row-btn:hover {
+      background: var(--dsw-alias-bg-layer-2);
+      color: var(--dsw-alias-label-primary);
+    }
+    .smk-row-btn.is-on {
+      color: var(--dsw-alias-brand-primary);
+    }
+    .smk-row-btn:focus-visible {
+      outline: 2px solid var(--dsw-alias-brand-primary);
+      outline-offset: 1px;
+    }
+    .smk-glyph {
+      font-size: 13px;
+      line-height: 1;
+    }
+    .smk-indicator {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 14px;
+      color: var(--dsw-alias-brand-primary);
+      font-size: 11px;
+      line-height: 1;
+    }
+    .smk-toast {
+      position: fixed;
+      left: 50%;
+      bottom: 112px;
+      transform: translateX(-50%);
+      z-index: 2200;
+      max-width: min(420px, 80vw);
+      padding: 7px 14px;
+      border: 1px solid var(--dsw-alias-border-l1);
+      border-radius: 999px;
+      background: var(--dsw-alias-bg-layer-2);
+      box-shadow: var(--dsw-elevation-prominent);
+      color: var(--dsw-alias-label-primary);
+      font-size: 12.5px;
+      line-height: 1.35;
+      pointer-events: none;
+    }
+  `;
+
+  /**
+   * Runtime controller for independent session marks. It owns the local mark
+   * list, resolves titles and the visible session order from the host services,
+   * and performs the actual session switch through `uiWorkspace.openSession`.
+   */
+
+
+
+  /** Build the marks controller once per plugin instance. */
+  function createSessionMarks(options) {
+    const ctx = options.ctx;
+    const t = options.t;
+    let state = loadMarkState();
+    const listeners = new Set();
+    let toast = null;
+    let toastTimer = null;
+    let toastSeq = 0;
+
+    function service(name) {
+      try {
+        return ctx && typeof ctx.get === 'function' ? ctx.get(name) : undefined;
+      } catch (error) {
+        return undefined;
+      }
+    }
+
+    function sessionList() {
+      const sessions = service('sessions');
+      if (!sessions || !sessions.list || typeof sessions.list.getSnapshot !== 'function') return null;
+      try {
+        return sessions.list.getSnapshot() || null;
+      } catch (error) {
+        return null;
+      }
+    }
+
+    function currentSessionId() {
+      const workspace = service('uiWorkspace');
+      if (!workspace || !workspace.selection || typeof workspace.selection.getSnapshot !== 'function') return null;
+      try {
+        const selection = workspace.selection.getSnapshot();
+        return selection && typeof selection.sessionId === 'string' ? selection.sessionId : null;
+      } catch (error) {
+        return null;
+      }
+    }
+
+    function titleOf(sessionId) {
+      const list = sessionList();
+      const summary = list && list.byId ? list.byId[sessionId] : null;
+      if (!summary) return '';
+      if (typeof summary.displayTitle === 'string' && summary.displayTitle !== '') return summary.displayTitle;
+      if (typeof summary.title === 'string' && summary.title !== '') return summary.title;
+      return '';
+    }
+
+    function cwdOf(sessionId) {
+      const list = sessionList();
+      const summary = list && list.byId ? list.byId[sessionId] : null;
+      return summary && typeof summary.cwd === 'string' ? summary.cwd : '';
+    }
+
+    /** Marked sessions in sidebar order, with titles and ids for the UI. */
+    function entries() {
+      const list = sessionList();
+      const sessionIds = list && Array.isArray(list.ids) ? list.ids : [];
+      return orderMarkedSessions(state.ids, sessionIds).map((sessionId) => ({
+        sessionId,
+        title: titleOf(sessionId),
+        cwd: cwdOf(sessionId),
+      }));
+    }
+
+    function getSnapshot() {
+      return { version: 1, ids: state.ids.slice(), entries: entries() };
+    }
+
+    function isMarked(sessionId) {
+      return sessionId !== null && sessionId !== undefined && hasMark(state, sessionId);
+    }
+
+    function publish() {
+      for (const listener of Array.from(listeners)) {
+        try {
+          listener();
+        } catch (error) {
+          // one broken consumer must not stop the rest
+        }
+      }
+    }
+
+    function persist() {
+      saveMarkState(state);
+    }
+
+    function toggle(sessionId) {
+      if (typeof sessionId !== 'string' || sessionId === '') return false;
+      const marked = !isMarked(sessionId);
+      state = marked ? addMark(state, sessionId) : removeMark(state, sessionId);
+      persist();
+      publish();
+      return marked;
+    }
+
+    function clear() {
+      const next = clearMarks(state);
+      if (next === state) return false;
+      state = next;
+      persist();
+      publish();
+      return true;
+    }
+
+    function open(sessionId) {
+      if (typeof sessionId !== 'string' || sessionId === '') return false;
+      const workspace = service('uiWorkspace');
+      if (!workspace || typeof workspace.openSession !== 'function') return false;
+      try {
+        workspace.openSession(sessionId);
+        return true;
+      } catch (error) {
+        return false;
+      }
+    }
+
+    /** Jump to the next/previous marked session, wrapping at either end. */
+    function cycle(delta) {
+      const order = entries().map((entry) => entry.sessionId);
+      if (order.length === 0) {
+        notify(t('toast.none'));
+        return false;
+      }
+      const target = nextMarkedId(order, currentSessionId(), delta);
+      if (target === null) {
+        notify(t('toast.none'));
+        return false;
+      }
+      return open(target);
+    }
+
+    function notify(text) {
+      if (typeof text !== 'string' || text === '') return;
+      toast = { text, seq: (toastSeq += 1) };
+      if (toastTimer !== null) clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => {
+        toastTimer = null;
+        toast = null;
+        publish();
+      }, SM_TOAST_MS);
+      publish();
+    }
+
+    function getToast() {
+      return toast;
+    }
+
+    function subscribe(listener) {
+      if (typeof listener !== 'function') return () => {};
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    }
+
+    /** Re-read live titles/order after the session list changes. */
+    function refresh() {
+      publish();
+    }
+
+    function dispose() {
+      if (toastTimer !== null) {
+        clearTimeout(toastTimer);
+        toastTimer = null;
+      }
+      toast = null;
+      listeners.clear();
+    }
+
+    return {
+      getSnapshot,
+      entries,
+      currentSessionId,
+      isMarked,
+      toggle,
+      clear,
+      open,
+      cycle,
+      notify,
+      getToast,
+      subscribe,
+      refresh,
+      dispose,
+    };
+  }
+
+  /** Shortcut commands for session marks. Every command starts unbound. */
+
+
+  function registerSessionMarkShortcuts(shortcuts, controller, t) {
+    if (!shortcuts || typeof shortcuts.register !== 'function') return () => {};
+    const disposers = [];
+
+    const add = (id, labelKey, aliases, run) => {
+      try {
+        disposers.push(shortcuts.register({
+          id,
+          label: () => `${LABEL_PREFIX}${t(labelKey)}`,
+          aliases,
+          defaults: {},
+          regions: SM_REGIONS,
+          modals: [],
+          resolve: () => ({ status: 'handled', run }),
+        }));
+      } catch (error) {
+        console.warn(`[nav-history] session-mark shortcut ${id} registration failed:`, error);
+      }
+    };
+
+    add(SM_TOGGLE_ID, 'shortcut.toggle', [
+      'mark session', 'unmark session', 'session mark', '会话标记', '标记会话', '取消标记',
+    ], () => {
+      const sessionId = controller.currentSessionId();
+      if (sessionId === null) {
+        controller.notify(t('toast.noCurrent'));
+        return;
+      }
+      controller.toggle(sessionId);
+    });
+
+    add(SM_NEXT_ID, 'shortcut.next', [
+      'next marked session', 'next session mark', '下一个标记会话', '会话标记下一个', '标记会话下一个',
+    ], () => { controller.cycle(1); });
+
+    add(SM_PREV_ID, 'shortcut.prev', [
+      'previous marked session', 'prev marked session', '上一个标记会话', '会话标记上一个', '标记会话上一个',
+    ], () => { controller.cycle(-1); });
+
+    return () => {
+      for (const dispose of disposers.splice(0)) {
+        try {
+          dispose();
+        } catch (error) {
+          // ignore
+        }
+      }
+    };
+  }
+
+  /** React surfaces for session marks: settings page, row controls and toast. */
+
+  function useMarked(React, controller, sessionId) {
+    const [marked, setMarked] = React.useState(() => controller.isMarked(sessionId));
+    React.useEffect(() => {
+      const unsubscribe = controller.subscribe(() => setMarked(controller.isMarked(sessionId)));
+      setMarked(controller.isMarked(sessionId));
+      return unsubscribe;
+    }, [sessionId]);
+    return marked;
+  }
+
+  /** The tool page: current-session toggle, marked list, clear. */
+  function createSessionMarksSettings(React, controller, t) {
+    const h = React.createElement;
+
+    return function SessionMarksSettings(props) {
+      const tr = props && typeof props.t === 'function' ? props.t : t;
+      const [, bump] = React.useState(0);
+      const [confirming, setConfirming] = React.useState(false);
+      React.useEffect(() => controller.subscribe(() => bump((value) => value + 1)), []);
+
+      React.useEffect(() => {
+        if (!confirming) return undefined;
+        const timer = setTimeout(() => setConfirming(false), 4000);
+        return () => clearTimeout(timer);
+      }, [confirming]);
+
+      const entries = controller.entries();
+      const currentId = controller.currentSessionId();
+      const currentMarked = currentId !== null && controller.isMarked(currentId);
+      const countText = String(tr('config.count')).replace('{count}', String(entries.length));
+
+      const toggleCurrent = () => {
+        if (currentId === null) {
+          controller.notify(tr('toast.noCurrent'));
+          return;
+        }
+        const marked = controller.toggle(currentId);
+        controller.notify(tr(marked ? 'toast.marked' : 'toast.unmarked'));
+      };
+
+      const clearAll = () => {
+        if (!confirming) {
+          setConfirming(true);
+          return;
+        }
+        controller.clear();
+        controller.notify(tr('toast.cleared'));
+        setConfirming(false);
+      };
+
+      const rows = entries.map((entry, index) => h('div', {
+        key: entry.sessionId,
+        className: 'dmp-cfg-item smk-item',
+        'data-session-mark': entry.sessionId,
+      }, [
+        h('span', { key: 'badge', className: 'dmp-badge' }, String(index + 1)),
+        h('button', {
+          key: 'title',
+          type: 'button',
+          className: 'dmp-cfg-name smk-open',
+          title: tr('config.open'),
+          onClick: () => controller.open(entry.sessionId),
+        }, entry.title || entry.sessionId),
+        h('span', {
+          key: 'cwd',
+          className: 'smk-cwd',
+          title: entry.cwd || '',
+        }, entry.cwd || ''),
+        h('button', {
+          key: 'remove',
+          type: 'button',
+          className: 'dmp-icon-btn',
+          title: tr('config.remove'),
+          'aria-label': tr('config.remove'),
+          onClick: () => controller.toggle(entry.sessionId),
+        }, '✕'),
+      ]));
+
+      return h('div', { 'data-dsh-nav-history': 'session-marks' }, [
+        h('p', { key: 'hint', className: 'smk-hint' }, tr('config.hint')),
+        h('div', { key: 'actions', className: 'smk-actions' }, [
+          h('button', {
+            key: 'toggle',
+            type: 'button',
+            className: 'dmp-primary',
+            disabled: currentId === null,
+            onClick: toggleCurrent,
+          }, currentMarked ? tr('config.unmarkCurrent') : tr('config.markCurrent')),
+          entries.length > 0 ? h('button', {
+            key: 'clear',
+            type: 'button',
+            className: 'dmp-link',
+            onClick: clearAll,
+          }, confirming ? tr('config.clearConfirm') : tr('config.clear')) : null,
+          h('span', { key: 'count', className: 'dmp-hint' }, countText),
+        ]),
+        entries.length === 0
+          ? h('p', { key: 'empty', className: 'dmp-hint' }, tr('config.empty'))
+          : h('div', { key: 'list', className: 'dmp-cfg-list' }, rows),
+      ]);
+    };
+  }
+
+  /** Legacy session-row menu entry used by the workspace session context menu. */
+  function createSessionMarkMenuItem(React, controller, t) {
+    const h = React.createElement;
+
+    return function SessionMarkMenuItem(props) {
+      const sessionId = props && typeof props.sessionId === 'string' ? props.sessionId : null;
+      const useMenuOpenState = props && typeof props.useMenuOpenState === 'function' ? props.useMenuOpenState : null;
+      const menuState = useMenuOpenState !== null ? useMenuOpenState() : null;
+      const setMenuOpen = menuState && typeof menuState[1] === 'function' ? menuState[1] : null;
+      const marked = useMarked(React, controller, sessionId);
+      return h('button', {
+        type: 'button',
+        role: 'menuitem',
+        className: 'smk-menu-item',
+        onClick: () => {
+          if (setMenuOpen !== null) setMenuOpen(false);
+          controller.toggle(sessionId);
+        },
+      }, marked ? t('menu.unmark') : t('menu.mark'));
+    };
+  }
+
+  /** Hover action for one session row: a flag that toggles the mark. */
+  function createSessionMarkRowButton(React, controller, t) {
+    const h = React.createElement;
+
+    return function SessionMarkRowButton(props) {
+      const sessionId = props && typeof props.sessionId === 'string' ? props.sessionId : null;
+      const marked = useMarked(React, controller, sessionId);
+      const label = marked ? t('row.unmark') : t('row.mark');
+      return h('button', {
+        type: 'button',
+        className: `smk-row-btn${marked ? ' is-on' : ''}`,
+        title: label,
+        'aria-label': label,
+        'aria-pressed': marked ? 'true' : 'false',
+        onClick: () => controller.toggle(sessionId),
+      }, h('span', { className: 'smk-glyph', 'aria-hidden': 'true' }, marked ? '⚑' : '⚐'));
+    };
+  }
+
+  /** Persisted indicator after a marked row's time label. */
+  function createSessionMarkIndicator(React, controller, t) {
+    const h = React.createElement;
+
+    return function SessionMarkIndicator(props) {
+      const sessionId = props && typeof props.sessionId === 'string' ? props.sessionId : null;
+      const marked = useMarked(React, controller, sessionId);
+      if (!marked) return null;
+      return h('span', {
+        className: 'smk-indicator',
+        title: t('row.marked'),
+        'aria-label': t('row.marked'),
+        'data-session-marked': 'true',
+      }, '⚑');
+    };
+  }
+
+  /** Short-lived toast for no-mark / no-session feedback. */
+  function createSessionMarkToast(React, controller) {
+    const h = React.createElement;
+
+    return function SessionMarkToast() {
+      const [toast, setToast] = React.useState(() => controller.getToast());
+      React.useEffect(() => controller.subscribe(() => setToast(controller.getToast())), []);
+      if (!toast) return null;
+      return h('div', {
+        className: 'smk-toast',
+        role: 'status',
+        'aria-live': 'polite',
+        'data-dsh-nav-history': 'session-marks-toast',
+      }, toast.text);
+    };
+  }
+
+  /**
    * Build the client half of the plugin. React is injected instead of required
    * here so the whole module graph can be imported and tested without a bundler.
    *
@@ -6301,6 +7041,7 @@ window.__ModuleLoader__.load({
         'nav-history: dictionaries',
       ));
       keep(ctx.effect(() => ctx.locale.register(MP_NS, { zh: mpZh, en: mpEn }), 'nav-history: model-presets dictionaries'));
+      keep(ctx.effect(() => ctx.locale.register(SM_NS, { zh: marksZh, en: marksEn }), 'nav-history: session-marks dictionaries'));
       const fallbackT = (key) => {
         try {
           const t = ctx.locale.bind(NS);
@@ -6317,17 +7058,25 @@ window.__ModuleLoader__.load({
           return key;
         }
       };
+      const marksT = (key) => {
+        try {
+          const t = ctx.locale.bind(SM_NS);
+          return t(key);
+        } catch (error) {
+          return key;
+        }
+      };
 
       keep(ctx.effect(() => {
         const style = document.createElement('style');
         style.setAttribute('data-dsh-nav-history', '');
-        style.textContent = CSS + MP_CSS + TS_CSS;
+        style.textContent = CSS + MP_CSS + SM_CSS + TS_CSS;
         document.head.appendChild(style);
         return () => style.remove();
       }, 'nav-history: styles'));
 
       const settings = loadSettings();
-      const toolStore = createToolStore([TOOL_NAV, TOOL_PRESETS]);
+      const toolStore = createToolStore([TOOL_NAV, TOOL_PRESETS, TOOL_MARKS]);
       keep(ctx.effect(() => () => toolStore.dispose(), 'nav-history: tool store'));
       const controller = createNavHistory({
         limit: LIMIT,
@@ -6357,6 +7106,8 @@ window.__ModuleLoader__.load({
         t: presetT,
         isEnabled: () => toolStore.getEnabled(TOOL_PRESETS),
       });
+      const marks = createSessionMarks({ ctx, t: marksT });
+      keep(ctx.effect(() => () => marks.dispose(), 'nav-history: session marks'));
 
       /** One gate per tool: every user-facing surface and shortcut checks it. */
       const navGate = {
@@ -6367,10 +7118,21 @@ window.__ModuleLoader__.load({
         enabled: () => toolStore.getEnabled(TOOL_PRESETS),
         subscribe: (listener) => toolStore.subscribe(listener),
       };
+      const marksGate = {
+        enabled: () => toolStore.getEnabled(TOOL_MARKS),
+        subscribe: (listener) => toolStore.subscribe(listener),
+      };
 
       const countPresets = () => {
         try {
           return orderedPresetSlots(presets.getSnapshot()).length;
+        } catch (error) {
+          return 0;
+        }
+      };
+      const countMarks = () => {
+        try {
+          return marks.getSnapshot().entries.length;
         } catch (error) {
           return 0;
         }
@@ -6392,6 +7154,11 @@ window.__ModuleLoader__.load({
       const PresetMenu = createToolGate(React, PresetMenuSurface, presetsGate);
       const PresetToastSurface = createPresetToast(React, presets);
       const PresetToast = createToolGate(React, PresetToastSurface, presetsGate);
+      const MarkSettings = createSessionMarksSettings(React, marks, marksT);
+      const MarkMenu = createToolGate(React, createSessionMarkMenuItem(React, marks, marksT), marksGate);
+      const MarkRowButton = createToolGate(React, createSessionMarkRowButton(React, marks, marksT), marksGate);
+      const MarkIndicator = createToolGate(React, createSessionMarkIndicator(React, marks, marksT), marksGate);
+      const MarkToast = createToolGate(React, createSessionMarkToast(React, marks), marksGate);
 
       const tools = [
         {
@@ -6423,6 +7190,18 @@ window.__ModuleLoader__.load({
           },
           subscribe: (listener) => presets.subscribe(listener),
           Settings: PresetSettings,
+        },
+        {
+          id: TOOL_MARKS,
+          order: 30,
+          Icon: createToolIcon(React, TOOL_MARKS),
+          titleKey: 'tool.marks.title',
+          descKey: 'tool.marks.desc',
+          summaryKey: () => (countMarks() === 0 ? 'tool.marks.summaryEmpty' : 'tool.marks.summary'),
+          summaryVars: () => ({ count: countMarks() }),
+          status: () => (countMarks() === 0 ? STATUS_NEEDS_CONFIG : STATUS_RUNNING),
+          subscribe: (listener) => marks.subscribe(listener),
+          Settings: MarkSettings,
         },
       ];
 
@@ -6570,6 +7349,34 @@ window.__ModuleLoader__.load({
           PresetToast,
         ),
       ));
+      keep(ctx.slots.inject('shell.overlay', () =>
+        registerIntoSlot(
+          'shell.overlay',
+          { id: 'nav-history.session-marks.toast', locale: SM_NS },
+          MarkToast,
+        ),
+      ));
+      keep(ctx.slots.inject('sidebar.workspaces.session.menu.item', () =>
+        registerIntoSlot(
+          'sidebar.workspaces.session.menu.item',
+          { id: 'nav-history.session-mark-toggle', order: 50, locale: SM_NS },
+          MarkMenu,
+        ),
+      ));
+      keep(ctx.slots.inject('sidebar.workspaces.session.row.action', () =>
+        registerIntoSlot(
+          'sidebar.workspaces.session.row.action',
+          { id: 'nav-history.session-mark-toggle', order: 50, locale: SM_NS },
+          MarkRowButton,
+        ),
+      ));
+      keep(ctx.slots.inject('sidebar.session.row.trailing', () =>
+        registerIntoSlot(
+          'sidebar.session.row.trailing',
+          { id: 'nav-history.session-mark-indicator', order: 10, locale: SM_NS },
+          MarkIndicator,
+        ),
+      ));
 
       keep(ctx.effect(() => {
         const disposers = [];
@@ -6591,6 +7398,7 @@ window.__ModuleLoader__.load({
         try {
           if (ctx.sessions && ctx.sessions.list && typeof ctx.sessions.list.subscribe === 'function') {
             disposers.push(ctx.sessions.list.subscribe(() => controller.refresh()));
+            disposers.push(ctx.sessions.list.subscribe(() => marks.refresh()));
           }
         } catch (error) {
           console.warn('[nav-history] session labels unavailable:', error);
@@ -6603,6 +7411,10 @@ window.__ModuleLoader__.load({
         disposers.push(installGated(
           presetsGate,
           () => registerPresetShortcuts(ctx.shortcuts, presets, presetT),
+        ));
+        disposers.push(installGated(
+          marksGate,
+          () => registerSessionMarkShortcuts(ctx.shortcuts, marks, marksT),
         ));
         return () => {
           for (const dispose of disposers) {
@@ -6688,6 +7500,16 @@ window.__ModuleLoader__.load({
               apply: (slot) => presets.applySlot(slot, { fromShortcut: true }),
               effortUp: () => presets.stepEffort(1),
               effortDown: () => presets.stepEffort(-1),
+            },
+            marks: {
+              dump: () => marks.getSnapshot(),
+              toggle: () => {
+                const sessionId = marks.currentSessionId();
+                return sessionId === null ? false : marks.toggle(sessionId);
+              },
+              next: () => marks.cycle(1),
+              prev: () => marks.cycle(-1),
+              clear: () => marks.clear(),
             },
           };
         } catch (error) {

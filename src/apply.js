@@ -37,9 +37,28 @@ import {
   createPresetSettingsBlock,
   createPresetToast,
 } from './model-presets/view.js';
+import { SM_NS } from './session-marks/constants.js';
+import { SM_CSS } from './session-marks/styles.js';
+import { marksEn, marksZh } from './session-marks/locales.js';
+import { createSessionMarks } from './session-marks/controller.js';
+import { registerSessionMarkShortcuts } from './session-marks/shortcuts.js';
+import {
+  createSessionMarkIndicator,
+  createSessionMarkMenuItem,
+  createSessionMarkRowButton,
+  createSessionMarksSettings,
+  createSessionMarkToast,
+} from './session-marks/view.js';
 import { TS_CSS } from './toolset/styles.js';
 import { toolEn, toolZh } from './toolset/locales.js';
-import { STATUS_NEEDS_CONFIG, STATUS_RUNNING, STATUS_UNAVAILABLE, TOOL_NAV, TOOL_PRESETS } from './toolset/constants.js';
+import {
+  STATUS_NEEDS_CONFIG,
+  STATUS_RUNNING,
+  STATUS_UNAVAILABLE,
+  TOOL_MARKS,
+  TOOL_NAV,
+  TOOL_PRESETS,
+} from './toolset/constants.js';
 import { createToolStore } from './toolset/store.js';
 import { createToolGate, createToolIcon, createToolsetCard } from './toolset/view.js';
 
@@ -74,6 +93,7 @@ export function createClientModule(React) {
       'nav-history: dictionaries',
     ));
     keep(ctx.effect(() => ctx.locale.register(MP_NS, { zh: mpZh, en: mpEn }), 'nav-history: model-presets dictionaries'));
+    keep(ctx.effect(() => ctx.locale.register(SM_NS, { zh: marksZh, en: marksEn }), 'nav-history: session-marks dictionaries'));
     const fallbackT = (key) => {
       try {
         const t = ctx.locale.bind(NS);
@@ -90,17 +110,25 @@ export function createClientModule(React) {
         return key;
       }
     };
+    const marksT = (key) => {
+      try {
+        const t = ctx.locale.bind(SM_NS);
+        return t(key);
+      } catch (error) {
+        return key;
+      }
+    };
 
     keep(ctx.effect(() => {
       const style = document.createElement('style');
       style.setAttribute('data-dsh-nav-history', '');
-      style.textContent = CSS + MP_CSS + TS_CSS;
+      style.textContent = CSS + MP_CSS + SM_CSS + TS_CSS;
       document.head.appendChild(style);
       return () => style.remove();
     }, 'nav-history: styles'));
 
     const settings = loadSettings();
-    const toolStore = createToolStore([TOOL_NAV, TOOL_PRESETS]);
+    const toolStore = createToolStore([TOOL_NAV, TOOL_PRESETS, TOOL_MARKS]);
     keep(ctx.effect(() => () => toolStore.dispose(), 'nav-history: tool store'));
     const controller = createNavHistory({
       limit: LIMIT,
@@ -130,6 +158,8 @@ export function createClientModule(React) {
       t: presetT,
       isEnabled: () => toolStore.getEnabled(TOOL_PRESETS),
     });
+    const marks = createSessionMarks({ ctx, t: marksT });
+    keep(ctx.effect(() => () => marks.dispose(), 'nav-history: session marks'));
 
     /** One gate per tool: every user-facing surface and shortcut checks it. */
     const navGate = {
@@ -140,10 +170,21 @@ export function createClientModule(React) {
       enabled: () => toolStore.getEnabled(TOOL_PRESETS),
       subscribe: (listener) => toolStore.subscribe(listener),
     };
+    const marksGate = {
+      enabled: () => toolStore.getEnabled(TOOL_MARKS),
+      subscribe: (listener) => toolStore.subscribe(listener),
+    };
 
     const countPresets = () => {
       try {
         return orderedPresetSlots(presets.getSnapshot()).length;
+      } catch (error) {
+        return 0;
+      }
+    };
+    const countMarks = () => {
+      try {
+        return marks.getSnapshot().entries.length;
       } catch (error) {
         return 0;
       }
@@ -165,6 +206,11 @@ export function createClientModule(React) {
     const PresetMenu = createToolGate(React, PresetMenuSurface, presetsGate);
     const PresetToastSurface = createPresetToast(React, presets);
     const PresetToast = createToolGate(React, PresetToastSurface, presetsGate);
+    const MarkSettings = createSessionMarksSettings(React, marks, marksT);
+    const MarkMenu = createToolGate(React, createSessionMarkMenuItem(React, marks, marksT), marksGate);
+    const MarkRowButton = createToolGate(React, createSessionMarkRowButton(React, marks, marksT), marksGate);
+    const MarkIndicator = createToolGate(React, createSessionMarkIndicator(React, marks, marksT), marksGate);
+    const MarkToast = createToolGate(React, createSessionMarkToast(React, marks), marksGate);
 
     const tools = [
       {
@@ -196,6 +242,18 @@ export function createClientModule(React) {
         },
         subscribe: (listener) => presets.subscribe(listener),
         Settings: PresetSettings,
+      },
+      {
+        id: TOOL_MARKS,
+        order: 30,
+        Icon: createToolIcon(React, TOOL_MARKS),
+        titleKey: 'tool.marks.title',
+        descKey: 'tool.marks.desc',
+        summaryKey: () => (countMarks() === 0 ? 'tool.marks.summaryEmpty' : 'tool.marks.summary'),
+        summaryVars: () => ({ count: countMarks() }),
+        status: () => (countMarks() === 0 ? STATUS_NEEDS_CONFIG : STATUS_RUNNING),
+        subscribe: (listener) => marks.subscribe(listener),
+        Settings: MarkSettings,
       },
     ];
 
@@ -343,6 +401,34 @@ export function createClientModule(React) {
         PresetToast,
       ),
     ));
+    keep(ctx.slots.inject('shell.overlay', () =>
+      registerIntoSlot(
+        'shell.overlay',
+        { id: 'nav-history.session-marks.toast', locale: SM_NS },
+        MarkToast,
+      ),
+    ));
+    keep(ctx.slots.inject('sidebar.workspaces.session.menu.item', () =>
+      registerIntoSlot(
+        'sidebar.workspaces.session.menu.item',
+        { id: 'nav-history.session-mark-toggle', order: 50, locale: SM_NS },
+        MarkMenu,
+      ),
+    ));
+    keep(ctx.slots.inject('sidebar.workspaces.session.row.action', () =>
+      registerIntoSlot(
+        'sidebar.workspaces.session.row.action',
+        { id: 'nav-history.session-mark-toggle', order: 50, locale: SM_NS },
+        MarkRowButton,
+      ),
+    ));
+    keep(ctx.slots.inject('sidebar.session.row.trailing', () =>
+      registerIntoSlot(
+        'sidebar.session.row.trailing',
+        { id: 'nav-history.session-mark-indicator', order: 10, locale: SM_NS },
+        MarkIndicator,
+      ),
+    ));
 
     keep(ctx.effect(() => {
       const disposers = [];
@@ -364,6 +450,7 @@ export function createClientModule(React) {
       try {
         if (ctx.sessions && ctx.sessions.list && typeof ctx.sessions.list.subscribe === 'function') {
           disposers.push(ctx.sessions.list.subscribe(() => controller.refresh()));
+          disposers.push(ctx.sessions.list.subscribe(() => marks.refresh()));
         }
       } catch (error) {
         console.warn('[nav-history] session labels unavailable:', error);
@@ -376,6 +463,10 @@ export function createClientModule(React) {
       disposers.push(installGated(
         presetsGate,
         () => registerPresetShortcuts(ctx.shortcuts, presets, presetT),
+      ));
+      disposers.push(installGated(
+        marksGate,
+        () => registerSessionMarkShortcuts(ctx.shortcuts, marks, marksT),
       ));
       return () => {
         for (const dispose of disposers) {
@@ -461,6 +552,16 @@ export function createClientModule(React) {
             apply: (slot) => presets.applySlot(slot, { fromShortcut: true }),
             effortUp: () => presets.stepEffort(1),
             effortDown: () => presets.stepEffort(-1),
+          },
+          marks: {
+            dump: () => marks.getSnapshot(),
+            toggle: () => {
+              const sessionId = marks.currentSessionId();
+              return sessionId === null ? false : marks.toggle(sessionId);
+            },
+            next: () => marks.cycle(1),
+            prev: () => marks.cycle(-1),
+            clear: () => marks.clear(),
           },
         };
       } catch (error) {

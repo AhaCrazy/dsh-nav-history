@@ -1,0 +1,55 @@
+/** Pure logic for the independent session-mark list. */
+import test from 'node:test';
+import assert from 'node:assert/strict';
+
+import {
+  addMark,
+  clearMarks,
+  hasMark,
+  nextMarkedId,
+  normalizeMarkState,
+  orderMarkedSessions,
+  removeMark,
+  toggleMark,
+} from '../src/session-marks/engine.js';
+
+test('normalizeMarkState keeps unique non-empty ids and caps the list', () => {
+  assert.deepEqual(normalizeMarkState(null).ids, []);
+  assert.deepEqual(normalizeMarkState({ ids: ['s1', 's1', '', 's2', 3, null] }).ids, ['s1', 's2']);
+  const many = normalizeMarkState({ ids: Array.from({ length: 300 }, (_, index) => `s${index}`) });
+  assert.equal(many.ids.length, 200);
+});
+
+test('mark list operations never mutate the input', () => {
+  const empty = normalizeMarkState(null);
+  const one = addMark(empty, 's1');
+  assert.deepEqual(empty.ids, []);
+  assert.deepEqual(one.ids, ['s1']);
+  assert.equal(hasMark(one, 's1'), true);
+  assert.equal(hasMark(one, 's2'), false);
+  assert.deepEqual(addMark(one, 's1'), one);
+  assert.deepEqual(removeMark(one, 's2'), one);
+  assert.deepEqual(removeMark(one, 's1').ids, []);
+  assert.deepEqual(toggleMark(empty, 's1').ids, ['s1']);
+  assert.deepEqual(toggleMark(one, 's1').ids, []);
+  const many = addMark(addMark(one, 's2'), 's3');
+  assert.deepEqual(clearMarks(many).ids, []);
+});
+
+test('orderMarkedSessions follows the session-list order and keeps missing marks', () => {
+  assert.deepEqual(orderMarkedSessions(['s3', 's1', 's2'], ['s1', 's2', 's3']), ['s1', 's2', 's3']);
+  assert.deepEqual(orderMarkedSessions(['missing', 's2'], ['s1', 's2']), ['s2', 'missing']);
+  assert.deepEqual(orderMarkedSessions(['b', 'a'], null), ['b', 'a']);
+  assert.deepEqual(orderMarkedSessions([], ['s1']), []);
+});
+
+test('nextMarkedId wraps and starts at the first/last mark from an unmarked session', () => {
+  const order = ['s1', 's2', 's3'];
+  assert.equal(nextMarkedId(order, 's1', 1), 's2');
+  assert.equal(nextMarkedId(order, 's3', 1), 's1');
+  assert.equal(nextMarkedId(order, 's1', -1), 's3');
+  assert.equal(nextMarkedId(order, 's2', -1), 's1');
+  assert.equal(nextMarkedId(order, 'other', 1), 's1');
+  assert.equal(nextMarkedId(order, 'other', -1), 's3');
+  assert.equal(nextMarkedId([], 's1', 1), null);
+});

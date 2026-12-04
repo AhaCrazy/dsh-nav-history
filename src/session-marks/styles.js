@@ -1,0 +1,120 @@
+/** Inline CSS for the session-mark settings, row controls and toast. */
+const SM_CSS = `
+  .smk-hint {
+    margin: 0 0 10px;
+    font-size: 12px;
+    line-height: 1.5;
+    color: var(--dsw-alias-label-secondary);
+  }
+  .smk-actions {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+    margin-bottom: 10px;
+  }
+  .smk-item .smk-cwd {
+    flex: 1 1 160px;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 11.5px;
+    color: var(--dsw-alias-label-tertiary);
+  }
+  .smk-item .smk-open {
+    appearance: none;
+    border: 0;
+    padding: 0;
+    background: none;
+    text-align: left;
+    cursor: pointer;
+    color: var(--dsw-alias-label-primary);
+    font: inherit;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .smk-item .smk-open:hover {
+    text-decoration: underline;
+  }
+  .smk-item .smk-open:focus-visible {
+    outline: 2px solid var(--dsw-alias-brand-primary);
+    outline-offset: 2px;
+    border-radius: 4px;
+  }
+  .smk-menu-item {
+    appearance: none;
+    border: 0;
+    background: none;
+    width: 100%;
+    text-align: left;
+    padding: 6px 10px;
+    border-radius: 7px;
+    color: var(--dsw-alias-label-primary);
+    font: inherit;
+    cursor: pointer;
+  }
+  .smk-menu-item:hover,
+  .smk-menu-item:focus-visible {
+    background: var(--dsw-alias-interactive-bg-hover);
+    outline: none;
+  }
+  .smk-row-btn {
+    appearance: none;
+    border: 0;
+    background: transparent;
+    width: 22px;
+    height: 22px;
+    padding: 0;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 6px;
+    color: var(--dsw-alias-label-secondary);
+    cursor: pointer;
+  }
+  .smk-row-btn:hover {
+    background: var(--dsw-alias-bg-layer-2);
+    color: var(--dsw-alias-label-primary);
+  }
+  .smk-row-btn.is-on {
+    color: var(--dsw-alias-brand-primary);
+  }
+  .smk-row-btn:focus-visible {
+    outline: 2px solid var(--dsw-alias-brand-primary);
+    outline-offset: 1px;
+  }
+  .smk-glyph {
+    font-size: 13px;
+    line-height: 1;
+  }
+  .smk-indicator {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 14px;
+    color: var(--dsw-alias-brand-primary);
+    font-size: 11px;
+    line-height: 1;
+  }
+  .smk-toast {
+    position: fixed;
+    left: 50%;
+    bottom: 112px;
+    transform: translateX(-50%);
+    z-index: 2200;
+    max-width: min(420px, 80vw);
+    padding: 7px 14px;
+    border: 1px solid var(--dsw-alias-border-l1);
+    border-radius: 999px;
+    background: var(--dsw-alias-bg-layer-2);
+    box-shadow: var(--dsw-elevation-prominent);
+    color: var(--dsw-alias-label-primary);
+    font-size: 12.5px;
+    line-height: 1.35;
+    pointer-events: none;
+  }
+`;
+
+export { SM_CSS };

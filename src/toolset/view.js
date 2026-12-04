@@ -46,6 +46,7 @@ function createToolSwitch(React) {
 const ICON_PATHS = {
   'nav-history': 'M8 3.2a4.8 4.8 0 1 1-4.6 3.4M3.2 3.6v3.2h3.2',
   'model-presets': 'M3 4.6h10M3 8h10M3 11.4h10M6 3.2v2.8M10.4 6.6v2.8M5.2 10v2.8',
+  'session-marks': 'M4 2.6h8v10.8L8 10.7l-4 2.7V2.6Z',
 };
 
 /** One stroke icon per known tool id, with a neutral fallback. */

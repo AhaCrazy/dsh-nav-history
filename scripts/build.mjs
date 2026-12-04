@@ -45,6 +45,14 @@ const MODULES = [
   'src/model-presets/controller.js',
   'src/model-presets/shortcuts.js',
   'src/model-presets/view.js',
+  'src/session-marks/constants.js',
+  'src/session-marks/engine.js',
+  'src/session-marks/storage.js',
+  'src/session-marks/locales.js',
+  'src/session-marks/styles.js',
+  'src/session-marks/controller.js',
+  'src/session-marks/shortcuts.js',
+  'src/session-marks/view.js',
   'src/apply.js',
 ];
 

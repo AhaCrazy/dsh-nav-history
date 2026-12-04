@@ -146,7 +146,10 @@ test('apply registers the bottom bar, shortcuts and tracking subscriptions', () 
   assert.ok(ctx.slots.injected.includes('plugins.bundle.config'));
   assert.ok(ctx.slots.injected.includes('conversation.input.model.options'));
   assert.ok(ctx.slots.injected.includes('shell.overlay'));
-  assert.equal(registeredSlots.length, 4);
+  assert.ok(ctx.slots.injected.includes('sidebar.workspaces.session.menu.item'));
+  assert.ok(ctx.slots.injected.includes('sidebar.workspaces.session.row.action'));
+  assert.ok(ctx.slots.injected.includes('sidebar.session.row.trailing'));
+  assert.equal(registeredSlots.length, 8);
   const barSlot = registeredSlots.find((item) => item.options.name === 'shell.bottom');
   const configSlot = registeredSlots.find((item) => item.options.name === 'plugins.bundle.config');
   assert.ok(barSlot);
@@ -161,6 +164,9 @@ test('apply registers the bottom bar, shortcuts and tracking subscriptions', () 
     'nav-history.history.forward',
     'nav-history.history.next-message',
     'nav-history.history.prev-message',
+    'nav-history.marks.next',
+    'nav-history.marks.prev',
+    'nav-history.marks.toggle',
     'nav-history.presets.effort.down',
     'nav-history.presets.effort.up',
     'nav-history.presets.model-menu',
@@ -182,9 +188,13 @@ test('apply registers the bottom bar, shortcuts and tracking subscriptions', () 
   assert.equal(shortcutLabels['nav-history.presets.slot1'], 'Nav History: shortcut.preset');
   assert.equal(shortcutLabels['nav-history.presets.effort.up'], 'Nav History: shortcut.effortUp');
   assert.equal(shortcutLabels['nav-history.presets.model-menu'], 'Nav History: shortcut.modelMenu');
+  assert.equal(shortcutLabels['nav-history.marks.toggle'], 'Nav History: shortcut.toggle');
+  assert.equal(shortcutLabels['nav-history.marks.next'], 'Nav History: shortcut.next');
+  assert.equal(shortcutLabels['nav-history.marks.prev'], 'Nav History: shortcut.prev');
   for (const shortcut of registeredShortcuts) {
-    if (/^nav-history\.presets\.slot[1-9]$/u.test(shortcut.id)) {
-      // New slots start unbound; Alt+M and the menu digits select them.
+    if (/^nav-history\.presets\.slot[1-9]$/u.test(shortcut.id)
+      || /^nav-history\.marks\.(toggle|next|prev)$/u.test(shortcut.id)) {
+      // New slots and mark commands start unbound.
       assert.deepEqual(shortcut.defaults, {}, `${shortcut.id} must not bring a default chord`);
       continue;
     }
@@ -239,10 +249,10 @@ test('apply registers the bottom bar, shortcuts and tracking subscriptions', () 
   assert.equal(config[1]['data-dsh-nav-history'], 'toolset');
   assert.equal(config[1]['data-view'], 'list');
   const rows = findAll(config, (node) => node[1] && node[1].className === 'dnt-row');
-  assert.equal(rows.length, 2, 'both tools are listed');
+  assert.equal(rows.length, 3, 'all three tools are listed');
   const toolNames = findAll(config, (node) => node[1] && node[1].className === 'dnt-name')
     .map((node) => node[2]);
-  assert.deepEqual(toolNames, ['tool.nav.title', 'tool.presets.title']);
+  assert.deepEqual(toolNames, ['tool.nav.title', 'tool.presets.title', 'tool.marks.title']);
 
   // Without the model-directory service the preset tool reports "unavailable"
   // rather than pretending it can switch models.
@@ -260,7 +270,7 @@ test('apply registers the bottom bar, shortcuts and tracking subscriptions', () 
     config,
     (node) => typeof node[0] === 'function' && node[1] && node[1].onChange && node[1].label,
   );
-  assert.equal(switches.length, 2);
+  assert.equal(switches.length, 3);
   assert.equal(switches[0][1].checked, true);
   switches[1][1].onChange(false);
   assert.equal(JSON.parse(storage.get('dsh.nav-history.tools.v1'))['model-presets'], false);
@@ -270,12 +280,13 @@ test('apply registers the bottom bar, shortcuts and tracking subscriptions', () 
     'switching the preset tool off removes its shortcut commands',
   );
   assert.equal(shortcutRegistry.has('nav-history.presets.model-menu'), false);
+  assert.equal(shortcutRegistry.has('nav-history.marks.next'), true, 'marks stay independent');
   const afterToggle = configSlot.component({ view: 'page' });
   const statusLabels = findAll(
     afterToggle,
     (node) => node[1] && node[1].className === 'dnt-status-text',
   ).map((node) => node[2]);
-  assert.deepEqual(statusLabels, ['tools.status.running', 'tools.status.disabled']);
+  assert.deepEqual(statusLabels, ['tools.status.running', 'tools.status.disabled', 'tools.status.needsConfig']);
 
   // A tool page carries that tool's own settings; the choice row still writes
   // through the navigation controller.
@@ -330,4 +341,16 @@ test('apply registers the bottom bar, shortcuts and tracking subscriptions', () 
   assert.equal(shortcutRegistry.has('nav-history.presets.slot1'), true);
   assert.equal(shortcutRegistry.has('nav-history.presets.effort.up'), true);
   assert.equal(shortcutRegistry.has('nav-history.presets.model-menu'), true);
+
+  // The marks tool owns its own commands and surfaces behind the same gate.
+  const markMenuSlot = registeredSlots.find((item) => item.options.name === 'sidebar.workspaces.session.menu.item');
+  assert.equal(typeof markMenuSlot.component({ sessionId: 's1', useMenuOpenState: () => [false, () => {}] }), 'object');
+  switches[2][1].onChange(false);
+  assert.equal(shortcutRegistry.has('nav-history.marks.next'), false);
+  assert.equal(shortcutRegistry.has('nav-history.marks.prev'), false);
+  assert.equal(shortcutRegistry.has('nav-history.marks.toggle'), false);
+  assert.equal(markMenuSlot.component({ sessionId: 's1', useMenuOpenState: () => [false, () => {}] }), null);
+  switches[2][1].onChange(true);
+  assert.equal(shortcutRegistry.has('nav-history.marks.next'), true);
+  assert.ok(markMenuSlot.component({ sessionId: 's1', useMenuOpenState: () => [false, () => {}] }));
 });

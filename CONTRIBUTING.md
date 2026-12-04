@@ -31,6 +31,7 @@ src/
   shortcuts.js  快捷键注册、鼠标侧键
   view.js       底栏与「导航历史」工具设置页的 React 组件工厂
   model-presets/    常用模型配置：constants / locales / styles / utils / engine（纯逻辑）/ storage / controller / caret / shortcuts / view
+  session-marks/    会话标记：constants / locales / styles / engine（纯逻辑）/ storage / controller / shortcuts / view
   toolset/      工具集：constants / locales / styles / storage / store（开关状态）/ routing（纯逻辑）/ view（列表与工具页）
   apply.js      组装模块并注册进 DSH 上下文
 scripts/build.mjs  零依赖打包：拼装为 window.__ModuleLoader__ 形式的 client.js
@@ -62,3 +63,15 @@ scripts/build.mjs  零依赖打包：拼装为 window.__ModuleLoader__ 形式的
 放在 `locale/en.json` / `locale/zh.json` 的 `meta` 字段（`title`、`description`），不声明 `meta.detail`，让插件详情页直接展示带真实截图的 `README.md`；新增语言或截图资源时同步 `package.json` 的 `exports`、`files` 与 `screenshots.json`。`npm test` 里的 `package-manifest` 用例会校验这些文件、图标尺寸与 `engines.dsh` 声明。
 
 `client.js` 是生成产物（不要手改）；DSH 客户端加载器只接受单个普通脚本，所以构建脚本把 `src/` 下的 ES 模块按依赖顺序内联进 loader factory，再交给 `createClientModule(React)`。
+
+## 发布
+
+发布走 GitHub Actions 的 **npm Trusted Publishing（OIDC）**，不需要 npm token：
+
+1. 改 `package.json` 与 `src/constants.js` 的版本号，更新 README/CHANGELOG；
+2. `npm test` 通过后提交并推送 `main`；
+3. 在 npm 包设置页 `<https://www.npmjs.com/package/dsh-nav-history/access>` 的 **Trusted Publisher** 中确认已配置 GitHub Actions：`AhaCrazy` / `dsh-nav-history` / `publish.yml`，并允许 **`npm publish`**；
+4. 打并推送版本 tag（如 `v1.1.0`），`Publish` workflow 会运行测试并发布，生成 provenance；
+5. 用 `npm view dsh-nav-history version` 验证。
+
+Trusted Publisher 配置创建后必须在 2 天内完成首次发布；工作流文件是 `.github/workflows/publish.yml`。

@@ -41,6 +41,7 @@ function makeSnapshotStore(initial) {
 function makeContext(initial) {
   const selectionState = { panelId: null, sessionId: 's1' };
   const selections = [];
+  const openedSessions = [];
   const composerFocuses = [];
   const registeredSlots = [];
   const registeredShortcuts = [];
@@ -129,11 +130,21 @@ function makeContext(initial) {
         getSnapshot: () => ({ sessionId: selectionState.sessionId }),
         subscribe: () => () => {},
       },
-      openSession() {},
+      openSession(id) { openedSessions.push(id); },
     },
     sessions: {
       subagentAddress: () => undefined,
-      list: { getSnapshot: () => ({ byId: {} }), subscribe: () => () => {} },
+      list: {
+        getSnapshot: () => ({
+          ids: ['s1', 's2', 's3'],
+          byId: {
+            s1: { displayTitle: 'Session One', cwd: 'C:/one' },
+            s2: { displayTitle: 'Session Two', cwd: 'C:/two' },
+            s3: { displayTitle: 'Session Three', cwd: 'C:/three' },
+          },
+        }),
+        subscribe: () => () => {},
+      },
       scope: () => ({
         get: (name) => (name === 'conversation'
           ? { input: { for: () => ({ focus: () => composerFocuses.push('focus') }) } }
@@ -148,7 +159,7 @@ function makeContext(initial) {
   services.layout = ctx.layout;
   services.modelDirectories = { directoryFor: () => directory };
 
-  return { ctx, selections, composerFocuses, registeredSlots, registeredShortcuts, effectLabels, store, shortcutEdits, shortcutRecordings, shortcutRows };
+  return { ctx, selections, openedSessions, selectionState, composerFocuses, registeredSlots, registeredShortcuts, effectLabels, store, shortcutEdits, shortcutRecordings, shortcutRows };
 }
 
 function applyBundle(initial) {
@@ -175,10 +186,15 @@ test('the bundle registers both capabilities and the preset surfaces', () => {
     'plugins.bundle.config',
     'shell.bottom',
     'shell.overlay',
+    'shell.overlay',
+    'sidebar.session.row.trailing',
+    'sidebar.workspaces.session.menu.item',
+    'sidebar.workspaces.session.row.action',
   ]);
   assert.ok(harness.effectLabels.includes('nav-history: tracking'));
   assert.ok(harness.effectLabels.includes('nav-history: model presets binding'));
   assert.ok(harness.effectLabels.includes('nav-history: model-presets dictionaries'));
+  assert.ok(harness.effectLabels.includes('nav-history: session-marks dictionaries'));
 });
 
 /** Desktop bridge validation: every segment starts with a letter. */
@@ -645,4 +661,55 @@ test('the tool settings page renders reorder and shortcut controls', () => {
   const edit = harness.shortcutEdits[harness.shortcutEdits.length - 1];
   assert.deepEqual(edit.edit, { type: 'set', id: 'nav-history.presets.slot1', binding: null });
   assert.equal(edit.revision, 'rev-1');
+});
+
+test('session marks toggle in the row and menu, cycle with shortcuts, and list in settings', async () => {
+  resetStorage();
+  const harness = applyBundle();
+
+  const menuSlot = harness.registeredSlots.find((item) => item.options.name === 'sidebar.workspaces.session.menu.item');
+  const menuTree = renderComponent(menuSlot.component, {
+    sessionId: 's2',
+    useMenuOpenState: () => [false, () => {}],
+  });
+  assert.equal(menuTree[2], 'menu.mark');
+  menuTree[1].onClick();
+  assert.deepEqual(JSON.parse(storage.get('dsh.nav-history.marks.v1')).ids, ['s2']);
+
+  const rowSlot = harness.registeredSlots.find((item) => item.options.name === 'sidebar.workspaces.session.row.action');
+  const rowTree = renderComponent(rowSlot.component, { sessionId: 's3' });
+  assert.equal(rowTree[1]['aria-pressed'], 'false');
+  rowTree[1].onClick();
+  assert.deepEqual(JSON.parse(storage.get('dsh.nav-history.marks.v1')).ids, ['s2', 's3']);
+
+  const next = shortcut(harness, 'nav-history.marks.next');
+  const prev = shortcut(harness, 'nav-history.marks.prev');
+  harness.selectionState.sessionId = 's1';
+  next.resolve({ region: 'page' }).run();
+  assert.deepEqual(harness.openedSessions, ['s2'], 'from an unmarked session, next opens the first mark');
+  harness.selectionState.sessionId = 's2';
+  harness.openedSessions.length = 0;
+  next.resolve({ region: 'page' }).run();
+  assert.deepEqual(harness.openedSessions, ['s3']);
+  harness.selectionState.sessionId = 's3';
+  prev.resolve({ region: 'page' }).run();
+  assert.deepEqual(harness.openedSessions, ['s3', 's2']);
+
+  harness.selectionState.sessionId = 's1';
+  const config = harness.registeredSlots.find((item) => item.options.name === 'plugins.bundle.config');
+  const page = config.component({ view: 'page', initialView: { kind: 'tool', id: 'session-marks' } });
+  assert.equal(page[1]['data-view'], 'tool');
+  const settingsNode = findAll(
+    page,
+    (node) => typeof node[0] === 'function' && node[1] && node[1].toolId === 'session-marks',
+  )[0];
+  assert.ok(settingsNode, 'the session-marks tool page renders');
+  const settings = renderNode(settingsNode);
+  const markedRows = findAll(settings, (node) => Array.isArray(node) && node[1] && node[1]['data-session-mark']);
+  assert.deepEqual(markedRows.map((node) => node[1]['data-session-mark']), ['s2', 's3']);
+
+  const markCurrent = findAll(settings, (node) => Array.isArray(node) && node[1] && node[1].className === 'dmp-primary')[0];
+  assert.equal(markCurrent[2], 'config.markCurrent');
+  markCurrent[1].onClick();
+  assert.deepEqual(JSON.parse(storage.get('dsh.nav-history.marks.v1')).ids, ['s2', 's3', 's1']);
 });
