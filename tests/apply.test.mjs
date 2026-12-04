@@ -180,7 +180,7 @@ test('apply registers the bottom bar, shortcuts and tracking subscriptions', () 
   assert.ok(ctx.slots.injected.includes('sidebar.workspaces.session.row.action'));
   assert.ok(ctx.slots.injected.includes('sidebar.session.row.trailing'));
   assert.ok(ctx.slots.injected.includes('contextMenu.icon'));
-  assert.equal(registeredSlots.length, 10);
+  assert.equal(registeredSlots.length, 9);
   const markIconSlot = registeredSlots.find((item) => item.options.name === 'contextMenu.icon');
   assert.equal(markIconSlot.options.key, 'nav-history.session-mark');
   const barSlot = registeredSlots.find((item) => item.options.name === 'shell.bottom');

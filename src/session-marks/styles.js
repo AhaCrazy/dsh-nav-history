@@ -144,20 +144,13 @@ const SM_CSS = `
     line-height: 15px;
     text-align: center;
   }
-  .smk-picker-backdrop {
-    position: fixed;
-    inset: 0;
+  .smk-attn-panel {
+    position: absolute;
+    left: 0;
+    bottom: 36px;
     z-index: 2300;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    padding: 24px;
-    background: rgba(0, 0, 0, 0.16);
-    pointer-events: auto;
-  }
-  .smk-picker {
-    width: min(420px, 80vw);
-    max-height: min(420px, 60vh);
+    width: min(340px, 80vw);
+    max-height: min(400px, 60vh);
     display: flex;
     flex-direction: column;
     overflow: hidden;
@@ -171,7 +164,7 @@ const SM_CSS = `
     align-items: baseline;
     justify-content: space-between;
     gap: 8px;
-    padding: 12px 14px 8px;
+    padding: 10px 12px 7px;
   }
   .smk-picker-title {
     font-size: 13px;
@@ -184,6 +177,7 @@ const SM_CSS = `
   }
   .smk-picker-list {
     min-height: 0;
+    max-height: min(340px, 48vh);
     overflow: auto;
     padding: 0 6px 6px;
   }

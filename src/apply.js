@@ -47,7 +47,6 @@ import {
   createSessionAttentionHud,
   createSessionMarkIndicator,
   createSessionMarkMenuIcon,
-  createSessionMarkPicker,
   createSessionMarkRowButton,
   createSessionMarksSettings,
   createSessionMarkToast,
@@ -215,7 +214,6 @@ export function createClientModule(React) {
     const MarkIndicator = createToolGate(React, createSessionMarkIndicator(React, marks, marksT), marksGate);
     const MarkToast = createToolGate(React, createSessionMarkToast(React, marks), marksGate);
     const MarkAttentionHud = createToolGate(React, createSessionAttentionHud(React, marks, marksT), marksGate);
-    const MarkPicker = createToolGate(React, createSessionMarkPicker(React, marks, marksT), marksGate);
 
     const tools = [
       {
@@ -418,13 +416,6 @@ export function createClientModule(React) {
         'shell.overlay',
         { id: 'nav-history.session-marks.attention', locale: SM_NS },
         MarkAttentionHud,
-      ),
-    ));
-    keep(ctx.slots.inject('shell.overlay', () =>
-      registerIntoSlot(
-        'shell.overlay',
-        { id: 'nav-history.session-marks.picker', locale: SM_NS },
-        MarkPicker,
       ),
     ));
     keep(ctx.slots.inject('contextMenu.icon', () =>

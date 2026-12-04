@@ -6856,20 +6856,13 @@ window.__ModuleLoader__.load({
       line-height: 15px;
       text-align: center;
     }
-    .smk-picker-backdrop {
-      position: fixed;
-      inset: 0;
+    .smk-attn-panel {
+      position: absolute;
+      left: 0;
+      bottom: 36px;
       z-index: 2300;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      padding: 24px;
-      background: rgba(0, 0, 0, 0.16);
-      pointer-events: auto;
-    }
-    .smk-picker {
-      width: min(420px, 80vw);
-      max-height: min(420px, 60vh);
+      width: min(340px, 80vw);
+      max-height: min(400px, 60vh);
       display: flex;
       flex-direction: column;
       overflow: hidden;
@@ -6883,7 +6876,7 @@ window.__ModuleLoader__.load({
       align-items: baseline;
       justify-content: space-between;
       gap: 8px;
-      padding: 12px 14px 8px;
+      padding: 10px 12px 7px;
     }
     .smk-picker-title {
       font-size: 13px;
@@ -6896,6 +6889,7 @@ window.__ModuleLoader__.load({
     }
     .smk-picker-list {
       min-height: 0;
+      max-height: min(340px, 48vh);
       overflow: auto;
       padding: 0 6px 6px;
     }
@@ -7871,108 +7865,17 @@ window.__ModuleLoader__.load({
     };
   }
 
-  /** Keyboard-driven chooser for marked sessions; nothing opens until Enter. */
-  function createSessionMarkPicker(React, controller, t) {
-    const h = React.createElement;
-
-    return function SessionMarkPicker() {
-      const [, bump] = React.useState(0);
-      const rootRef = React.useRef(null);
-      React.useEffect(() => controller.subscribe(() => bump((value) => value + 1)), []);
-      const picker = controller.getMarkPicker();
-
-      React.useEffect(() => {
-        if (!picker) return undefined;
-        const dom = typeof document !== 'undefined' ? document : null;
-        if (dom === null || typeof dom.addEventListener !== 'function') return undefined;
-        const onKeyDown = (event) => {
-          if (!event || event.defaultPrevented || event.isComposing) return;
-          const plain = !event.ctrlKey && !event.altKey && !event.metaKey;
-          if (event.key === 'Escape') {
-            event.preventDefault();
-            event.stopPropagation();
-            controller.closeMarkPicker();
-            return;
-          }
-          if (event.key === 'ArrowUp') {
-            event.preventDefault();
-            event.stopPropagation();
-            controller.moveMarkPicker(-1);
-            return;
-          }
-          if (event.key === 'ArrowDown') {
-            event.preventDefault();
-            event.stopPropagation();
-            controller.moveMarkPicker(1);
-            return;
-          }
-          if (!plain) return;
-          if (event.key === 'Enter') {
-            event.preventDefault();
-            event.stopPropagation();
-            controller.confirmMarkPicker();
-          }
-        };
-        dom.addEventListener('keydown', onKeyDown, true);
-        return () => dom.removeEventListener('keydown', onKeyDown, true);
-      }, [picker ? `${picker.index}:${picker.items.length}` : 'closed']);
-
-      if (!picker) return null;
-      const close = () => controller.closeMarkPicker();
-      return h('div', {
-        className: 'smk-picker-backdrop',
-        onPointerDown: (event) => {
-          if (event && event.target === event.currentTarget) close();
-        },
-      }, h('div', {
-        ref: rootRef,
-        className: 'smk-picker',
-        role: 'dialog',
-        'aria-modal': 'true',
-        'aria-label': t('picker.title'),
-        'data-dsh-nav-history': 'session-mark-picker',
-      }, [
-        h('div', { key: 'head', className: 'smk-picker-head' }, [
-          h('span', { key: 'title', className: 'smk-picker-title' }, t('picker.title')),
-          h('span', { key: 'count', className: 'smk-picker-count' }, `${picker.index + 1}/${picker.items.length}`),
-        ]),
-        h('div', { key: 'list', className: 'smk-picker-list', role: 'listbox' }, picker.items.map((entry, index) => h('button', {
-          key: entry.sessionId,
-          type: 'button',
-          role: 'option',
-          'aria-selected': index === picker.index ? 'true' : 'false',
-          className: `smk-picker-item${index === picker.index ? ' smk-picker-item-active' : ''}`,
-          onPointerDown: (event) => {
-            if (event && typeof event.preventDefault === 'function') event.preventDefault();
-          },
-          onClick: () => controller.confirmMarkPicker(index),
-        }, [
-          h('span', { key: 'badge', className: 'smk-picker-badge' }, String(index + 1)),
-          h('span', { key: 'title', className: 'smk-picker-item-title' }, entry.title || entry.sessionId),
-          entry.marked ? h('span', {
-            key: 'marked',
-            className: 'smk-picker-mark',
-            title: t('picker.marked'),
-          }, '⚑') : null,
-          entry.completed ? h('span', {
-            key: 'done',
-            className: 'smk-picker-done',
-            title: t('picker.completed'),
-          }) : null,
-        ]))),
-        h('div', { key: 'hint', className: 'smk-picker-hint' }, t('picker.hint')),
-      ]));
-    };
-  }
-
-  /** Compact attention dock: opens the unified detail list. */
+  /** Compact attention dock: the unified detail list expands above it. */
   function createSessionAttentionHud(React, controller, t) {
     const h = React.createElement;
 
     return function SessionAttentionHud() {
       const [, bump] = React.useState(0);
       const [left, setLeft] = React.useState(12);
+      const rootRef = React.useRef(null);
       React.useEffect(() => controller.subscribe(() => bump((value) => value + 1)), []);
+      const picker = controller.getMarkPicker();
+      const open = picker !== null;
 
       React.useEffect(() => {
         const dom = typeof document !== 'undefined' ? document : null;
@@ -8012,34 +7915,125 @@ window.__ModuleLoader__.load({
         };
       }, []);
 
+      React.useEffect(() => {
+        if (!open) return undefined;
+        const dom = typeof document !== 'undefined' ? document : null;
+        if (dom === null || typeof dom.addEventListener !== 'function') return undefined;
+        const onPointerDown = (event) => {
+          const root = rootRef.current;
+          const target = event && event.target;
+          if (root && target && typeof root.contains === 'function' && root.contains(target)) return;
+          controller.closeMarkPicker();
+        };
+        dom.addEventListener('pointerdown', onPointerDown, true);
+        return () => dom.removeEventListener('pointerdown', onPointerDown, true);
+      }, [open]);
+
+      React.useEffect(() => {
+        if (!picker) return undefined;
+        const dom = typeof document !== 'undefined' ? document : null;
+        if (dom === null || typeof dom.addEventListener !== 'function') return undefined;
+        const onKeyDown = (event) => {
+          if (!event || event.defaultPrevented || event.isComposing) return;
+          const plain = !event.ctrlKey && !event.altKey && !event.metaKey;
+          if (event.key === 'Escape') {
+            event.preventDefault();
+            event.stopPropagation();
+            controller.closeMarkPicker();
+            return;
+          }
+          if (event.key === 'ArrowUp') {
+            event.preventDefault();
+            event.stopPropagation();
+            controller.moveMarkPicker(-1);
+            return;
+          }
+          if (event.key === 'ArrowDown') {
+            event.preventDefault();
+            event.stopPropagation();
+            controller.moveMarkPicker(1);
+            return;
+          }
+          if (plain && event.key === 'Enter') {
+            event.preventDefault();
+            event.stopPropagation();
+            controller.confirmMarkPicker();
+          }
+        };
+        dom.addEventListener('keydown', onKeyDown, true);
+        return () => dom.removeEventListener('keydown', onKeyDown, true);
+      }, [picker ? `${picker.index}:${picker.items.length}` : 'closed']);
+
       const entries = controller.attentionEntries();
       if (entries.length === 0) return null;
       return h('div', {
+        ref: rootRef,
         className: 'smk-attn',
         style: { left: `${left}px` },
         'data-dsh-nav-history': 'attention-hud',
-      }, h('button', {
-        type: 'button',
-        className: 'smk-attn-toggle',
-        title: t('attn.title'),
-        'aria-label': t('attn.title'),
-        onClick: () => controller.openMarkPicker(),
       }, [
-        h('svg', {
-          key: 'icon',
-          viewBox: '0 0 16 16',
-          width: 15,
-          height: 15,
-          fill: 'none',
-          'aria-hidden': 'true',
-        }, h('path', {
-          d: 'M4 2.6h8v10.8L8 10.7l-4 2.7V2.6Z',
-          stroke: 'currentColor',
-          strokeWidth: 1.4,
-          strokeLinejoin: 'round',
-        })),
-        h('span', { key: 'count', className: 'smk-attn-count' }, String(entries.length)),
-      ]));
+        h('button', {
+          key: 'toggle',
+          type: 'button',
+          className: 'smk-attn-toggle',
+          title: t('attn.title'),
+          'aria-label': t('attn.title'),
+          'aria-expanded': open ? 'true' : 'false',
+          onClick: () => (open ? controller.closeMarkPicker() : controller.openMarkPicker()),
+        }, [
+          h('svg', {
+            key: 'icon',
+            viewBox: '0 0 16 16',
+            width: 15,
+            height: 15,
+            fill: 'none',
+            'aria-hidden': 'true',
+          }, h('path', {
+            d: 'M4 2.6h8v10.8L8 10.7l-4 2.7V2.6Z',
+            stroke: 'currentColor',
+            strokeWidth: 1.4,
+            strokeLinejoin: 'round',
+          })),
+          h('span', { key: 'count', className: 'smk-attn-count' }, String(entries.length)),
+        ]),
+        open ? h('div', {
+          key: 'panel',
+          className: 'smk-attn-panel',
+          role: 'dialog',
+          'aria-label': t('picker.title'),
+          'data-dsh-nav-history': 'attention-list',
+        }, [
+          h('div', { key: 'head', className: 'smk-picker-head' }, [
+            h('span', { key: 'title', className: 'smk-picker-title' }, t('picker.title')),
+            h('span', { key: 'count', className: 'smk-picker-count' }, `${picker.index + 1}/${picker.items.length}`),
+          ]),
+          h('div', { key: 'list', className: 'smk-picker-list', role: 'listbox' }, picker.items.map((entry, index) => h('button', {
+            key: entry.sessionId,
+            type: 'button',
+            role: 'option',
+            'aria-selected': index === picker.index ? 'true' : 'false',
+            className: `smk-picker-item${index === picker.index ? ' smk-picker-item-active' : ''}`,
+            onPointerDown: (event) => {
+              if (event && typeof event.preventDefault === 'function') event.preventDefault();
+            },
+            onClick: () => controller.confirmMarkPicker(index),
+          }, [
+            h('span', { key: 'badge', className: 'smk-picker-badge' }, String(index + 1)),
+            h('span', { key: 'title', className: 'smk-picker-item-title' }, entry.title || entry.sessionId),
+            entry.marked ? h('span', {
+              key: 'marked',
+              className: 'smk-picker-mark',
+              title: t('picker.marked'),
+            }, '⚑') : null,
+            entry.completed ? h('span', {
+              key: 'done',
+              className: 'smk-picker-done',
+              title: t('picker.completed'),
+            }) : null,
+          ]))),
+          h('div', { key: 'hint', className: 'smk-picker-hint' }, t('picker.hint')),
+        ]) : null,
+      ]);
     };
   }
 
@@ -8193,7 +8187,6 @@ window.__ModuleLoader__.load({
       const MarkIndicator = createToolGate(React, createSessionMarkIndicator(React, marks, marksT), marksGate);
       const MarkToast = createToolGate(React, createSessionMarkToast(React, marks), marksGate);
       const MarkAttentionHud = createToolGate(React, createSessionAttentionHud(React, marks, marksT), marksGate);
-      const MarkPicker = createToolGate(React, createSessionMarkPicker(React, marks, marksT), marksGate);
 
       const tools = [
         {
@@ -8396,13 +8389,6 @@ window.__ModuleLoader__.load({
           'shell.overlay',
           { id: 'nav-history.session-marks.attention', locale: SM_NS },
           MarkAttentionHud,
-        ),
-      ));
-      keep(ctx.slots.inject('shell.overlay', () =>
-        registerIntoSlot(
-          'shell.overlay',
-          { id: 'nav-history.session-marks.picker', locale: SM_NS },
-          MarkPicker,
         ),
       ));
       keep(ctx.slots.inject('contextMenu.icon', () =>

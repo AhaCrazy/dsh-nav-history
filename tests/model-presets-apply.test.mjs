@@ -228,7 +228,6 @@ test('the bundle registers all three capabilities and the preset surfaces', () =
     'shell.overlay',
     'shell.overlay',
     'shell.overlay',
-    'shell.overlay',
     'sidebar.session.row.trailing',
     'sidebar.workspaces.session.row.action',
   ]);
@@ -732,10 +731,10 @@ test('session marks toggle from the native session menu and row, cycle with shor
   const firstPicker = harness.bundleWindow.__dshNavHistory.marks.picker();
   assert.deepEqual(firstPicker.items.map((item) => item.sessionId), ['s2', 's3']);
   assert.equal(firstPicker.index, 0, 'from an unmarked session, next highlights the first mark');
-  const pickerSlot = harness.registeredSlots.find((item) => item.options.id === 'nav-history.session-marks.picker');
-  const pickerTree = renderComponent(pickerSlot.component, {});
-  const pickerDialog = findAll(pickerTree, (node) => Array.isArray(node) && node[1] && node[1]['data-dsh-nav-history'] === 'session-mark-picker')[0];
-  assert.ok(pickerDialog, 'the picker overlay renders');
+  const hudSlot = harness.registeredSlots.find((item) => item.options.id === 'nav-history.session-marks.attention');
+  const hudTree = renderComponent(hudSlot.component, {});
+  const detailPanel = findAll(hudTree, (node) => Array.isArray(node) && node[1] && node[1]['data-dsh-nav-history'] === 'attention-list')[0];
+  assert.ok(detailPanel, 'the picker list expands inside the attention dock');
   harness.bundleWindow.__dshNavHistory.marks.pickerMove(1);
   assert.equal(harness.bundleWindow.__dshNavHistory.marks.picker().index, 1);
   harness.bundleWindow.__dshNavHistory.marks.pickerConfirm();
