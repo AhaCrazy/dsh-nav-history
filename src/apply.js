@@ -465,6 +465,14 @@ export function createClientModule(React) {
       } catch (error) {
         console.warn('[nav-history] session labels unavailable:', error);
       }
+      try {
+        const workspaces = ctx.get && ctx.get('workspaces');
+        if (workspaces && workspaces.list && typeof workspaces.list.subscribe === 'function') {
+          disposers.push(workspaces.list.subscribe(() => marks.refresh()));
+        }
+      } catch (error) {
+        console.warn('[nav-history] workspace tracking unavailable:', error);
+      }
       disposers.push(installGated(navGate, () => installSequence([
         () => installMouseButtons(controller),
         () => installRepeatNavigation(ctx),

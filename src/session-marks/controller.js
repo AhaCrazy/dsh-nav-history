@@ -61,6 +61,21 @@ function createSessionMarks(options) {
     }
   }
 
+  /** Registry-global archived sessions; marks stay stored but are not shown. */
+  function archivedSessionIds() {
+    const workspaces = service('workspaces');
+    if (!workspaces || !workspaces.list || typeof workspaces.list.getSnapshot !== 'function') {
+      return new Set();
+    }
+    try {
+      const snapshot = workspaces.list.getSnapshot();
+      const ids = snapshot && Array.isArray(snapshot.archivedSessionIds) ? snapshot.archivedSessionIds : [];
+      return new Set(ids);
+    } catch (error) {
+      return new Set();
+    }
+  }
+
   function currentSessionId() {
     const workspace = service('uiWorkspace');
     if (!workspace || !workspace.selection || typeof workspace.selection.getSnapshot !== 'function') return null;
@@ -179,11 +194,12 @@ function createSessionMarks(options) {
       : []);
     const candidates = new Set([...markedIds, ...completedIds, ...runningIds]);
     if (candidates.size === 0) return [];
+    const archived = archivedSessionIds();
     const order = workspaceSessionOrder(ctx);
     const ordered = [];
     const seen = new Set();
     const add = (sessionId) => {
-      if (!candidates.has(sessionId) || seen.has(sessionId)) return;
+      if (!candidates.has(sessionId) || seen.has(sessionId) || archived.has(sessionId)) return;
       seen.add(sessionId);
       ordered.push({
         sessionId,

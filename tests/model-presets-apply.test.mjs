@@ -65,9 +65,15 @@ function makeContext(initial) {
   const shortcutRows = [];
   const statusListeners = new Set();
   let statuses = new Map();
+  const workspaceListeners = new Set();
+  let archivedSessionIds = [];
   const setStatuses = (next) => {
     statuses = next;
     for (const listener of Array.from(statusListeners)) listener();
+  };
+  const setArchived = (next) => {
+    archivedSessionIds = Array.isArray(next) ? [...next] : [];
+    for (const listener of Array.from(workspaceListeners)) listener();
   };
   const ctx = {
     effect(callback, label) {
@@ -182,9 +188,12 @@ function makeContext(initial) {
         getSnapshot: () => ({
           items: [{ workspaceId: 'w1', sessionIds: ['s1', 's2', 's3'] }],
           pinnedSessionIds: [],
-          archivedSessionIds: [],
+          archivedSessionIds,
         }),
-        subscribe: () => () => {},
+        subscribe: (listener) => {
+          workspaceListeners.add(listener);
+          return () => workspaceListeners.delete(listener);
+        },
       },
     },
   };
@@ -197,7 +206,7 @@ function makeContext(initial) {
   services.layout = ctx.layout;
   services.modelDirectories = { directoryFor: () => directory };
 
-  return { ctx, selections, openedSessions, selectionState, composerFocuses, registeredSlots, registeredShortcuts, contextMenuContributions, effectLabels, store, shortcutEdits, shortcutRecordings, shortcutRows, setStatuses };
+  return { ctx, selections, openedSessions, selectionState, composerFocuses, registeredSlots, registeredShortcuts, contextMenuContributions, effectLabels, store, shortcutEdits, shortcutRecordings, shortcutRows, setStatuses, setArchived };
 }
 
 function applyBundle(initial) {
@@ -956,4 +965,30 @@ test('attention list follows the rendered sidebar row order', () => {
   } finally {
     documentStub.setSessionRows([]);
   }
+});
+
+test('attention list hides archived sessions but keeps their marks', () => {
+  resetStorage();
+  const harness = applyBundle();
+  const contribution = harness.contextMenuContributions.find((item) => item.id === 'nav-history.session-mark');
+  contribution.resolve({ sessionId: 's2' })[0].run();
+  harness.setStatuses(new Map([
+    ['s2', { completionUnread: true }],
+    ['s3', { completionUnread: true }],
+  ]));
+  harness.setArchived(['s2']);
+  shortcut(harness, 'nav-history.marks.attention').resolve({ region: 'page' }).run();
+  assert.deepEqual(
+    harness.bundleWindow.__dshNavHistory.marks.picker().items.map((item) => item.sessionId),
+    ['s3'],
+    'an archived marked/completed session is hidden',
+  );
+  assert.deepEqual(JSON.parse(storage.get('dsh.nav-history.marks.v1')).ids, ['s2'], 'the mark itself is retained');
+
+  harness.setArchived([]);
+  assert.deepEqual(
+    harness.bundleWindow.__dshNavHistory.marks.picker().items.map((item) => item.sessionId),
+    ['s2', 's3'],
+    'unarchiving restores the session immediately',
+  );
 });

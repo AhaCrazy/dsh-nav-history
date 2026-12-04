@@ -6674,7 +6674,7 @@ window.__ModuleLoader__.load({
     'row.unmark': '取消标记会话',
     'row.marked': '已标记会话',
 
-    'config.hint': '在侧栏会话行的「…」菜单或悬停旗帜上标记会话。标记跳转命令和 Alt+~ 都会打开同一个「关注会话」详情列表：按工作区实际顺序列出已标记会话，并可在列表顶部勾选是否额外包含「进行中」和「已完成」的会话；用 ↑↓ 选择、1–9 直接打开对应行、Enter 打开、Esc 取消，确认前不会切换会话，也不会清掉其它会话的完成标记。标记当前会话默认 Ctrl+Alt+M，可在工具页或「设置 → 通用 → 快捷键」中搜索「会话标记」修改。',
+    'config.hint': '在侧栏会话行的「…」菜单或悬停旗帜上标记会话。标记跳转命令和 Alt+~ 都会打开同一个「关注会话」详情列表：按实际显示顺序列出已标记会话（已归档会话不显示），并可在列表顶部勾选是否额外包含「进行中」和「已完成」的会话；用 ↑↓ 选择、1–9 直接打开对应行、Enter 打开、Esc 取消，确认前不会切换会话，也不会清掉其它会话的完成标记。标记当前会话默认 Ctrl+Alt+M，可在工具页或「设置 → 通用 → 快捷键」中搜索「会话标记」修改。',
     'config.includeSubagents': '包含主会话之外的会话',
     'config.includeSubagentsHint': '关闭时只统计主会话的完成状态；开启后子会话 / 成员会话在后台完成时也会进入关注角标。',
     'config.showRowButton': '在会话行悬停时显示标记按钮',
@@ -6742,7 +6742,7 @@ window.__ModuleLoader__.load({
     'row.unmark': 'Unmark session',
     'row.marked': 'Marked session',
 
-    'config.hint': 'Mark sessions from the sidebar row menu or hover flag. The mark-jump commands and Alt+~ open the same attention detail list: marked sessions in actual workspace order, with checkboxes to also include running and completed sessions; use ↑↓ to choose, 1–9 to open a numbered row, Enter to open, Esc to cancel. Nothing switches or clears another session’s completion marker until you confirm. Marking the current session defaults to Ctrl+Alt+M and can be changed here or under Settings → General → Shortcuts by searching “Session marks”.',
+    'config.hint': 'Mark sessions from the sidebar row menu or hover flag. The mark-jump commands and Alt+~ open the same attention detail list: marked sessions in actual display order (archived sessions are hidden), with checkboxes to also include running and completed sessions; use ↑↓ to choose, 1–9 to open a numbered row, Enter to open, Esc to cancel. Nothing switches or clears another session’s completion marker until you confirm. Marking the current session defaults to Ctrl+Alt+M and can be changed here or under Settings → General → Shortcuts by searching “Session marks”.',
     'config.includeSubagents': 'Include sessions other than the main session',
     'config.includeSubagentsHint': 'Off: only main sessions count as completed. On: subagent / team-member sessions also enter the attention dock when they finish in the background.',
     'config.showRowButton': 'Show the mark button when hovering a session row',
@@ -7166,6 +7166,21 @@ window.__ModuleLoader__.load({
       }
     }
 
+    /** Registry-global archived sessions; marks stay stored but are not shown. */
+    function archivedSessionIds() {
+      const workspaces = service('workspaces');
+      if (!workspaces || !workspaces.list || typeof workspaces.list.getSnapshot !== 'function') {
+        return new Set();
+      }
+      try {
+        const snapshot = workspaces.list.getSnapshot();
+        const ids = snapshot && Array.isArray(snapshot.archivedSessionIds) ? snapshot.archivedSessionIds : [];
+        return new Set(ids);
+      } catch (error) {
+        return new Set();
+      }
+    }
+
     function currentSessionId() {
       const workspace = service('uiWorkspace');
       if (!workspace || !workspace.selection || typeof workspace.selection.getSnapshot !== 'function') return null;
@@ -7284,11 +7299,12 @@ window.__ModuleLoader__.load({
         : []);
       const candidates = new Set([...markedIds, ...completedIds, ...runningIds]);
       if (candidates.size === 0) return [];
+      const archived = archivedSessionIds();
       const order = workspaceSessionOrder(ctx);
       const ordered = [];
       const seen = new Set();
       const add = (sessionId) => {
-        if (!candidates.has(sessionId) || seen.has(sessionId)) return;
+        if (!candidates.has(sessionId) || seen.has(sessionId) || archived.has(sessionId)) return;
         seen.add(sessionId);
         ordered.push({
           sessionId,
@@ -8721,6 +8737,14 @@ window.__ModuleLoader__.load({
           }
         } catch (error) {
           console.warn('[nav-history] session labels unavailable:', error);
+        }
+        try {
+          const workspaces = ctx.get && ctx.get('workspaces');
+          if (workspaces && workspaces.list && typeof workspaces.list.subscribe === 'function') {
+            disposers.push(workspaces.list.subscribe(() => marks.refresh()));
+          }
+        } catch (error) {
+          console.warn('[nav-history] workspace tracking unavailable:', error);
         }
         disposers.push(installGated(navGate, () => installSequence([
           () => installMouseButtons(controller),
