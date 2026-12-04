@@ -604,8 +604,9 @@ export function createClientModule(React) {
               const sessionId = marks.currentSessionId();
               return sessionId === null ? false : marks.toggle(sessionId);
             },
-            next: () => marks.openMarkPicker(1),
-            prev: () => marks.openMarkPicker(-1),
+            next: () => marks.openMarkPicker(),
+            prev: () => marks.openMarkPicker(),
+            attention: () => marks.openMarkPicker(),
             picker: () => marks.getMarkPicker(),
             pickerMove: (delta) => marks.moveMarkPicker(delta),
             pickerConfirm: (index) => marks.confirmMarkPicker(index),

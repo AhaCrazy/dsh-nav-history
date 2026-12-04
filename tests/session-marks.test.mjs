@@ -12,6 +12,7 @@ import {
   removeMark,
   toggleMark,
 } from '../src/session-marks/engine.js';
+import { workspaceSessionOrder } from '../src/session-navigation.js';
 
 test('normalizeMarkState keeps unique non-empty ids and caps the list', () => {
   assert.deepEqual(normalizeMarkState(null).ids, []);
@@ -55,4 +56,30 @@ test('nextMarkedId wraps and starts at the first/last mark from an unmarked sess
   assert.equal(nextMarkedId(order, 'other', 1), 's1');
   assert.equal(nextMarkedId(order, 'other', -1), 's3');
   assert.equal(nextMarkedId([], 's1', 1), null);
+});
+
+test('workspaceSessionOrder follows groups, pinned rows and Host fallback', () => {
+  const ctx = {
+    get: (name) => {
+      if (name === 'sessions') {
+        return { list: { getSnapshot: () => ({ ids: ['a', 'b', 'c', 'd'], byId: {} }) } };
+      }
+      if (name === 'workspaces') {
+        return {
+          list: {
+            getSnapshot: () => ({
+              items: [
+                { workspaceId: 'w1', sessionIds: ['c', 'a'] },
+                { workspaceId: 'w2', sessionIds: ['d'] },
+              ],
+              pinnedSessionIds: ['d'],
+              archivedSessionIds: [],
+            }),
+          },
+        };
+      }
+      return undefined;
+    },
+  };
+  assert.deepEqual(workspaceSessionOrder(ctx), ['c', 'a', 'd', 'b']);
 });

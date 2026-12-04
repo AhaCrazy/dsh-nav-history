@@ -30,7 +30,34 @@ function workspaceList(ctx) {
 }
 
 /**
- * Visible session ids in browser order for the workspace holding the current
+ * All workspace sessions in the order the Workspace browser presents them:
+ * Workspace groups in their saved order, pinned rows leading each group, then
+ * the saved row order. Sessions without a workspace place follow the Host list.
+ */
+function workspaceSessionOrder(ctx) {
+  const list = sessionList(ctx);
+  if (!list) return [];
+  const workspaces = workspaceList(ctx);
+  const items = workspaces && Array.isArray(workspaces.items) ? workspaces.items : [];
+  const pinned = workspaces && Array.isArray(workspaces.pinnedSessionIds) ? workspaces.pinnedSessionIds : [];
+  const ordered = [];
+  const seen = new Set();
+  const add = (id) => {
+    if (typeof id !== 'string' || id === '' || seen.has(id)) return;
+    seen.add(id);
+    ordered.push(id);
+  };
+  for (const item of items) {
+    if (!item || !Array.isArray(item.sessionIds)) continue;
+    const members = new Set(item.sessionIds);
+    for (const id of pinned) if (members.has(id)) add(id);
+    for (const id of item.sessionIds) add(id);
+  }
+  for (const id of Array.isArray(list.ids) ? list.ids : []) add(id);
+  return ordered;
+}
+
+/** Visible session ids in browser order for the workspace holding the current
  * session. Pinned rows lead their workspace, then saved order. Archived, blank
  * and subagent rows are skipped because they are not ordinary navigation targets.
  */
@@ -79,4 +106,4 @@ function navigateWorkspaceSession(ctx, direction) {
   return false;
 }
 
-export { navigateWorkspaceSession, sessionOrder };
+export { navigateWorkspaceSession, sessionOrder, workspaceSessionOrder };

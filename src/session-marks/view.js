@@ -409,6 +409,11 @@ function createSessionMarkPicker(React, controller, t) {
       }, [
         h('span', { key: 'badge', className: 'smk-picker-badge' }, String(index + 1)),
         h('span', { key: 'title', className: 'smk-picker-item-title' }, entry.title || entry.sessionId),
+        entry.marked ? h('span', {
+          key: 'marked',
+          className: 'smk-picker-mark',
+          title: t('picker.marked'),
+        }, '⚑') : null,
         entry.completed ? h('span', {
           key: 'done',
           className: 'smk-picker-done',
@@ -420,16 +425,14 @@ function createSessionMarkPicker(React, controller, t) {
   };
 }
 
-/** WC3-style attention dock: unread completions first, then marked sessions. */
+/** Compact attention dock: opens the unified detail list. */
 function createSessionAttentionHud(React, controller, t) {
   const h = React.createElement;
 
   return function SessionAttentionHud() {
     const [, bump] = React.useState(0);
     const [left, setLeft] = React.useState(12);
-    const rootRef = React.useRef(null);
     React.useEffect(() => controller.subscribe(() => bump((value) => value + 1)), []);
-    const open = controller.getAttentionOpen();
 
     React.useEffect(() => {
       const dom = typeof document !== 'undefined' ? document : null;
@@ -469,97 +472,34 @@ function createSessionAttentionHud(React, controller, t) {
       };
     }, []);
 
-    React.useEffect(() => {
-      if (!open) return undefined;
-      const dom = typeof document !== 'undefined' ? document : null;
-      if (dom === null || typeof dom.addEventListener !== 'function') return undefined;
-      const closeOutside = (event) => {
-        const root = rootRef.current;
-        const target = event && event.target;
-        if (root && target && typeof root.contains === 'function' && root.contains(target)) return;
-        controller.setAttentionOpen(false);
-      };
-      const closeOnEscape = (event) => {
-        if (event && event.key === 'Escape') controller.setAttentionOpen(false);
-      };
-      dom.addEventListener('pointerdown', closeOutside, true);
-      dom.addEventListener('keydown', closeOnEscape, true);
-      return () => {
-        dom.removeEventListener('pointerdown', closeOutside, true);
-        dom.removeEventListener('keydown', closeOnEscape, true);
-      };
-    }, [open]);
-
-    const completed = controller.completedEntries();
-    const completedIds = new Set(completed.map((entry) => entry.sessionId));
-    const marked = controller.entries().filter((entry) => !completedIds.has(entry.sessionId));
-    if (completed.length === 0 && marked.length === 0) return null;
-
-    const countText = (key, count) => String(t(key)).replace('{count}', String(count));
-    const item = (entry) => h('button', {
-      key: entry.sessionId,
-      type: 'button',
-      role: 'menuitem',
-      className: 'smk-attn-item',
-      title: entry.title || entry.sessionId,
-      onClick: () => {
-        controller.setAttentionOpen(false);
-        controller.open(entry.sessionId);
-      },
-    }, h('span', { className: 'smk-attn-item-title' }, entry.title || entry.sessionId));
-
-    const sections = [];
-    if (completed.length > 0) {
-      sections.push(h('div', { key: 'completed', className: 'smk-attn-section' }, [
-        h('div', { key: 'head', className: 'smk-attn-heading' }, countText('attn.completed', completed.length)),
-        ...completed.map(item),
-      ]));
-    }
-    if (marked.length > 0) {
-      sections.push(h('div', { key: 'marked', className: 'smk-attn-section' }, [
-        h('div', { key: 'head', className: 'smk-attn-heading' }, countText('attn.marked', marked.length)),
-        ...marked.map(item),
-      ]));
-    }
-
-    const badge = completed.length > 0 ? completed.length : marked.length;
+    const entries = controller.attentionEntries();
+    if (entries.length === 0) return null;
     return h('div', {
-      ref: rootRef,
       className: 'smk-attn',
       style: { left: `${left}px` },
       'data-dsh-nav-history': 'attention-hud',
+    }, h('button', {
+      type: 'button',
+      className: 'smk-attn-toggle',
+      title: t('attn.title'),
+      'aria-label': t('attn.title'),
+      onClick: () => controller.openMarkPicker(),
     }, [
-      h('button', {
-        key: 'toggle',
-        type: 'button',
-        className: 'smk-attn-toggle',
-        title: t('attn.title'),
-        'aria-label': t('attn.title'),
-        'aria-expanded': open ? 'true' : 'false',
-        onClick: () => controller.setAttentionOpen(!open),
-      }, [
-        h('svg', {
-          key: 'icon',
-          viewBox: '0 0 16 16',
-          width: 15,
-          height: 15,
-          fill: 'none',
-          'aria-hidden': 'true',
-        }, h('path', {
-          d: 'M4 2.6h8v10.8L8 10.7l-4 2.7V2.6Z',
-          stroke: 'currentColor',
-          strokeWidth: 1.4,
-          strokeLinejoin: 'round',
-        })),
-        h('span', { key: 'count', className: 'smk-attn-count' }, String(badge)),
-      ]),
-      open ? h('div', {
-        key: 'panel',
-        className: 'smk-attn-panel',
-        role: 'menu',
-        'aria-label': t('attn.title'),
-      }, sections.length > 0 ? sections : h('div', { className: 'smk-attn-empty' }, t('attn.empty'))) : null,
-    ]);
+      h('svg', {
+        key: 'icon',
+        viewBox: '0 0 16 16',
+        width: 15,
+        height: 15,
+        fill: 'none',
+        'aria-hidden': 'true',
+      }, h('path', {
+        d: 'M4 2.6h8v10.8L8 10.7l-4 2.7V2.6Z',
+        stroke: 'currentColor',
+        strokeWidth: 1.4,
+        strokeLinejoin: 'round',
+      })),
+      h('span', { key: 'count', className: 'smk-attn-count' }, String(entries.length)),
+    ]));
   };
 }
 

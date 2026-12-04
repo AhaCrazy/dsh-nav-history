@@ -3,7 +3,8 @@
  * list, resolves titles and the visible session order from the host services,
  * and performs the actual session switch through `uiWorkspace.openSession`.
  */
-import { SM_ATTENTION_HOLD_MS, SM_SHORTCUT_IDS, SM_TOAST_MS } from './constants.js';
+import { SM_SHORTCUT_IDS, SM_TOAST_MS } from './constants.js';
+import { workspaceSessionOrder } from '../session-navigation.js';
 import { loadMarkState, saveMarkState } from './storage.js';
 import {
   addMark,
@@ -24,10 +25,6 @@ function createSessionMarks(options) {
   let toastTimer = null;
   let toastSeq = 0;
   let stopStatus = null;
-  let attentionOpen = false;
-  let attentionTimer = null;
-  let attentionKeyUp = null;
-  let attentionKeyWindow = null;
   let markPicker = null;
 
   const uiSession = (() => {
@@ -139,100 +136,39 @@ function createSessionMarks(options) {
       }));
   }
 
-  /** Completed first, then marked sessions; a marked session that is also completed appears once. */
-  function attentionEntries() {
-    const completed = completedEntries();
-    const completedIds = new Set(completed.map((entry) => entry.sessionId));
-    const marked = entries()
-      .filter((entry) => !completedIds.has(entry.sessionId))
-      .map((entry) => ({ ...entry, reason: 'marked' }));
-    return [...completed, ...marked];
-  }
-
-  /** Jump to the next attention target: unread completions first, then marks. */
-  function cycleAttention() {
-    const order = attentionEntries().map((entry) => entry.sessionId);
-    if (order.length === 0) {
-      notify(t('toast.noAttention'));
-      return false;
-    }
-    const target = nextMarkedId(order, currentSessionId(), 1);
-    return target === null ? false : open(target);
-  }
-
-  function setAttentionOpen(next) {
-    const value = next === true;
-    if (attentionOpen === value) return false;
-    attentionOpen = value;
-    if (value) markPicker = null;
-    publish();
-    return true;
-  }
-
-  function getAttentionOpen() {
-    return attentionOpen;
-  }
-
-  function openAttention() {
-    if (attentionEntries().length === 0) {
-      notify(t('toast.noAttention'));
-      return false;
-    }
-    setAttentionOpen(true);
-    return true;
-  }
-
-  function clearAttentionGesture() {
-    if (attentionTimer !== null) {
-      clearTimeout(attentionTimer);
-      attentionTimer = null;
-    }
-    if (attentionKeyUp !== null && attentionKeyWindow !== null) {
-      try {
-        attentionKeyWindow.removeEventListener('keyup', attentionKeyUp, true);
-      } catch (error) {
-        /* ignore */
-      }
-    }
-    attentionKeyUp = null;
-    attentionKeyWindow = null;
-  }
-
   /**
-   * DSH dispatches shortcuts on keydown. Defer the jump to keyup and treat a
-   * held chord as "open the attention list" after one second.
+   * Marked sessions plus sessions with an unread completion, in the order the
+   * workspace browser actually presents them. A session that is both appears
+   * once with both flags.
    */
-  function beginAttentionGesture() {
-    if (attentionTimer !== null) return;
-    const win = typeof window !== 'undefined' ? window : null;
-    if (!win || typeof win.addEventListener !== 'function') {
-      cycleAttention();
-      return;
-    }
-    attentionKeyWindow = win;
-    attentionKeyUp = () => {
-      const shortPress = attentionTimer !== null;
-      clearAttentionGesture();
-      if (shortPress) cycleAttention();
+  function attentionEntries() {
+    const markedIds = new Set(state.ids);
+    const completedIds = new Set(completedEntries().map((entry) => entry.sessionId));
+    const candidates = new Set([...markedIds, ...completedIds]);
+    if (candidates.size === 0) return [];
+    const order = workspaceSessionOrder(ctx);
+    const ordered = [];
+    const seen = new Set();
+    const add = (sessionId) => {
+      if (!candidates.has(sessionId) || seen.has(sessionId)) return;
+      seen.add(sessionId);
+      ordered.push({
+        sessionId,
+        title: titleOf(sessionId),
+        cwd: cwdOf(sessionId),
+        marked: markedIds.has(sessionId),
+        completed: completedIds.has(sessionId),
+      });
     };
-    try {
-      win.addEventListener('keyup', attentionKeyUp, true);
-    } catch (error) {
-      cycleAttention();
-      return;
-    }
-    attentionTimer = setTimeout(() => {
-      attentionTimer = null;
-      openAttention();
-    }, SM_ATTENTION_HOLD_MS);
+    for (const sessionId of order) add(sessionId);
+    // Marks or completion rows missing from the workspace projection stay
+    // reachable at the end instead of silently disappearing.
+    for (const sessionId of candidates) add(sessionId);
+    return ordered;
   }
 
   function markPickerItems() {
-    const completed = new Set(completedEntries().map((entry) => entry.sessionId));
-    return entries().map((entry) => ({
-      ...entry,
-      completed: completed.has(entry.sessionId),
-    }));
+    return attentionEntries();
   }
 
   function getMarkPicker() {
@@ -243,21 +179,17 @@ function createSessionMarks(options) {
       return null;
     }
     const index = Math.max(0, Math.min(markPicker.index, items.length - 1));
-    return { index, direction: markPicker.direction, items };
+    return { index, items };
   }
 
-  /** Open the manual chooser for marked sessions without opening any session. */
-  function openMarkPicker(direction) {
+  /** Open the unified attention detail list; no session opens until Enter. */
+  function openMarkPicker() {
     const items = markPickerItems();
     if (items.length === 0) {
-      notify(t('toast.none'));
+      notify(t('toast.noAttention'));
       return false;
     }
-    const order = items.map((item) => item.sessionId);
-    const target = nextMarkedId(order, currentSessionId(), direction);
-    const index = Math.max(0, items.findIndex((item) => item.sessionId === target));
-    markPicker = { index, direction };
-    setAttentionOpen(false);
+    markPicker = { index: 0 };
     publish();
     return true;
   }
@@ -267,7 +199,6 @@ function createSessionMarks(options) {
     if (picker === null) return false;
     const length = picker.items.length;
     markPicker = {
-      ...markPicker,
       index: (picker.index + (delta >= 0 ? 1 : -1) + length) % length,
     };
     publish();
@@ -516,9 +447,7 @@ function createSessionMarks(options) {
   }
 
   function dispose() {
-    clearAttentionGesture();
     markPicker = null;
-    setAttentionOpen(false);
     if (stopStatus !== null) {
       try {
         stopStatus();
@@ -550,11 +479,6 @@ function createSessionMarks(options) {
     showRowButton: () => state.showRowButton !== false,
     open,
     cycle,
-    cycleAttention,
-    beginAttentionGesture,
-    openAttention,
-    getAttentionOpen,
-    setAttentionOpen,
     openMarkPicker,
     getMarkPicker,
     moveMarkPicker,

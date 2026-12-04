@@ -406,7 +406,34 @@ window.__ModuleLoader__.load({
   }
 
   /**
-   * Visible session ids in browser order for the workspace holding the current
+   * All workspace sessions in the order the Workspace browser presents them:
+   * Workspace groups in their saved order, pinned rows leading each group, then
+   * the saved row order. Sessions without a workspace place follow the Host list.
+   */
+  function workspaceSessionOrder(ctx) {
+    const list = sessionList(ctx);
+    if (!list) return [];
+    const workspaces = workspaceList(ctx);
+    const items = workspaces && Array.isArray(workspaces.items) ? workspaces.items : [];
+    const pinned = workspaces && Array.isArray(workspaces.pinnedSessionIds) ? workspaces.pinnedSessionIds : [];
+    const ordered = [];
+    const seen = new Set();
+    const add = (id) => {
+      if (typeof id !== 'string' || id === '' || seen.has(id)) return;
+      seen.add(id);
+      ordered.push(id);
+    };
+    for (const item of items) {
+      if (!item || !Array.isArray(item.sessionIds)) continue;
+      const members = new Set(item.sessionIds);
+      for (const id of pinned) if (members.has(id)) add(id);
+      for (const id of item.sessionIds) add(id);
+    }
+    for (const id of Array.isArray(list.ids) ? list.ids : []) add(id);
+    return ordered;
+  }
+
+  /** Visible session ids in browser order for the workspace holding the current
    * session. Pinned rows lead their workspace, then saved order. Archived, blank
    * and subagent rows are skipped because they are not ordinary navigation targets.
    */
@@ -6439,7 +6466,6 @@ window.__ModuleLoader__.load({
   const SM_PREV_ID = 'nav-history.marks.prev';
   const SM_ATTENTION_ID = 'nav-history.marks.attention';
   const SM_SHORTCUT_IDS = [SM_TOGGLE_ID, SM_NEXT_ID, SM_PREV_ID, SM_ATTENTION_ID];
-  const SM_ATTENTION_HOLD_MS = 1000;
   const SM_REGIONS = ['page', 'editable'];
   const SM_TOAST_MS = 1800;
 
@@ -6566,9 +6592,9 @@ window.__ModuleLoader__.load({
   /** Session-marks copy. Toolset list copy lives in toolset/locales.js. */
   const marksZh = {
     'shortcut.toggle': '会话标记：标记 / 取消标记当前会话',
-    'shortcut.next': '会话标记：选择下一个标记会话（Enter 打开）',
-    'shortcut.prev': '会话标记：选择上一个标记会话（Enter 打开）',
-    'shortcut.attention': '关注：跳到下一个（已完成优先）',
+    'shortcut.next': '会话标记：打开关注列表',
+    'shortcut.prev': '会话标记：打开关注列表',
+    'shortcut.attention': '关注：打开详情列表',
 
     'attn.title': '关注会话',
     'attn.completed': '已完成（{count}）',
@@ -6576,9 +6602,10 @@ window.__ModuleLoader__.load({
     'attn.empty': '没有待关注的会话',
     'attn.open': '打开会话',
 
-    'picker.title': '选择标记会话',
+    'picker.title': '关注会话',
     'picker.hint': '↑↓ 选择 · Enter 打开 · Esc 取消',
     'picker.completed': '有未读完成标记',
+    'picker.marked': '已标记会话',
 
     'menu.mark': '标记会话',
     'menu.unmark': '取消标记',
@@ -6586,13 +6613,13 @@ window.__ModuleLoader__.load({
     'row.unmark': '取消标记会话',
     'row.marked': '已标记会话',
 
-    'config.hint': '在侧栏会话行的「…」菜单或悬停旗帜上标记会话；标记跳转命令会先打开选择框，用 ↑↓ 选择、Enter 打开、Esc 取消，未确认前不会切换会话，也不会清掉其它会话的完成标记。后台跑完的会话会出现在左下角关注角标里；Alt+~ 短按抬手时跳转、长按 1 秒展开列表；标记当前会话默认 Ctrl+Alt+M，可在工具页或「设置 → 通用 → 快捷键」中搜索「会话标记」修改。',
+    'config.hint': '在侧栏会话行的「…」菜单或悬停旗帜上标记会话。标记跳转命令和 Alt+~ 现在都会打开同一个「关注会话」详情列表：按工作区实际顺序列出已标记会话，以及存在未读完成标记的会话；用 ↑↓ 选择、Enter 打开、Esc 取消，确认前不会切换会话，也不会清掉其它会话的完成标记。标记当前会话默认 Ctrl+Alt+M，可在工具页或「设置 → 通用 → 快捷键」中搜索「会话标记」修改。',
     'config.includeSubagents': '包含主会话之外的会话',
     'config.includeSubagentsHint': '关闭时只统计主会话的完成状态；开启后子会话 / 成员会话在后台完成时也会进入关注角标。',
     'config.showRowButton': '在会话行悬停时显示标记按钮',
     'config.showRowButtonHint': '关闭后仍可通过会话右键菜单标记，只是会话行悬停时不再显示旗帜按钮。',
     'config.shortcuts': '快捷键',
-    'config.shortcutHint': '点按键胶囊开始录制；Esc 取消。这里修改的是插件自己的命令，与「设置 → 通用 → 快捷键」同步。「关注」命令短按抬手时跳转，长按 1 秒展开关注列表。',
+    'config.shortcutHint': '点按键胶囊开始录制；Esc 取消。这里修改的是插件自己的命令，与「设置 → 通用 → 快捷键」同步。「关注」以及两个标记列表命令都会打开同一个详情列表。',
     'config.includeSubagentsLabel': '收集完成状态时包含子会话 / 成员会话',
     'shortcut.record': '点击录制快捷键',
     'shortcut.recording': '按下组合键…',
@@ -6625,9 +6652,9 @@ window.__ModuleLoader__.load({
 
   const marksEn = {
     'shortcut.toggle': 'Session marks: mark / unmark the current session',
-    'shortcut.next': 'Session marks: choose the next marked session (Enter to open)',
-    'shortcut.prev': 'Session marks: choose the previous marked session (Enter to open)',
-    'shortcut.attention': 'Attention: jump to the next (completed first)',
+    'shortcut.next': 'Session marks: open the attention list',
+    'shortcut.prev': 'Session marks: open the attention list',
+    'shortcut.attention': 'Attention: open the details list',
 
     'attn.title': 'Sessions needing attention',
     'attn.completed': 'Completed ({count})',
@@ -6635,9 +6662,10 @@ window.__ModuleLoader__.load({
     'attn.empty': 'Nothing needs attention',
     'attn.open': 'Open session',
 
-    'picker.title': 'Choose a marked session',
+    'picker.title': 'Sessions needing attention',
     'picker.hint': '↑↓ choose · Enter open · Esc cancel',
     'picker.completed': 'Has an unread completion',
+    'picker.marked': 'Marked session',
 
     'menu.mark': 'Mark session',
     'menu.unmark': 'Unmark session',
@@ -6645,13 +6673,13 @@ window.__ModuleLoader__.load({
     'row.unmark': 'Unmark session',
     'row.marked': 'Marked session',
 
-    'config.hint': 'Mark sessions from the sidebar row menu or hover flag; the mark-jump commands open a chooser first — use ↑↓ to choose, Enter to open, Esc to cancel. Nothing switches or clears another session’s completion marker until you confirm. Completed background sessions appear in the lower-left attention dock; Alt+~ jumps on key release when tapped and expands the dock after one second when held; marking the current session defaults to Ctrl+Alt+M and can be changed here or under Settings → General → Shortcuts by searching “Session marks”.',
+    'config.hint': 'Mark sessions from the sidebar row menu or hover flag. The mark-jump commands and Alt+~ now open the same attention detail list: marked sessions plus sessions with an unread completion, in actual workspace order. Use ↑↓ to choose, Enter to open, Esc to cancel; nothing switches or clears another session’s completion marker until you confirm. Marking the current session defaults to Ctrl+Alt+M and can be changed here or under Settings → General → Shortcuts by searching “Session marks”.',
     'config.includeSubagents': 'Include sessions other than the main session',
     'config.includeSubagentsHint': 'Off: only main sessions count as completed. On: subagent / team-member sessions also enter the attention dock when they finish in the background.',
     'config.showRowButton': 'Show the mark button when hovering a session row',
     'config.showRowButtonHint': 'Off: marking stays available from the session context menu; the hover flag is hidden.',
     'config.shortcuts': 'Shortcuts',
-    'config.shortcutHint': 'Click a key chip to record; Esc cancels. These are the plugin’s own commands and stay in sync with Settings → General → Shortcuts. The attention command jumps on key release when tapped and expands the dock after one second when held.',
+    'config.shortcutHint': 'Click a key chip to record; Esc cancels. These are the plugin’s own commands and stay in sync with Settings → General → Shortcuts. The attention command and both mark-list commands open the same details list.',
     'config.includeSubagentsLabel': 'Include subagent / member sessions in completion collection',
     'shortcut.record': 'Record shortcut',
     'shortcut.recording': 'Press keys…',
@@ -6828,61 +6856,6 @@ window.__ModuleLoader__.load({
       line-height: 15px;
       text-align: center;
     }
-    .smk-attn-panel {
-      width: min(280px, 70vw);
-      max-height: min(360px, 55vh);
-      overflow: auto;
-      padding: 6px;
-      border: 1px solid var(--dsw-alias-border-l1);
-      border-radius: 10px;
-      background: var(--dsw-alias-bg-layer-2);
-      box-shadow: var(--dsw-elevation-prominent);
-    }
-    .smk-attn-section {
-      display: flex;
-      flex-direction: column;
-      gap: 1px;
-    }
-    .smk-attn-section + .smk-attn-section {
-      margin-top: 5px;
-      padding-top: 5px;
-      border-top: 1px solid var(--dsw-alias-border-l1);
-    }
-    .smk-attn-heading {
-      padding: 4px 8px;
-      font-size: 11px;
-      font-weight: 600;
-      color: var(--dsw-alias-label-tertiary);
-    }
-    .smk-attn-item {
-      appearance: none;
-      border: 0;
-      background: none;
-      width: 100%;
-      text-align: left;
-      padding: 6px 8px;
-      border-radius: 7px;
-      color: var(--dsw-alias-label-primary);
-      font: inherit;
-      cursor: pointer;
-    }
-    .smk-attn-item:hover,
-    .smk-attn-item:focus-visible {
-      background: var(--dsw-alias-interactive-bg-hover);
-      outline: none;
-    }
-    .smk-attn-item-title {
-      display: block;
-      overflow: hidden;
-      text-overflow: ellipsis;
-      white-space: nowrap;
-      font-size: 12.5px;
-    }
-    .smk-attn-empty {
-      padding: 8px;
-      font-size: 12px;
-      color: var(--dsw-alias-label-tertiary);
-    }
     .smk-picker-backdrop {
       position: fixed;
       inset: 0;
@@ -6976,6 +6949,12 @@ window.__ModuleLoader__.load({
       border-radius: 50%;
       background: var(--dsw-alias-status-success, #3fb950);
     }
+    .smk-picker-mark {
+      flex: 0 0 auto;
+      color: var(--dsw-alias-brand-primary);
+      font-size: 12px;
+      line-height: 1;
+    }
     .smk-picker-hint {
       padding: 8px 14px 11px;
       border-top: 1px solid var(--dsw-alias-border-l1);
@@ -6992,6 +6971,7 @@ window.__ModuleLoader__.load({
 
 
 
+
   /** Build the marks controller once per plugin instance. */
   function createSessionMarks(options) {
     const ctx = options.ctx;
@@ -7002,10 +6982,6 @@ window.__ModuleLoader__.load({
     let toastTimer = null;
     let toastSeq = 0;
     let stopStatus = null;
-    let attentionOpen = false;
-    let attentionTimer = null;
-    let attentionKeyUp = null;
-    let attentionKeyWindow = null;
     let markPicker = null;
 
     const uiSession = (() => {
@@ -7117,100 +7093,39 @@ window.__ModuleLoader__.load({
         }));
     }
 
-    /** Completed first, then marked sessions; a marked session that is also completed appears once. */
-    function attentionEntries() {
-      const completed = completedEntries();
-      const completedIds = new Set(completed.map((entry) => entry.sessionId));
-      const marked = entries()
-        .filter((entry) => !completedIds.has(entry.sessionId))
-        .map((entry) => ({ ...entry, reason: 'marked' }));
-      return [...completed, ...marked];
-    }
-
-    /** Jump to the next attention target: unread completions first, then marks. */
-    function cycleAttention() {
-      const order = attentionEntries().map((entry) => entry.sessionId);
-      if (order.length === 0) {
-        notify(t('toast.noAttention'));
-        return false;
-      }
-      const target = nextMarkedId(order, currentSessionId(), 1);
-      return target === null ? false : open(target);
-    }
-
-    function setAttentionOpen(next) {
-      const value = next === true;
-      if (attentionOpen === value) return false;
-      attentionOpen = value;
-      if (value) markPicker = null;
-      publish();
-      return true;
-    }
-
-    function getAttentionOpen() {
-      return attentionOpen;
-    }
-
-    function openAttention() {
-      if (attentionEntries().length === 0) {
-        notify(t('toast.noAttention'));
-        return false;
-      }
-      setAttentionOpen(true);
-      return true;
-    }
-
-    function clearAttentionGesture() {
-      if (attentionTimer !== null) {
-        clearTimeout(attentionTimer);
-        attentionTimer = null;
-      }
-      if (attentionKeyUp !== null && attentionKeyWindow !== null) {
-        try {
-          attentionKeyWindow.removeEventListener('keyup', attentionKeyUp, true);
-        } catch (error) {
-          /* ignore */
-        }
-      }
-      attentionKeyUp = null;
-      attentionKeyWindow = null;
-    }
-
     /**
-     * DSH dispatches shortcuts on keydown. Defer the jump to keyup and treat a
-     * held chord as "open the attention list" after one second.
+     * Marked sessions plus sessions with an unread completion, in the order the
+     * workspace browser actually presents them. A session that is both appears
+     * once with both flags.
      */
-    function beginAttentionGesture() {
-      if (attentionTimer !== null) return;
-      const win = typeof window !== 'undefined' ? window : null;
-      if (!win || typeof win.addEventListener !== 'function') {
-        cycleAttention();
-        return;
-      }
-      attentionKeyWindow = win;
-      attentionKeyUp = () => {
-        const shortPress = attentionTimer !== null;
-        clearAttentionGesture();
-        if (shortPress) cycleAttention();
+    function attentionEntries() {
+      const markedIds = new Set(state.ids);
+      const completedIds = new Set(completedEntries().map((entry) => entry.sessionId));
+      const candidates = new Set([...markedIds, ...completedIds]);
+      if (candidates.size === 0) return [];
+      const order = workspaceSessionOrder(ctx);
+      const ordered = [];
+      const seen = new Set();
+      const add = (sessionId) => {
+        if (!candidates.has(sessionId) || seen.has(sessionId)) return;
+        seen.add(sessionId);
+        ordered.push({
+          sessionId,
+          title: titleOf(sessionId),
+          cwd: cwdOf(sessionId),
+          marked: markedIds.has(sessionId),
+          completed: completedIds.has(sessionId),
+        });
       };
-      try {
-        win.addEventListener('keyup', attentionKeyUp, true);
-      } catch (error) {
-        cycleAttention();
-        return;
-      }
-      attentionTimer = setTimeout(() => {
-        attentionTimer = null;
-        openAttention();
-      }, SM_ATTENTION_HOLD_MS);
+      for (const sessionId of order) add(sessionId);
+      // Marks or completion rows missing from the workspace projection stay
+      // reachable at the end instead of silently disappearing.
+      for (const sessionId of candidates) add(sessionId);
+      return ordered;
     }
 
     function markPickerItems() {
-      const completed = new Set(completedEntries().map((entry) => entry.sessionId));
-      return entries().map((entry) => ({
-        ...entry,
-        completed: completed.has(entry.sessionId),
-      }));
+      return attentionEntries();
     }
 
     function getMarkPicker() {
@@ -7221,21 +7136,17 @@ window.__ModuleLoader__.load({
         return null;
       }
       const index = Math.max(0, Math.min(markPicker.index, items.length - 1));
-      return { index, direction: markPicker.direction, items };
+      return { index, items };
     }
 
-    /** Open the manual chooser for marked sessions without opening any session. */
-    function openMarkPicker(direction) {
+    /** Open the unified attention detail list; no session opens until Enter. */
+    function openMarkPicker() {
       const items = markPickerItems();
       if (items.length === 0) {
-        notify(t('toast.none'));
+        notify(t('toast.noAttention'));
         return false;
       }
-      const order = items.map((item) => item.sessionId);
-      const target = nextMarkedId(order, currentSessionId(), direction);
-      const index = Math.max(0, items.findIndex((item) => item.sessionId === target));
-      markPicker = { index, direction };
-      setAttentionOpen(false);
+      markPicker = { index: 0 };
       publish();
       return true;
     }
@@ -7245,7 +7156,6 @@ window.__ModuleLoader__.load({
       if (picker === null) return false;
       const length = picker.items.length;
       markPicker = {
-        ...markPicker,
         index: (picker.index + (delta >= 0 ? 1 : -1) + length) % length,
       };
       publish();
@@ -7494,9 +7404,7 @@ window.__ModuleLoader__.load({
     }
 
     function dispose() {
-      clearAttentionGesture();
       markPicker = null;
-      setAttentionOpen(false);
       if (stopStatus !== null) {
         try {
           stopStatus();
@@ -7528,11 +7436,6 @@ window.__ModuleLoader__.load({
       showRowButton: () => state.showRowButton !== false,
       open,
       cycle,
-      cycleAttention,
-      beginAttentionGesture,
-      openAttention,
-      getAttentionOpen,
-      setAttentionOpen,
       openMarkPicker,
       getMarkPicker,
       moveMarkPicker,
@@ -7614,15 +7517,15 @@ window.__ModuleLoader__.load({
 
     add(SM_NEXT_ID, 'shortcut.next', [
       'next marked session', 'next session mark', '下一个标记会话', '会话标记下一个', '标记会话下一个',
-    ], () => { controller.openMarkPicker(1); });
+    ], () => { controller.openMarkPicker(); });
 
     add(SM_PREV_ID, 'shortcut.prev', [
       'previous marked session', 'prev marked session', '上一个标记会话', '会话标记上一个', '标记会话上一个',
-    ], () => { controller.openMarkPicker(-1); });
+    ], () => { controller.openMarkPicker(); });
 
     add(SM_ATTENTION_ID, 'shortcut.attention', [
       'attention', 'next attention', 'next completed session', '关注', '下一个关注', '已完成会话', '待处理会话', '~',
-    ], () => { controller.beginAttentionGesture(); }, attentionBinding());
+    ], () => { controller.openMarkPicker(); }, attentionBinding());
 
     return () => {
       for (const dispose of disposers.splice(0)) {
@@ -8046,6 +7949,11 @@ window.__ModuleLoader__.load({
         }, [
           h('span', { key: 'badge', className: 'smk-picker-badge' }, String(index + 1)),
           h('span', { key: 'title', className: 'smk-picker-item-title' }, entry.title || entry.sessionId),
+          entry.marked ? h('span', {
+            key: 'marked',
+            className: 'smk-picker-mark',
+            title: t('picker.marked'),
+          }, '⚑') : null,
           entry.completed ? h('span', {
             key: 'done',
             className: 'smk-picker-done',
@@ -8057,16 +7965,14 @@ window.__ModuleLoader__.load({
     };
   }
 
-  /** WC3-style attention dock: unread completions first, then marked sessions. */
+  /** Compact attention dock: opens the unified detail list. */
   function createSessionAttentionHud(React, controller, t) {
     const h = React.createElement;
 
     return function SessionAttentionHud() {
       const [, bump] = React.useState(0);
       const [left, setLeft] = React.useState(12);
-      const rootRef = React.useRef(null);
       React.useEffect(() => controller.subscribe(() => bump((value) => value + 1)), []);
-      const open = controller.getAttentionOpen();
 
       React.useEffect(() => {
         const dom = typeof document !== 'undefined' ? document : null;
@@ -8106,97 +8012,34 @@ window.__ModuleLoader__.load({
         };
       }, []);
 
-      React.useEffect(() => {
-        if (!open) return undefined;
-        const dom = typeof document !== 'undefined' ? document : null;
-        if (dom === null || typeof dom.addEventListener !== 'function') return undefined;
-        const closeOutside = (event) => {
-          const root = rootRef.current;
-          const target = event && event.target;
-          if (root && target && typeof root.contains === 'function' && root.contains(target)) return;
-          controller.setAttentionOpen(false);
-        };
-        const closeOnEscape = (event) => {
-          if (event && event.key === 'Escape') controller.setAttentionOpen(false);
-        };
-        dom.addEventListener('pointerdown', closeOutside, true);
-        dom.addEventListener('keydown', closeOnEscape, true);
-        return () => {
-          dom.removeEventListener('pointerdown', closeOutside, true);
-          dom.removeEventListener('keydown', closeOnEscape, true);
-        };
-      }, [open]);
-
-      const completed = controller.completedEntries();
-      const completedIds = new Set(completed.map((entry) => entry.sessionId));
-      const marked = controller.entries().filter((entry) => !completedIds.has(entry.sessionId));
-      if (completed.length === 0 && marked.length === 0) return null;
-
-      const countText = (key, count) => String(t(key)).replace('{count}', String(count));
-      const item = (entry) => h('button', {
-        key: entry.sessionId,
-        type: 'button',
-        role: 'menuitem',
-        className: 'smk-attn-item',
-        title: entry.title || entry.sessionId,
-        onClick: () => {
-          controller.setAttentionOpen(false);
-          controller.open(entry.sessionId);
-        },
-      }, h('span', { className: 'smk-attn-item-title' }, entry.title || entry.sessionId));
-
-      const sections = [];
-      if (completed.length > 0) {
-        sections.push(h('div', { key: 'completed', className: 'smk-attn-section' }, [
-          h('div', { key: 'head', className: 'smk-attn-heading' }, countText('attn.completed', completed.length)),
-          ...completed.map(item),
-        ]));
-      }
-      if (marked.length > 0) {
-        sections.push(h('div', { key: 'marked', className: 'smk-attn-section' }, [
-          h('div', { key: 'head', className: 'smk-attn-heading' }, countText('attn.marked', marked.length)),
-          ...marked.map(item),
-        ]));
-      }
-
-      const badge = completed.length > 0 ? completed.length : marked.length;
+      const entries = controller.attentionEntries();
+      if (entries.length === 0) return null;
       return h('div', {
-        ref: rootRef,
         className: 'smk-attn',
         style: { left: `${left}px` },
         'data-dsh-nav-history': 'attention-hud',
+      }, h('button', {
+        type: 'button',
+        className: 'smk-attn-toggle',
+        title: t('attn.title'),
+        'aria-label': t('attn.title'),
+        onClick: () => controller.openMarkPicker(),
       }, [
-        h('button', {
-          key: 'toggle',
-          type: 'button',
-          className: 'smk-attn-toggle',
-          title: t('attn.title'),
-          'aria-label': t('attn.title'),
-          'aria-expanded': open ? 'true' : 'false',
-          onClick: () => controller.setAttentionOpen(!open),
-        }, [
-          h('svg', {
-            key: 'icon',
-            viewBox: '0 0 16 16',
-            width: 15,
-            height: 15,
-            fill: 'none',
-            'aria-hidden': 'true',
-          }, h('path', {
-            d: 'M4 2.6h8v10.8L8 10.7l-4 2.7V2.6Z',
-            stroke: 'currentColor',
-            strokeWidth: 1.4,
-            strokeLinejoin: 'round',
-          })),
-          h('span', { key: 'count', className: 'smk-attn-count' }, String(badge)),
-        ]),
-        open ? h('div', {
-          key: 'panel',
-          className: 'smk-attn-panel',
-          role: 'menu',
-          'aria-label': t('attn.title'),
-        }, sections.length > 0 ? sections : h('div', { className: 'smk-attn-empty' }, t('attn.empty'))) : null,
-      ]);
+        h('svg', {
+          key: 'icon',
+          viewBox: '0 0 16 16',
+          width: 15,
+          height: 15,
+          fill: 'none',
+          'aria-hidden': 'true',
+        }, h('path', {
+          d: 'M4 2.6h8v10.8L8 10.7l-4 2.7V2.6Z',
+          stroke: 'currentColor',
+          strokeWidth: 1.4,
+          strokeLinejoin: 'round',
+        })),
+        h('span', { key: 'count', className: 'smk-attn-count' }, String(entries.length)),
+      ]));
     };
   }
 
@@ -8739,8 +8582,9 @@ window.__ModuleLoader__.load({
                 const sessionId = marks.currentSessionId();
                 return sessionId === null ? false : marks.toggle(sessionId);
               },
-              next: () => marks.openMarkPicker(1),
-              prev: () => marks.openMarkPicker(-1),
+              next: () => marks.openMarkPicker(),
+              prev: () => marks.openMarkPicker(),
+              attention: () => marks.openMarkPicker(),
               picker: () => marks.getMarkPicker(),
               pickerMove: (delta) => marks.moveMarkPicker(delta),
               pickerConfirm: (index) => marks.confirmMarkPicker(index),
