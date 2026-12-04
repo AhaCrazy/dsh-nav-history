@@ -6654,6 +6654,7 @@ window.__ModuleLoader__.load({
     'shortcut.attention': '关注：打开详情列表',
 
     'attn.title': '关注会话',
+    'attn.summary': '关注会话：已标记 {marked}，进行中 {running}，已完成 {completed}',
     'attn.completed': '已完成（{count}）',
     'attn.marked': '已标记（{count}）',
     'attn.empty': '没有符合当前筛选的会话',
@@ -6667,6 +6668,7 @@ window.__ModuleLoader__.load({
 
     'filter.running': '包含进行中的会话',
     'filter.completed': '包含已完成的会话',
+    'filter.marked': '已标记会话',
 
     'menu.mark': '标记会话',
     'menu.unmark': '取消标记',
@@ -6722,6 +6724,7 @@ window.__ModuleLoader__.load({
     'shortcut.attention': 'Attention: open the details list',
 
     'attn.title': 'Sessions needing attention',
+    'attn.summary': 'Attention: {marked} marked, {running} running, {completed} completed',
     'attn.completed': 'Completed ({count})',
     'attn.marked': 'Marked ({count})',
     'attn.empty': 'No sessions match these filters',
@@ -6735,6 +6738,7 @@ window.__ModuleLoader__.load({
 
     'filter.running': 'Include running sessions',
     'filter.completed': 'Include completed sessions',
+    'filter.marked': 'Marked sessions',
 
     'menu.mark': 'Mark session',
     'menu.unmark': 'Unmark session',
@@ -6937,6 +6941,43 @@ window.__ModuleLoader__.load({
       line-height: 15px;
       text-align: center;
     }
+    .smk-attn-stat {
+      display: inline-flex;
+      align-items: center;
+      gap: 3px;
+      height: 18px;
+      padding: 0 5px;
+      border-radius: 999px;
+      background: var(--dsw-alias-bg-layer-1);
+      font-size: 10.5px;
+      font-weight: 600;
+      line-height: 18px;
+    }
+    .smk-attn-stat-marked {
+      color: var(--dsw-alias-brand-primary);
+    }
+    .smk-attn-stat-completed {
+      color: var(--dsw-alias-label-primary);
+    }
+    .smk-attn-stat-running {
+      color: var(--dsw-alias-label-secondary);
+    }
+    .smk-attn-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      flex: 0 0 auto;
+    }
+    .smk-attn-dot.is-completed {
+      background: var(--dsw-alias-status-success, #3fb950);
+    }
+    .smk-attn-dot.is-running {
+      border: 1.5px solid var(--dsw-alias-brand-primary);
+    }
+    .smk-attn-stat-marked > span:first-child {
+      font-size: 11px;
+      line-height: 1;
+    }
     .smk-attn-panel {
       position: absolute;
       left: 0;
@@ -6959,6 +7000,14 @@ window.__ModuleLoader__.load({
     .smk-attn[data-anchor='bottom'] .smk-attn-panel {
       bottom: 36px;
       top: auto;
+    }
+    .smk-attn[data-open='true'] .smk-attn-panel {
+      bottom: 0;
+      top: auto;
+    }
+    .smk-attn[data-open='true'][data-anchor='top'] .smk-attn-panel {
+      top: 0;
+      bottom: auto;
     }
     .smk-anchor-options {
       display: inline-flex;
@@ -7340,6 +7389,12 @@ window.__ModuleLoader__.load({
       return true;
     }
 
+    /** Toggle the list from the same shortcut that opens it. */
+    function toggleMarkPicker() {
+      if (markPicker !== null) return closeMarkPicker();
+      return openMarkPicker();
+    }
+
     function moveMarkPicker(delta) {
       const picker = getMarkPicker();
       if (picker === null || picker.items.length === 0) return false;
@@ -7670,6 +7725,7 @@ window.__ModuleLoader__.load({
       open,
       cycle,
       openMarkPicker,
+      toggleMarkPicker,
       getMarkPicker,
       moveMarkPicker,
       confirmMarkPicker,
@@ -7751,15 +7807,15 @@ window.__ModuleLoader__.load({
 
     add(SM_NEXT_ID, 'shortcut.next', [
       'next marked session', 'next session mark', '下一个标记会话', '会话标记下一个', '标记会话下一个',
-    ], () => { controller.openMarkPicker(); });
+    ], () => { controller.toggleMarkPicker(); });
 
     add(SM_PREV_ID, 'shortcut.prev', [
       'previous marked session', 'prev marked session', '上一个标记会话', '会话标记上一个', '标记会话上一个',
-    ], () => { controller.openMarkPicker(); });
+    ], () => { controller.toggleMarkPicker(); });
 
     add(SM_ATTENTION_ID, 'shortcut.attention', [
       'attention', 'next attention', 'next completed session', '关注', '下一个关注', '已完成会话', '待处理会话', '~',
-    ], () => { controller.openMarkPicker(); }, attentionBinding());
+    ], () => { controller.toggleMarkPicker(); }, attentionBinding());
 
     return () => {
       for (const dispose of disposers.splice(0)) {
@@ -8287,36 +8343,41 @@ window.__ModuleLoader__.load({
             title: t('picker.running'),
           }) : null,
         ])));
+      const markedCount = entries.filter((entry) => entry.marked).length;
+      const completedCount = entries.filter((entry) => entry.completed).length;
+      const runningCount = entries.filter((entry) => entry.running).length;
+      const summary = String(t('attn.summary'))
+        .replace('{marked}', String(markedCount))
+        .replace('{running}', String(runningCount))
+        .replace('{completed}', String(completedCount));
+      const chip = (key, kind, count, label, dot) => (count > 0 ? h('span', {
+        key,
+        className: `smk-attn-stat smk-attn-stat-${kind}`,
+        'data-kind': kind,
+        title: label,
+      }, [
+        dot ? h('span', { key: 'dot', className: `smk-attn-dot is-${kind}`, 'aria-hidden': 'true' }) : h('span', { key: 'glyph', 'aria-hidden': 'true' }, '⚑'),
+        h('span', { key: 'count', className: 'smk-attn-stat-count' }, String(count)),
+      ]) : null);
       return h('div', {
         ref: rootRef,
         className: 'smk-attn',
         style: { left: `${left}px` },
         'data-anchor': controller.anchor(),
+        'data-open': open ? 'true' : 'false',
         'data-dsh-nav-history': 'attention-hud',
       }, [
-        h('button', {
+        open ? null : h('button', {
           key: 'toggle',
           type: 'button',
           className: 'smk-attn-toggle',
-          title: t('attn.title'),
-          'aria-label': t('attn.title'),
-          'aria-expanded': open ? 'true' : 'false',
-          onClick: () => (open ? controller.closeMarkPicker() : controller.openMarkPicker()),
+          title: summary,
+          'aria-label': summary,
+          onClick: () => controller.openMarkPicker(),
         }, [
-          h('svg', {
-            key: 'icon',
-            viewBox: '0 0 16 16',
-            width: 15,
-            height: 15,
-            fill: 'none',
-            'aria-hidden': 'true',
-          }, h('path', {
-            d: 'M4 2.6h8v10.8L8 10.7l-4 2.7V2.6Z',
-            stroke: 'currentColor',
-            strokeWidth: 1.4,
-            strokeLinejoin: 'round',
-          })),
-          h('span', { key: 'count', className: 'smk-attn-count' }, String(entries.length)),
+          chip('marked', 'marked', markedCount, t('filter.marked'), false),
+          chip('completed', 'completed', completedCount, t('picker.completed'), true),
+          chip('running', 'running', runningCount, t('picker.running'), true),
         ]),
         open ? h('div', {
           key: 'panel',

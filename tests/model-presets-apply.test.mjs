@@ -806,6 +806,16 @@ test('attention and mark shortcuts open one unified details list', () => {
   assert.deepEqual(attention.defaults['desktop:windows'], { code: 'Backquote', modifiers: ['alt'] });
   assert.deepEqual(attention.defaults['web:windows'], { code: 'Backquote', modifiers: ['primary', 'alt'] });
   harness.selectionState.sessionId = 's1';
+  const hudSlot = harness.registeredSlots.find((item) => item.options.id === 'nav-history.session-marks.attention');
+  const statCount = (tree, kind) => {
+    const chip = findAll(tree, (node) => Array.isArray(node) && node[1] && node[1]['data-kind'] === kind)[0];
+    return chip ? findAll(chip, (node) => Array.isArray(node) && node[1] && node[1].className === 'smk-attn-stat-count')[0][2] : null;
+  };
+  const closedHud = renderComponent(hudSlot.component, {});
+  assert.equal(statCount(closedHud, 'marked'), '1', 'the dock shows marked status');
+  assert.equal(statCount(closedHud, 'completed'), '2', 'the dock shows completed status');
+  assert.equal(findAll(closedHud, (node) => Array.isArray(node) && node[1] && node[1].className === 'smk-attn-stat-running').length, 0);
+
   attention.resolve({ region: 'page' }).run();
   assert.deepEqual(harness.openedSessions, [], 'attention opens the list instead of jumping');
   const picker = harness.bundleWindow.__dshNavHistory.marks.picker();
@@ -817,13 +827,14 @@ test('attention and mark shortcuts open one unified details list', () => {
     [false, true],
   ]);
   assert.equal(picker.index, 0);
+  const openedHud = renderComponent(hudSlot.component, {});
+  assert.equal(openedHud[1]['data-dsh-nav-history'], 'attention-hud');
+  assert.equal(findAll(openedHud, (node) => Array.isArray(node) && node[1] && node[1].className === 'smk-attn-toggle').length, 0,
+    'the entry button is hidden while the list is open');
 
-  const hudSlot = harness.registeredSlots.find((item) => item.options.id === 'nav-history.session-marks.attention');
-  const hud = renderComponent(hudSlot.component, {});
-  assert.equal(hud[1]['data-dsh-nav-history'], 'attention-hud');
-  const count = findAll(hud, (node) => Array.isArray(node) && node[1] && node[1].className === 'smk-attn-count')[0];
-  assert.equal(count[2], '3', 'the dock counts the union');
-
+  attention.resolve({ region: 'page' }).run();
+  assert.equal(harness.bundleWindow.__dshNavHistory.marks.picker(), null, 'the same shortcut closes the list');
+  attention.resolve({ region: 'page' }).run();
   harness.bundleWindow.__dshNavHistory.marks.pickerConfirm();
   assert.deepEqual(harness.openedSessions, ['s1']);
 });
@@ -851,8 +862,11 @@ test('session marks settings expose shortcut controls and filter subagent comple
   assert.ok(labels.includes('shortcut.attention'));
 
   const hudSlot = harness.registeredSlots.find((item) => item.options.id === 'nav-history.session-marks.attention');
-  const countOf = (tree) => findAll(tree, (node) => Array.isArray(node) && node[1] && node[1].className === 'smk-attn-count')[0][2];
-  assert.equal(countOf(renderComponent(hudSlot.component, {})), '1', 'subagent completions are excluded by default');
+  const completedCountOf = (tree) => {
+    const chip = findAll(tree, (node) => Array.isArray(node) && node[1] && node[1]['data-kind'] === 'completed')[0];
+    return chip ? findAll(chip, (node) => Array.isArray(node) && node[1] && node[1].className === 'smk-attn-stat-count')[0][2] : null;
+  };
+  assert.equal(completedCountOf(renderComponent(hudSlot.component, {})), '1', 'subagent completions are excluded by default');
 
   const switchNodes = findAll(settings, (node) => typeof node[0] === 'function' && node[1] && node[1].onChange && node[1].label);
   assert.equal(switchNodes.length, 2, 'completion scope and row-button visibility switches render');
@@ -860,7 +874,7 @@ test('session marks settings expose shortcut controls and filter subagent comple
   assert.equal(renderedSwitch[1]['aria-checked'], false);
   renderedSwitch[1].onClick();
   assert.equal(JSON.parse(storage.get('dsh.nav-history.marks.v1')).includeSubagents, true);
-  assert.equal(countOf(renderComponent(hudSlot.component, {})), '2', 'the switch includes subagent completions');
+  assert.equal(completedCountOf(renderComponent(hudSlot.component, {})), '2', 'the switch includes subagent completions');
 
   const rowSwitch = renderNode(switchNodes[1]);
   assert.equal(rowSwitch[1]['aria-checked'], true);

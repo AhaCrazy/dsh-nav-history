@@ -235,6 +235,12 @@ function createSessionMarks(options) {
     return true;
   }
 
+  /** Toggle the list from the same shortcut that opens it. */
+  function toggleMarkPicker() {
+    if (markPicker !== null) return closeMarkPicker();
+    return openMarkPicker();
+  }
+
   function moveMarkPicker(delta) {
     const picker = getMarkPicker();
     if (picker === null || picker.items.length === 0) return false;
@@ -565,6 +571,7 @@ function createSessionMarks(options) {
     open,
     cycle,
     openMarkPicker,
+    toggleMarkPicker,
     getMarkPicker,
     moveMarkPicker,
     confirmMarkPicker,

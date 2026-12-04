@@ -514,36 +514,41 @@ function createSessionAttentionHud(React, controller, t) {
           title: t('picker.running'),
         }) : null,
       ])));
+    const markedCount = entries.filter((entry) => entry.marked).length;
+    const completedCount = entries.filter((entry) => entry.completed).length;
+    const runningCount = entries.filter((entry) => entry.running).length;
+    const summary = String(t('attn.summary'))
+      .replace('{marked}', String(markedCount))
+      .replace('{running}', String(runningCount))
+      .replace('{completed}', String(completedCount));
+    const chip = (key, kind, count, label, dot) => (count > 0 ? h('span', {
+      key,
+      className: `smk-attn-stat smk-attn-stat-${kind}`,
+      'data-kind': kind,
+      title: label,
+    }, [
+      dot ? h('span', { key: 'dot', className: `smk-attn-dot is-${kind}`, 'aria-hidden': 'true' }) : h('span', { key: 'glyph', 'aria-hidden': 'true' }, '⚑'),
+      h('span', { key: 'count', className: 'smk-attn-stat-count' }, String(count)),
+    ]) : null);
     return h('div', {
       ref: rootRef,
       className: 'smk-attn',
       style: { left: `${left}px` },
       'data-anchor': controller.anchor(),
+      'data-open': open ? 'true' : 'false',
       'data-dsh-nav-history': 'attention-hud',
     }, [
-      h('button', {
+      open ? null : h('button', {
         key: 'toggle',
         type: 'button',
         className: 'smk-attn-toggle',
-        title: t('attn.title'),
-        'aria-label': t('attn.title'),
-        'aria-expanded': open ? 'true' : 'false',
-        onClick: () => (open ? controller.closeMarkPicker() : controller.openMarkPicker()),
+        title: summary,
+        'aria-label': summary,
+        onClick: () => controller.openMarkPicker(),
       }, [
-        h('svg', {
-          key: 'icon',
-          viewBox: '0 0 16 16',
-          width: 15,
-          height: 15,
-          fill: 'none',
-          'aria-hidden': 'true',
-        }, h('path', {
-          d: 'M4 2.6h8v10.8L8 10.7l-4 2.7V2.6Z',
-          stroke: 'currentColor',
-          strokeWidth: 1.4,
-          strokeLinejoin: 'round',
-        })),
-        h('span', { key: 'count', className: 'smk-attn-count' }, String(entries.length)),
+        chip('marked', 'marked', markedCount, t('filter.marked'), false),
+        chip('completed', 'completed', completedCount, t('picker.completed'), true),
+        chip('running', 'running', runningCount, t('picker.running'), true),
       ]),
       open ? h('div', {
         key: 'panel',

@@ -6,6 +6,7 @@ const marksZh = {
   'shortcut.attention': '关注：打开详情列表',
 
   'attn.title': '关注会话',
+  'attn.summary': '关注会话：已标记 {marked}，进行中 {running}，已完成 {completed}',
   'attn.completed': '已完成（{count}）',
   'attn.marked': '已标记（{count}）',
   'attn.empty': '没有符合当前筛选的会话',
@@ -19,6 +20,7 @@ const marksZh = {
 
   'filter.running': '包含进行中的会话',
   'filter.completed': '包含已完成的会话',
+  'filter.marked': '已标记会话',
 
   'menu.mark': '标记会话',
   'menu.unmark': '取消标记',
@@ -74,6 +76,7 @@ const marksEn = {
   'shortcut.attention': 'Attention: open the details list',
 
   'attn.title': 'Sessions needing attention',
+  'attn.summary': 'Attention: {marked} marked, {running} running, {completed} completed',
   'attn.completed': 'Completed ({count})',
   'attn.marked': 'Marked ({count})',
   'attn.empty': 'No sessions match these filters',
@@ -87,6 +90,7 @@ const marksEn = {
 
   'filter.running': 'Include running sessions',
   'filter.completed': 'Include completed sessions',
+  'filter.marked': 'Marked sessions',
 
   'menu.mark': 'Mark session',
   'menu.unmark': 'Unmark session',
