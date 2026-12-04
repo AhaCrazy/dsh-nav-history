@@ -345,43 +345,29 @@ function createSessionAttentionHud(React, controller, t) {
           if (rect && rect.width > 0 && rect.right > 0) setLeft(Math.round(rect.right) + 12);
           else setLeft(12);
         }
-        const composer = dom.querySelector('[data-composer-card]') || dom.querySelector('[data-composer-seat]');
         const bottomBar = dom.querySelector('[data-shell-bottom]');
         observe(sidebar);
-        observe(composer);
         observe(bottomBar);
         const viewport = win && typeof win.innerHeight === 'number' ? win.innerHeight : 0;
-        if (!composer || typeof composer.getBoundingClientRect !== 'function' || viewport <= 0) {
+        if (viewport <= 0) {
           setBottom(48);
           return;
         }
-        const rect = composer.getBoundingClientRect();
-        // A transient/hidden composer can report a stale or zero box during startup;
-        // only trust a visible card in the lower part of the viewport.
-        if (!(rect.width > 0 && rect.height > 0 && rect.bottom > viewport * 0.4)) {
-          setBottom(48);
-          return;
-        }
-        // The shell's bottom row (footer / status bar) is not part of the main area.
-        let floor = viewport;
+        // Anchor to the shell's bottom row instead of the composer. This keeps the
+        // entry in the same place on chat, settings and every other page, and the
+        // page merely adds the same fixed gap above the footer.
+        let raw = null;
         if (bottomBar && typeof bottomBar.getBoundingClientRect === 'function') {
           const barRect = bottomBar.getBoundingClientRect();
-          if (barRect && barRect.height > 0 && barRect.top > rect.bottom && barRect.top < viewport) {
-            floor = barRect.top;
+          if (barRect && barRect.height > 0 && barRect.top > 0 && barRect.top < viewport) {
+            raw = Math.round(viewport - barRect.top + 12);
           }
         }
-        if (!(floor > rect.bottom)) {
-          setBottom(48);
-          return;
-        }
-        // Center the 30px entry bar between the composer's bottom edge and the
-        // main-area floor, then convert that center into a viewport-bottom offset.
-        const center = (rect.bottom + floor) / 2;
-        const raw = Math.round(viewport - center - 15);
-        setBottom(Math.min(Math.max(8, raw), Math.max(8, viewport - 40)));
+        if (raw === null) setBottom(48);
+        else setBottom(Math.min(Math.max(8, raw), Math.max(8, viewport - 40)));
       };
       measure();
-      // On desktop restart the shell, composer and footer can mount after this
+      // On desktop restart the shell sidebar/footer can mount after this
       // component; keep re-measuring through the settling window so a transient
       // fallback value never becomes the final sticky position.
       const realDocument = Boolean(dom.documentElement);
