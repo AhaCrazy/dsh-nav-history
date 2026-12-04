@@ -325,6 +325,10 @@ const SM_CSS = `
     color: var(--dsw-alias-label-tertiary);
     font-size: 11px;
   }
+  .smk-attn-panel[data-mirror='true'] .smk-picker-hint {
+    border-top: 0;
+    border-bottom: 1px solid var(--dsw-alias-border-l1);
+  }
 `;
 
 export { SM_CSS };

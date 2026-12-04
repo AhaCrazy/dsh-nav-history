@@ -6648,7 +6648,7 @@ window.__ModuleLoader__.load({
     'config.anchor': '关注列表按钮位置',
     'config.anchorTop': '左上角',
     'config.anchorBottom': '左下角',
-    'config.anchorHint': '左上角时按钮在左上方，列表向下展开；左下角时按钮在左下方，列表向上展开，两者上下镜像。',
+    'config.anchorHint': '左下角为当前布局：按钮在下方、列表向上展开，标题在上面、提示在下面；左上角会把按钮移到上方、列表向下展开，并把标题 / 复选框 / 列表行 / 提示整块上下镜像（列表序号也按镜像顺序从下往上排列）。',
     'config.shortcuts': '快捷键',
     'config.shortcutHint': '点按键胶囊开始录制；Esc 取消。这里修改的是插件自己的命令，与「设置 → 通用 → 快捷键」同步。「关注」以及两个标记列表命令都会打开同一个详情列表。',
     'config.includeSubagentsLabel': '收集完成状态时包含子会话 / 成员会话',
@@ -6716,7 +6716,7 @@ window.__ModuleLoader__.load({
     'config.anchor': 'Attention list button position',
     'config.anchorTop': 'Top left',
     'config.anchorBottom': 'Bottom left',
-    'config.anchorHint': 'Top left anchors the button above and expands the list downward; bottom left anchors below and expands upward, mirroring the two layouts vertically.',
+    'config.anchorHint': 'Bottom left keeps the current layout: the button sits below and the list opens upward, with the title on top and the hint at the bottom. Top left moves the button above, opens the list downward, and mirrors the whole content stack — title, checkboxes, list rows and hint — vertically (row numbers then ascend from bottom to top).',
     'config.shortcuts': 'Shortcuts',
     'config.shortcutHint': 'Click a key chip to record; Esc cancels. These are the plugin’s own commands and stay in sync with Settings → General → Shortcuts. The attention command and both mark-list commands open the same details list.',
     'config.includeSubagentsLabel': 'Include subagent / member sessions in completion collection',
@@ -7075,6 +7075,10 @@ window.__ModuleLoader__.load({
       border-top: 1px solid var(--dsw-alias-border-l1);
       color: var(--dsw-alias-label-tertiary);
       font-size: 11px;
+    }
+    .smk-attn-panel[data-mirror='true'] .smk-picker-hint {
+      border-top: 0;
+      border-bottom: 1px solid var(--dsw-alias-border-l1);
     }
   `;
 
@@ -8146,6 +8150,7 @@ window.__ModuleLoader__.load({
         const onKeyDown = (event) => {
           if (!event || event.defaultPrevented || event.isComposing) return;
           const plain = !event.ctrlKey && !event.altKey && !event.metaKey;
+          const mirrored = controller.anchor() === 'top';
           if (event.key === 'Escape') {
             event.preventDefault();
             event.stopPropagation();
@@ -8155,13 +8160,13 @@ window.__ModuleLoader__.load({
           if (event.key === 'ArrowUp') {
             event.preventDefault();
             event.stopPropagation();
-            controller.moveMarkPicker(-1);
+            controller.moveMarkPicker(mirrored ? 1 : -1);
             return;
           }
           if (event.key === 'ArrowDown') {
             event.preventDefault();
             event.stopPropagation();
-            controller.moveMarkPicker(1);
+            controller.moveMarkPicker(mirrored ? -1 : 1);
             return;
           }
           if (!plain) return;
@@ -8180,10 +8185,12 @@ window.__ModuleLoader__.load({
         };
         dom.addEventListener('keydown', onKeyDown, true);
         return () => dom.removeEventListener('keydown', onKeyDown, true);
-      }, [picker ? `${picker.index}:${picker.items.length}` : 'closed']);
+      }, [picker ? `${picker.index}:${picker.items.length}:${controller.anchor()}` : 'closed']);
 
       const entries = controller.attentionEntries();
       if (entries.length === 0 && !open) return null;
+      const anchor = controller.anchor();
+      const mirrored = anchor === 'top';
       const panelItems = picker ? picker.items : [];
       const panelIndex = picker ? picker.index : 0;
       const filterRow = h('div', { key: 'filters', className: 'smk-attn-filters' }, [
@@ -8206,9 +8213,11 @@ window.__ModuleLoader__.load({
           h('span', { key: 'label' }, t('filter.completed')),
         ]),
       ]);
+      const rows = panelItems.map((entry, index) => ({ entry, index }));
+      if (mirrored) rows.reverse();
       const list = panelItems.length === 0
         ? h('div', { key: 'empty', className: 'smk-attn-empty' }, t('attn.empty'))
-        : h('div', { key: 'list', className: 'smk-picker-list', role: 'listbox' }, panelItems.map((entry, index) => h('button', {
+        : h('div', { key: 'list', className: 'smk-picker-list', role: 'listbox' }, rows.map(({ entry, index }) => h('button', {
           key: entry.sessionId,
           type: 'button',
           role: 'option',
@@ -8237,11 +8246,17 @@ window.__ModuleLoader__.load({
             title: t('picker.running'),
           }) : null,
         ])));
+      const header = h('div', { key: 'head', className: 'smk-picker-head' }, [
+        h('span', { key: 'title', className: 'smk-picker-title' }, t('picker.title')),
+        h('span', { key: 'count', className: 'smk-picker-count' }, `${panelItems.length === 0 ? 0 : panelIndex + 1}/${panelItems.length}`),
+      ]);
+      const hint = h('div', { key: 'hint', className: 'smk-picker-hint' }, t('picker.hint'));
+      const panelChildren = mirrored ? [hint, list, filterRow, header] : [header, filterRow, list, hint];
       return h('div', {
         ref: rootRef,
         className: 'smk-attn',
         style: { left: `${left}px` },
-        'data-anchor': controller.anchor(),
+        'data-anchor': anchor,
         'data-dsh-nav-history': 'attention-hud',
       }, [
         h('button', {
@@ -8273,16 +8288,9 @@ window.__ModuleLoader__.load({
           className: 'smk-attn-panel',
           role: 'dialog',
           'aria-label': t('picker.title'),
+          'data-mirror': mirrored ? 'true' : 'false',
           'data-dsh-nav-history': 'attention-list',
-        }, [
-          h('div', { key: 'head', className: 'smk-picker-head' }, [
-            h('span', { key: 'title', className: 'smk-picker-title' }, t('picker.title')),
-            h('span', { key: 'count', className: 'smk-picker-count' }, `${panelItems.length === 0 ? 0 : panelIndex + 1}/${panelItems.length}`),
-          ]),
-          filterRow,
-          list,
-          h('div', { key: 'hint', className: 'smk-picker-hint' }, t('picker.hint')),
-        ]) : null,
+        }, panelChildren) : null,
       ]);
     };
   }
