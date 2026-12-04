@@ -6584,7 +6584,7 @@ window.__ModuleLoader__.load({
     }
     .smk-attn {
       position: fixed;
-      left: calc(var(--dsh-sidebar-width, 0px) + 12px);
+      left: 12px;
       bottom: 48px;
       z-index: 2200;
       display: flex;
@@ -7212,8 +7212,47 @@ window.__ModuleLoader__.load({
     return function SessionAttentionHud() {
       const [, bump] = React.useState(0);
       const [open, setOpen] = React.useState(false);
+      const [left, setLeft] = React.useState(12);
       const rootRef = React.useRef(null);
       React.useEffect(() => controller.subscribe(() => bump((value) => value + 1)), []);
+
+      React.useEffect(() => {
+        const dom = typeof document !== 'undefined' ? document : null;
+        if (dom === null || typeof dom.querySelector !== 'function') return undefined;
+        let anchor = null;
+        const measure = () => {
+          anchor = dom.querySelector('[data-sidebar-scrollport]') || dom.querySelector('[data-sidebar-toggle]');
+          if (!anchor || typeof anchor.getBoundingClientRect !== 'function') {
+            setLeft(12);
+            return;
+          }
+          const rect = anchor.getBoundingClientRect();
+          if (rect && rect.width > 0 && rect.right > 0) setLeft(Math.round(rect.right) + 12);
+          else setLeft(12);
+        };
+        measure();
+        const win = typeof window !== 'undefined' ? window : null;
+        if (win && typeof win.addEventListener === 'function') win.addEventListener('resize', measure);
+        let observer = null;
+        if (anchor && typeof ResizeObserver === 'function') {
+          try {
+            observer = new ResizeObserver(measure);
+            observer.observe(anchor);
+          } catch (error) {
+            observer = null;
+          }
+        }
+        return () => {
+          if (win && typeof win.removeEventListener === 'function') win.removeEventListener('resize', measure);
+          if (observer !== null) {
+            try {
+              observer.disconnect();
+            } catch (error) {
+              /* ignore */
+            }
+          }
+        };
+      }, []);
 
       React.useEffect(() => {
         if (!open) return undefined;
@@ -7272,6 +7311,7 @@ window.__ModuleLoader__.load({
       return h('div', {
         ref: rootRef,
         className: 'smk-attn',
+        style: { left: `${left}px` },
         'data-dsh-nav-history': 'attention-hud',
       }, [
         h('button', {

@@ -100,7 +100,7 @@ const SM_CSS = `
   }
   .smk-attn {
     position: fixed;
-    left: calc(var(--dsh-sidebar-width, 0px) + 12px);
+    left: 12px;
     bottom: 48px;
     z-index: 2200;
     display: flex;
