@@ -839,7 +839,7 @@ test('attention and mark shortcuts open one unified details list', () => {
   assert.deepEqual(harness.openedSessions, ['s1']);
 });
 
-test('session marks settings expose shortcut controls and filter subagent completions', () => {
+test('session marks settings expose shortcut controls and main only completions', () => {
   resetStorage();
   const harness = applyBundle();
   harness.setStatuses(new Map([
@@ -869,14 +869,9 @@ test('session marks settings expose shortcut controls and filter subagent comple
   assert.equal(completedCountOf(renderComponent(hudSlot.component, {})), '1', 'subagent completions are excluded by default');
 
   const switchNodes = findAll(settings, (node) => typeof node[0] === 'function' && node[1] && node[1].onChange && node[1].label);
-  assert.equal(switchNodes.length, 2, 'completion scope and row-button visibility switches render');
-  const renderedSwitch = renderNode(switchNodes[0]);
-  assert.equal(renderedSwitch[1]['aria-checked'], true, 'main sessions only is the default');
-  renderedSwitch[1].onClick();
-  assert.equal(JSON.parse(storage.get('dsh.nav-history.marks.v1')).includeSubagents, true);
-  assert.equal(completedCountOf(renderComponent(hudSlot.component, {})), '2', 'the switch includes subagent completions');
+  assert.equal(switchNodes.length, 1, 'only the row-button visibility switch remains');
 
-  const rowSwitch = renderNode(switchNodes[1]);
+  const rowSwitch = renderNode(switchNodes[0]);
   assert.equal(rowSwitch[1]['aria-checked'], true);
   rowSwitch[1].onClick();
   assert.equal(JSON.parse(storage.get('dsh.nav-history.marks.v1')).showRowButton, false);
@@ -917,27 +912,26 @@ test('attention filters include running and completed sessions', () => {
   const hudSlot = harness.registeredSlots.find((item) => item.options.id === 'nav-history.session-marks.attention');
   let hud = renderComponent(hudSlot.component, {});
   const pills = () => findAll(hud, (node) => Array.isArray(node) && node[1] && String(node[1].className || '').includes('smk-attn-filter-pill'));
-  assert.equal(pills()[0][1]['aria-pressed'], 'true', 'main sessions only is the default');
-  assert.equal(pills()[1][1]['aria-pressed'], 'false', 'running is excluded by default');
-  assert.equal(pills()[2][1]['aria-pressed'], 'true', 'completed is included by default');
+  assert.equal(pills()[0][1]['aria-pressed'], 'false', 'running is excluded by default');
+  assert.equal(pills()[1][1]['aria-pressed'], 'true', 'completed is included by default');
   assert.ok(findAll(hud, (node) => Array.isArray(node) && node[1] && node[1]['data-state'] === 'done').length >= 2,
     'the filter icon and completed row use the DSH-style state dot');
   assert.deepEqual(harness.bundleWindow.__dshNavHistory.marks.picker().items.map((item) => item.sessionId), ['s2']);
 
-  pills()[1][1].onClick();
+  pills()[0][1].onClick();
   hud = renderComponent(hudSlot.component, {});
   assert.deepEqual(harness.bundleWindow.__dshNavHistory.marks.picker().items.map((item) => item.sessionId), ['s1', 's2']);
-  assert.equal(pills()[1][1]['aria-pressed'], 'true');
+  assert.equal(pills()[0][1]['aria-pressed'], 'true');
   assert.ok(findAll(hud, (node) => Array.isArray(node) && node[1] && String(node[1].className || '').includes('smk-running-spinner')).length > 0,
     'running rows use the DSH-style spinner');
   assert.equal(JSON.parse(storage.get('dsh.nav-history.marks.v1')).includeRunning, true);
 
-  pills()[2][1].onClick();
+  pills()[1][1].onClick();
   hud = renderComponent(hudSlot.component, {});
   assert.deepEqual(harness.bundleWindow.__dshNavHistory.marks.picker().items.map((item) => item.sessionId), ['s1']);
   assert.equal(JSON.parse(storage.get('dsh.nav-history.marks.v1')).includeCompleted, false);
 
-  pills()[1][1].onClick();
+  pills()[0][1].onClick();
   hud = renderComponent(hudSlot.component, {});
   assert.deepEqual(harness.bundleWindow.__dshNavHistory.marks.picker().items, []);
   assert.ok(findAll(hud, (node) => Array.isArray(node) && node[1] && node[1].className === 'smk-attn-empty').length > 0,
@@ -1013,27 +1007,4 @@ test('attention list hides archived sessions but keeps their marks', () => {
   );
 });
 
-test('the main-session pill filters subagent rows in the attention list', () => {
-  resetStorage();
-  const harness = applyBundle();
-  harness.setStatuses(new Map([
-    ['s2', { completionUnread: true }],
-    ['sub1', { completionUnread: true }],
-  ]));
-  shortcut(harness, 'nav-history.marks.attention').resolve({ region: 'page' }).run();
-  const hudSlot = harness.registeredSlots.find((item) => item.options.id === 'nav-history.session-marks.attention');
-  let hud = renderComponent(hudSlot.component, {});
-  const mainPill = () => findAll(hud, (node) => Array.isArray(node) && node[1] && node[1]['data-filter'] === 'main')[0];
-  assert.equal(mainPill()[1]['aria-pressed'], 'true');
-  assert.deepEqual(harness.bundleWindow.__dshNavHistory.marks.picker().items.map((item) => item.sessionId), ['s2']);
 
-  mainPill()[1].onClick();
-  hud = renderComponent(hudSlot.component, {});
-  assert.equal(mainPill()[1]['aria-pressed'], 'false');
-  assert.deepEqual(harness.bundleWindow.__dshNavHistory.marks.picker().items.map((item) => item.sessionId), ['s2', 'sub1']);
-  assert.equal(JSON.parse(storage.get('dsh.nav-history.marks.v1')).includeSubagents, true);
-
-  mainPill()[1].onClick();
-  hud = renderComponent(hudSlot.component, {});
-  assert.deepEqual(harness.bundleWindow.__dshNavHistory.marks.picker().items.map((item) => item.sessionId), ['s2']);
-});

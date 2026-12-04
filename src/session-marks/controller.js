@@ -140,7 +140,6 @@ function createSessionMarks(options) {
       .filter((sessionId) => {
         const status = statuses.get(sessionId);
         if (!status || status.completionUnread !== true) return false;
-        if (state.includeSubagents === true) return true;
         const summary = summaryOf(sessionId);
         return !(summary && summary.origin === 'subagent');
       })
@@ -167,7 +166,6 @@ function createSessionMarks(options) {
           ? status.running
           : summaryOf(sessionId)?.running === true;
         if (running !== true) return false;
-        if (state.includeSubagents === true) return true;
         const summary = summaryOf(sessionId);
         return !(summary && summary.origin === 'subagent');
       })
@@ -195,16 +193,13 @@ function createSessionMarks(options) {
     const candidates = new Set([...markedIds, ...completedIds, ...runningIds]);
     if (candidates.size === 0) return [];
     const archived = archivedSessionIds();
-    const mainOnly = state.includeSubagents !== true;
     const order = workspaceSessionOrder(ctx);
     const ordered = [];
     const seen = new Set();
     const add = (sessionId) => {
       if (!candidates.has(sessionId) || seen.has(sessionId) || archived.has(sessionId)) return;
-      if (mainOnly) {
-        const summary = summaryOf(sessionId);
-        if (summary && summary.origin === 'subagent') return;
-      }
+      const summary = summaryOf(sessionId);
+      if (summary && summary.origin === 'subagent') return;
       seen.add(sessionId);
       ordered.push({
         sessionId,
@@ -287,7 +282,6 @@ function createSessionMarks(options) {
     return {
       version: 1,
       ids: state.ids.slice(),
-      includeSubagents: state.includeSubagents === true,
       showRowButton: state.showRowButton !== false,
       includeRunning: state.includeRunning === true,
       includeCompleted: state.includeCompleted !== false,
@@ -330,20 +324,6 @@ function createSessionMarks(options) {
     persist();
     publish();
     return true;
-  }
-
-  function setIncludeSubagents(value) {
-    const enabled = value === true;
-    if (state.includeSubagents === enabled) return false;
-    state = { ...state, includeSubagents: enabled };
-    persist();
-    publish();
-    return true;
-  }
-
-  /** Inverted presentation of the completion scope: main sessions only. */
-  function setOnlyMainSessions(value) {
-    return setIncludeSubagents(value !== true);
   }
 
   function setShowRowButton(value) {
@@ -568,10 +548,6 @@ function createSessionMarks(options) {
     isMarked,
     toggle,
     clear,
-    setIncludeSubagents,
-    includeSubagents: () => state.includeSubagents === true,
-    setOnlyMainSessions,
-    onlyMainSessions: () => state.includeSubagents !== true,
     setShowRowButton,
     showRowButton: () => state.showRowButton !== false,
     setIncludeRunning,

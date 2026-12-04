@@ -19,7 +19,6 @@ function saveMarkState(state) {
     localStorage.setItem(SM_STORE_KEY, JSON.stringify({
       version: 1,
       ids: state.ids,
-      includeSubagents: state.includeSubagents === true,
       showRowButton: state.showRowButton !== false,
       includeRunning: state.includeRunning === true,
       includeCompleted: state.includeCompleted !== false,

@@ -11,7 +11,6 @@ function markEmptyState() {
   return {
     version: SM_VERSION,
     ids: [],
-    includeSubagents: false,
     showRowButton: true,
     includeRunning: false,
     includeCompleted: true,
@@ -35,7 +34,6 @@ function normalizeMarkState(raw) {
   return {
     version: SM_VERSION,
     ids,
-    includeSubagents: raw.includeSubagents === true,
     showRowButton: raw.showRowButton !== false,
     includeRunning: raw.includeRunning === true,
     includeCompleted: raw.includeCompleted !== false,
