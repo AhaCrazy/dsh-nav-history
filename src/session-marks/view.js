@@ -109,7 +109,7 @@ function createSessionMarksSettings(React, controller, t, SwitchComponent) {
     const currentId = controller.currentSessionId();
     const currentMarked = currentId !== null && controller.isMarked(currentId);
     const countText = String(tr('config.count')).replace('{count}', String(entries.length));
-    const includeSubagents = controller.includeSubagents();
+    const onlyMainSessions = controller.onlyMainSessions();
 
     const toggleCurrent = () => {
       if (currentId === null) {
@@ -211,15 +211,15 @@ function createSessionMarksSettings(React, controller, t, SwitchComponent) {
     return h('div', { 'data-dsh-nav-history': 'session-marks' }, [
       h('p', { key: 'hint', className: 'smk-hint' }, tr('config.hint')),
       h('div', { key: 'subagent-setting', className: 'dmp-cfg-row smk-setting-row' }, [
-        h('span', { key: 'label', className: 'dmp-cfg-label' }, tr('config.includeSubagents')),
+        h('span', { key: 'label', className: 'dmp-cfg-label' }, tr('config.mainOnly')),
         h(Switch, {
           key: 'switch',
-          checked: includeSubagents,
-          label: tr('config.includeSubagentsLabel'),
-          onChange: (value) => controller.setIncludeSubagents(value),
+          checked: onlyMainSessions,
+          label: tr('config.mainOnlyLabel'),
+          onChange: (value) => controller.setOnlyMainSessions(value),
         }),
       ]),
-      h('p', { key: 'subagent-hint', className: 'dmp-hint' }, tr('config.includeSubagentsHint')),
+      h('p', { key: 'subagent-hint', className: 'dmp-hint' }, tr('config.mainOnlyHint')),
       h('div', { key: 'row-button-setting', className: 'dmp-cfg-row smk-setting-row' }, [
         h('span', { key: 'label', className: 'dmp-cfg-label' }, tr('config.showRowButton')),
         h(Switch, {
@@ -483,6 +483,15 @@ function createSessionAttentionHud(React, controller, t) {
     const panelItems = picker ? picker.items : [];
     const panelIndex = picker ? picker.index : 0;
     const filterRow = h('div', { key: 'filters', className: 'smk-attn-filters' }, [
+      h('button', {
+        key: 'main',
+        type: 'button',
+        className: 'smk-attn-filter-pill',
+        'data-filter': 'main',
+        'aria-pressed': controller.onlyMainSessions() ? 'true' : 'false',
+        title: t('filter.main'),
+        onClick: () => controller.setOnlyMainSessions(!controller.onlyMainSessions()),
+      }, h('span', { key: 'label' }, t('filter.mainShort'))),
       h('button', {
         key: 'running',
         type: 'button',

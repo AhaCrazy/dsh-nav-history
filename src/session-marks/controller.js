@@ -195,11 +195,16 @@ function createSessionMarks(options) {
     const candidates = new Set([...markedIds, ...completedIds, ...runningIds]);
     if (candidates.size === 0) return [];
     const archived = archivedSessionIds();
+    const mainOnly = state.includeSubagents !== true;
     const order = workspaceSessionOrder(ctx);
     const ordered = [];
     const seen = new Set();
     const add = (sessionId) => {
       if (!candidates.has(sessionId) || seen.has(sessionId) || archived.has(sessionId)) return;
+      if (mainOnly) {
+        const summary = summaryOf(sessionId);
+        if (summary && summary.origin === 'subagent') return;
+      }
       seen.add(sessionId);
       ordered.push({
         sessionId,
@@ -334,6 +339,11 @@ function createSessionMarks(options) {
     persist();
     publish();
     return true;
+  }
+
+  /** Inverted presentation of the completion scope: main sessions only. */
+  function setOnlyMainSessions(value) {
+    return setIncludeSubagents(value !== true);
   }
 
   function setShowRowButton(value) {
@@ -560,6 +570,8 @@ function createSessionMarks(options) {
     clear,
     setIncludeSubagents,
     includeSubagents: () => state.includeSubagents === true,
+    setOnlyMainSessions,
+    onlyMainSessions: () => state.includeSubagents !== true,
     setShowRowButton,
     showRowButton: () => state.showRowButton !== false,
     setIncludeRunning,

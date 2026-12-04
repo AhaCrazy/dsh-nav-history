@@ -6670,6 +6670,8 @@ window.__ModuleLoader__.load({
     'filter.completed': '包含已完成的会话',
     'filter.runningShort': '进行中',
     'filter.completedShort': '已完成',
+    'filter.main': '仅显示主会话',
+    'filter.mainShort': '主会话',
     'filter.marked': '已标记会话',
 
     'menu.mark': '标记会话',
@@ -6678,9 +6680,9 @@ window.__ModuleLoader__.load({
     'row.unmark': '取消标记会话',
     'row.marked': '已标记会话',
 
-    'config.hint': '在侧栏会话行的「…」菜单或悬停旗帜上标记会话。标记跳转命令和 Alt+~ 都会打开同一个「关注会话」详情列表：按实际显示顺序列出已标记会话（已归档会话不显示），并可在列表顶部切换是否额外包含「进行中」和「已完成」的会话；用 ↑↓ 选择、1–9 直接打开对应行、Enter 打开、Esc 取消，确认前不会切换会话，也不会清掉其它会话的完成标记。标记当前会话默认 Ctrl+Alt+M，可在工具页或「设置 → 通用 → 快捷键」中搜索「会话标记」修改。',
-    'config.includeSubagents': '包含主会话之外的会话',
-    'config.includeSubagentsHint': '关闭时只统计主会话的完成状态；开启后子会话 / 成员会话在后台完成时也会进入关注角标。',
+    'config.hint': '在侧栏会话行的「…」菜单或悬停旗帜上标记会话。标记跳转命令和 Alt+~ 都会打开同一个「关注会话」详情列表：按实际显示顺序列出已标记会话（已归档会话不显示），并可在标题栏右侧切换「主会话」「进行中」「已完成」筛选；用 ↑↓ 选择、1–9 直接打开对应行、Enter 打开、Esc 取消，确认前不会切换会话，也不会清掉其它会话的完成标记。标记当前会话默认 Ctrl+Alt+M，可在工具页或「设置 → 通用 → 快捷键」中搜索「会话标记」修改。',
+    'config.mainOnly': '是否仅包含主会话',
+    'config.mainOnlyHint': '默认开启：只统计主会话的完成状态；关闭后子会话 / 成员会话在后台完成时也会进入关注列表。',
     'config.showRowButton': '在会话行悬停时显示标记按钮',
     'config.showRowButtonHint': '关闭后仍可通过会话右键菜单标记，只是会话行悬停时不再显示旗帜按钮。',
     'config.anchor': '关注列表按钮位置',
@@ -6689,7 +6691,7 @@ window.__ModuleLoader__.load({
     'config.anchorHint': '左上角时按钮在左上方，列表向下展开；左下角时按钮在左下方，列表向上展开，两者上下镜像。',
     'config.shortcuts': '快捷键',
     'config.shortcutHint': '点按键胶囊开始录制；Esc 取消。这里修改的是插件自己的命令，与「设置 → 通用 → 快捷键」同步。「关注」以及两个标记列表命令都会打开同一个详情列表。',
-    'config.includeSubagentsLabel': '收集完成状态时包含子会话 / 成员会话',
+    'config.mainOnlyLabel': '只统计主会话的完成状态',
     'shortcut.record': '点击录制快捷键',
     'shortcut.recording': '按下组合键…',
     'shortcut.recordingHint': '按 Esc 取消',
@@ -6742,6 +6744,8 @@ window.__ModuleLoader__.load({
     'filter.completed': 'Include completed sessions',
     'filter.runningShort': 'Running',
     'filter.completedShort': 'Completed',
+    'filter.main': 'Show main sessions only',
+    'filter.mainShort': 'Main',
     'filter.marked': 'Marked sessions',
 
     'menu.mark': 'Mark session',
@@ -6750,9 +6754,9 @@ window.__ModuleLoader__.load({
     'row.unmark': 'Unmark session',
     'row.marked': 'Marked session',
 
-    'config.hint': 'Mark sessions from the sidebar row menu or hover flag. The mark-jump commands and Alt+~ open the same attention detail list: marked sessions in actual display order (archived sessions are hidden), with pill toggles to also include running and completed sessions; running rows use the same status spinner as the DSH sidebar; use ↑↓ to choose, 1–9 to open a numbered row, Enter to open, Esc to cancel. Nothing switches or clears another session’s completion marker until you confirm. Marking the current session defaults to Ctrl+Alt+M and can be changed here or under Settings → General → Shortcuts by searching “Session marks”.',
-    'config.includeSubagents': 'Include sessions other than the main session',
-    'config.includeSubagentsHint': 'Off: only main sessions count as completed. On: subagent / team-member sessions also enter the attention dock when they finish in the background.',
+    'config.hint': 'Mark sessions from the sidebar row menu or hover flag. The mark-jump commands and Alt+~ open the same attention detail list: marked sessions in actual display order (archived sessions are hidden), with Main / Running / Completed filters on the title bar; running rows use the same status spinner as the DSH sidebar; use ↑↓ to choose, 1–9 to open a numbered row, Enter to open, Esc to cancel. Nothing switches or clears another session’s completion marker until you confirm. Marking the current session defaults to Ctrl+Alt+M and can be changed here or under Settings → General → Shortcuts by searching “Session marks”.',
+    'config.mainOnly': 'Only include main sessions',
+    'config.mainOnlyHint': 'On by default: only main sessions count as completed. Turn it off to let subagent / member sessions enter the attention list when they finish in the background.',
     'config.showRowButton': 'Show the mark button when hovering a session row',
     'config.showRowButtonHint': 'Off: marking stays available from the session context menu; the hover flag is hidden.',
     'config.anchor': 'Attention list button position',
@@ -6761,7 +6765,7 @@ window.__ModuleLoader__.load({
     'config.anchorHint': 'Top left anchors the button above and expands the list downward; bottom left anchors below and expands upward, mirroring the two layouts vertically.',
     'config.shortcuts': 'Shortcuts',
     'config.shortcutHint': 'Click a key chip to record; Esc cancels. These are the plugin’s own commands and stay in sync with Settings → General → Shortcuts. The attention command and both mark-list commands open the same details list.',
-    'config.includeSubagentsLabel': 'Include subagent / member sessions in completion collection',
+    'config.mainOnlyLabel': 'Collect completion only for main sessions',
     'shortcut.record': 'Record shortcut',
     'shortcut.recording': 'Press keys…',
     'shortcut.recordingHint': 'Press Esc to cancel',
@@ -7404,11 +7408,16 @@ window.__ModuleLoader__.load({
       const candidates = new Set([...markedIds, ...completedIds, ...runningIds]);
       if (candidates.size === 0) return [];
       const archived = archivedSessionIds();
+      const mainOnly = state.includeSubagents !== true;
       const order = workspaceSessionOrder(ctx);
       const ordered = [];
       const seen = new Set();
       const add = (sessionId) => {
         if (!candidates.has(sessionId) || seen.has(sessionId) || archived.has(sessionId)) return;
+        if (mainOnly) {
+          const summary = summaryOf(sessionId);
+          if (summary && summary.origin === 'subagent') return;
+        }
         seen.add(sessionId);
         ordered.push({
           sessionId,
@@ -7543,6 +7552,11 @@ window.__ModuleLoader__.load({
       persist();
       publish();
       return true;
+    }
+
+    /** Inverted presentation of the completion scope: main sessions only. */
+    function setOnlyMainSessions(value) {
+      return setIncludeSubagents(value !== true);
     }
 
     function setShowRowButton(value) {
@@ -7769,6 +7783,8 @@ window.__ModuleLoader__.load({
       clear,
       setIncludeSubagents,
       includeSubagents: () => state.includeSubagents === true,
+      setOnlyMainSessions,
+      onlyMainSessions: () => state.includeSubagents !== true,
       setShowRowButton,
       showRowButton: () => state.showRowButton !== false,
       setIncludeRunning,
@@ -7993,7 +8009,7 @@ window.__ModuleLoader__.load({
       const currentId = controller.currentSessionId();
       const currentMarked = currentId !== null && controller.isMarked(currentId);
       const countText = String(tr('config.count')).replace('{count}', String(entries.length));
-      const includeSubagents = controller.includeSubagents();
+      const onlyMainSessions = controller.onlyMainSessions();
 
       const toggleCurrent = () => {
         if (currentId === null) {
@@ -8095,15 +8111,15 @@ window.__ModuleLoader__.load({
       return h('div', { 'data-dsh-nav-history': 'session-marks' }, [
         h('p', { key: 'hint', className: 'smk-hint' }, tr('config.hint')),
         h('div', { key: 'subagent-setting', className: 'dmp-cfg-row smk-setting-row' }, [
-          h('span', { key: 'label', className: 'dmp-cfg-label' }, tr('config.includeSubagents')),
+          h('span', { key: 'label', className: 'dmp-cfg-label' }, tr('config.mainOnly')),
           h(Switch, {
             key: 'switch',
-            checked: includeSubagents,
-            label: tr('config.includeSubagentsLabel'),
-            onChange: (value) => controller.setIncludeSubagents(value),
+            checked: onlyMainSessions,
+            label: tr('config.mainOnlyLabel'),
+            onChange: (value) => controller.setOnlyMainSessions(value),
           }),
         ]),
-        h('p', { key: 'subagent-hint', className: 'dmp-hint' }, tr('config.includeSubagentsHint')),
+        h('p', { key: 'subagent-hint', className: 'dmp-hint' }, tr('config.mainOnlyHint')),
         h('div', { key: 'row-button-setting', className: 'dmp-cfg-row smk-setting-row' }, [
           h('span', { key: 'label', className: 'dmp-cfg-label' }, tr('config.showRowButton')),
           h(Switch, {
@@ -8367,6 +8383,15 @@ window.__ModuleLoader__.load({
       const panelItems = picker ? picker.items : [];
       const panelIndex = picker ? picker.index : 0;
       const filterRow = h('div', { key: 'filters', className: 'smk-attn-filters' }, [
+        h('button', {
+          key: 'main',
+          type: 'button',
+          className: 'smk-attn-filter-pill',
+          'data-filter': 'main',
+          'aria-pressed': controller.onlyMainSessions() ? 'true' : 'false',
+          title: t('filter.main'),
+          onClick: () => controller.setOnlyMainSessions(!controller.onlyMainSessions()),
+        }, h('span', { key: 'label' }, t('filter.mainShort'))),
         h('button', {
           key: 'running',
           type: 'button',
