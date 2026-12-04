@@ -13,7 +13,7 @@ const marksZh = {
   'attn.open': '打开会话',
 
   'picker.title': '关注会话',
-  'picker.hint': '↑↓ 选择 · 1–9 快速打开 · Enter 打开 · Esc 取消',
+  'picker.hint': '↑↓ 选择 · S 标记/取消标记 · 1–9 快速打开 · Enter 打开 · Esc 取消',
   'picker.completed': '有未读完成标记',
   'picker.marked': '已标记会话',
   'picker.running': '进行中',
@@ -30,7 +30,7 @@ const marksZh = {
   'row.unmark': '取消标记会话',
   'row.marked': '已标记会话',
 
-  'config.hint': '在侧栏会话行的「…」菜单或悬停旗帜上标记会话。标记跳转命令和 Alt+~ 都会打开同一个「关注会话」详情列表：按实际显示顺序列出主会话的已标记会话（已归档会话不显示），并可在标题栏右侧切换「进行中」「已完成」筛选；用 ↑↓ 选择、1–9 直接打开对应行、Enter 打开、Esc 取消，确认前不会切换会话，也不会清掉其它会话的完成标记。标记当前会话默认 Ctrl+Alt+M，可在工具页或「设置 → 通用 → 快捷键」中搜索「会话标记」修改。',
+  'config.hint': '在侧栏会话行的「…」菜单或悬停旗帜上标记会话。标记跳转命令和 Alt+~ 都会打开同一个「关注会话」详情列表：按实际显示顺序列出主会话的已标记会话（已归档会话不显示），并可在标题栏右侧切换「进行中」「已完成」筛选；用 ↑↓ 选择、S 标记/取消标记当前行、1–9 直接打开对应行、Enter 打开、Esc 取消，确认前不会切换会话，也不会清掉其它会话的完成标记。标记当前会话默认 Ctrl+Alt+S，可在工具页或「设置 → 通用 → 快捷键」中搜索「会话标记」修改。',
   'config.showRowButton': '在会话行悬停时显示标记按钮',
   'config.showRowButtonHint': '关闭后仍可通过会话右键菜单标记，只是会话行悬停时不再显示旗帜按钮。',
   'config.anchor': '关注列表按钮位置',
@@ -82,7 +82,7 @@ const marksEn = {
   'attn.open': 'Open session',
 
   'picker.title': 'Sessions needing attention',
-  'picker.hint': '↑↓ choose · 1–9 quick open · Enter open · Esc cancel',
+  'picker.hint': '↑↓ choose · S mark/unmark · 1–9 quick open · Enter open · Esc cancel',
   'picker.completed': 'Has an unread completion',
   'picker.marked': 'Marked session',
   'picker.running': 'Running',
@@ -99,7 +99,7 @@ const marksEn = {
   'row.unmark': 'Unmark session',
   'row.marked': 'Marked session',
 
-  'config.hint': 'Mark sessions from the sidebar row menu or hover flag. The mark-jump commands and Alt+~ open the same attention detail list: marked main sessions in actual display order (archived sessions are hidden), with Running / Completed filters on the title bar; running rows use the same status spinner as the DSH sidebar; use ↑↓ to choose, 1–9 to open a numbered row, Enter to open, Esc to cancel. Nothing switches or clears another session’s completion marker until you confirm. Marking the current session defaults to Ctrl+Alt+M and can be changed here or under Settings → General → Shortcuts by searching “Session marks”.',
+  'config.hint': 'Mark sessions from the sidebar row menu or hover flag. The mark-jump commands and Alt+~ open the same attention detail list: marked main sessions in actual display order (archived sessions are hidden), with Running / Completed filters on the title bar; running rows use the same status spinner as the DSH sidebar; use ↑↓ to choose, S to mark/unmark the highlighted row, 1–9 to open a numbered row, Enter to open, Esc to cancel. Nothing switches or clears another session’s completion marker until you confirm. Marking the current session defaults to Ctrl+Alt+S and can be changed here or under Settings → General → Shortcuts by searching “Session marks”.',
   'config.showRowButton': 'Show the mark button when hovering a session row',
   'config.showRowButtonHint': 'Off: marking stays available from the session context menu; the hover flag is hidden.',
   'config.anchor': 'Attention list button position',

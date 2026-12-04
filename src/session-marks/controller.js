@@ -241,6 +241,21 @@ function createSessionMarks(options) {
     return openMarkPicker();
   }
 
+  /** Toggle the mark on the currently highlighted attention row, in place. */
+  function toggleMarkPickerItem() {
+    const picker = getMarkPicker();
+    if (picker === null || picker.items.length === 0) return false;
+    const index = Math.min(picker.index, picker.items.length - 1);
+    const item = picker.items[index];
+    if (!item) return false;
+    toggle(item.sessionId);
+    const nextItems = attentionEntries();
+    const found = nextItems.findIndex((entry) => entry.sessionId === item.sessionId);
+    markPicker = { index: found >= 0 ? found : Math.min(index, Math.max(0, nextItems.length - 1)) };
+    publish();
+    return true;
+  }
+
   function moveMarkPicker(delta) {
     const picker = getMarkPicker();
     if (picker === null || picker.items.length === 0) return false;
@@ -562,6 +577,7 @@ function createSessionMarks(options) {
     toggleMarkPicker,
     getMarkPicker,
     moveMarkPicker,
+    toggleMarkPickerItem,
     confirmMarkPicker,
     confirmMarkPickerNumber,
     closeMarkPicker,

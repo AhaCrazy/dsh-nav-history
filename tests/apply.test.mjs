@@ -231,8 +231,8 @@ test('apply registers the bottom bar, shortcuts and tracking subscriptions', () 
   assert.equal(shortcutLabels['nav-history.session.prev'], 'Nav History: prevSession');
   assert.equal(shortcutLabels['nav-history.session.next'], 'Nav History: nextSession');
   const markToggle = registeredShortcuts.find((item) => item.id === 'nav-history.marks.toggle');
-  assert.deepEqual(markToggle.defaults['desktop:windows'], { code: 'KeyM', modifiers: ['control', 'alt'] });
-  assert.deepEqual(markToggle.defaults['web:windows'], { code: 'KeyM', modifiers: ['primary', 'alt'] });
+  assert.deepEqual(markToggle.defaults['desktop:windows'], { code: 'KeyS', modifiers: ['control', 'alt'] });
+  assert.deepEqual(markToggle.defaults['web:windows'], { code: 'KeyS', modifiers: ['primary', 'alt'] });
   for (const shortcut of registeredShortcuts) {
     if (/^nav-history\.presets\.slot[1-9]$/u.test(shortcut.id)
       || /^nav-history\.marks\.(next|prev)$/u.test(shortcut.id)

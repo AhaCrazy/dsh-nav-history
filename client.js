@@ -6658,7 +6658,7 @@ window.__ModuleLoader__.load({
     'attn.open': '打开会话',
 
     'picker.title': '关注会话',
-    'picker.hint': '↑↓ 选择 · 1–9 快速打开 · Enter 打开 · Esc 取消',
+    'picker.hint': '↑↓ 选择 · S 标记/取消标记 · 1–9 快速打开 · Enter 打开 · Esc 取消',
     'picker.completed': '有未读完成标记',
     'picker.marked': '已标记会话',
     'picker.running': '进行中',
@@ -6675,7 +6675,7 @@ window.__ModuleLoader__.load({
     'row.unmark': '取消标记会话',
     'row.marked': '已标记会话',
 
-    'config.hint': '在侧栏会话行的「…」菜单或悬停旗帜上标记会话。标记跳转命令和 Alt+~ 都会打开同一个「关注会话」详情列表：按实际显示顺序列出主会话的已标记会话（已归档会话不显示），并可在标题栏右侧切换「进行中」「已完成」筛选；用 ↑↓ 选择、1–9 直接打开对应行、Enter 打开、Esc 取消，确认前不会切换会话，也不会清掉其它会话的完成标记。标记当前会话默认 Ctrl+Alt+M，可在工具页或「设置 → 通用 → 快捷键」中搜索「会话标记」修改。',
+    'config.hint': '在侧栏会话行的「…」菜单或悬停旗帜上标记会话。标记跳转命令和 Alt+~ 都会打开同一个「关注会话」详情列表：按实际显示顺序列出主会话的已标记会话（已归档会话不显示），并可在标题栏右侧切换「进行中」「已完成」筛选；用 ↑↓ 选择、S 标记/取消标记当前行、1–9 直接打开对应行、Enter 打开、Esc 取消，确认前不会切换会话，也不会清掉其它会话的完成标记。标记当前会话默认 Ctrl+Alt+S，可在工具页或「设置 → 通用 → 快捷键」中搜索「会话标记」修改。',
     'config.showRowButton': '在会话行悬停时显示标记按钮',
     'config.showRowButtonHint': '关闭后仍可通过会话右键菜单标记，只是会话行悬停时不再显示旗帜按钮。',
     'config.anchor': '关注列表按钮位置',
@@ -6727,7 +6727,7 @@ window.__ModuleLoader__.load({
     'attn.open': 'Open session',
 
     'picker.title': 'Sessions needing attention',
-    'picker.hint': '↑↓ choose · 1–9 quick open · Enter open · Esc cancel',
+    'picker.hint': '↑↓ choose · S mark/unmark · 1–9 quick open · Enter open · Esc cancel',
     'picker.completed': 'Has an unread completion',
     'picker.marked': 'Marked session',
     'picker.running': 'Running',
@@ -6744,7 +6744,7 @@ window.__ModuleLoader__.load({
     'row.unmark': 'Unmark session',
     'row.marked': 'Marked session',
 
-    'config.hint': 'Mark sessions from the sidebar row menu or hover flag. The mark-jump commands and Alt+~ open the same attention detail list: marked main sessions in actual display order (archived sessions are hidden), with Running / Completed filters on the title bar; running rows use the same status spinner as the DSH sidebar; use ↑↓ to choose, 1–9 to open a numbered row, Enter to open, Esc to cancel. Nothing switches or clears another session’s completion marker until you confirm. Marking the current session defaults to Ctrl+Alt+M and can be changed here or under Settings → General → Shortcuts by searching “Session marks”.',
+    'config.hint': 'Mark sessions from the sidebar row menu or hover flag. The mark-jump commands and Alt+~ open the same attention detail list: marked main sessions in actual display order (archived sessions are hidden), with Running / Completed filters on the title bar; running rows use the same status spinner as the DSH sidebar; use ↑↓ to choose, S to mark/unmark the highlighted row, 1–9 to open a numbered row, Enter to open, Esc to cancel. Nothing switches or clears another session’s completion marker until you confirm. Marking the current session defaults to Ctrl+Alt+S and can be changed here or under Settings → General → Shortcuts by searching “Session marks”.',
     'config.showRowButton': 'Show the mark button when hovering a session row',
     'config.showRowButtonHint': 'Off: marking stays available from the session context menu; the hover flag is hidden.',
     'config.anchor': 'Attention list button position',
@@ -7442,6 +7442,21 @@ window.__ModuleLoader__.load({
       return openMarkPicker();
     }
 
+    /** Toggle the mark on the currently highlighted attention row, in place. */
+    function toggleMarkPickerItem() {
+      const picker = getMarkPicker();
+      if (picker === null || picker.items.length === 0) return false;
+      const index = Math.min(picker.index, picker.items.length - 1);
+      const item = picker.items[index];
+      if (!item) return false;
+      toggle(item.sessionId);
+      const nextItems = attentionEntries();
+      const found = nextItems.findIndex((entry) => entry.sessionId === item.sessionId);
+      markPicker = { index: found >= 0 ? found : Math.min(index, Math.max(0, nextItems.length - 1)) };
+      publish();
+      return true;
+    }
+
     function moveMarkPicker(delta) {
       const picker = getMarkPicker();
       if (picker === null || picker.items.length === 0) return false;
@@ -7763,6 +7778,7 @@ window.__ModuleLoader__.load({
       toggleMarkPicker,
       getMarkPicker,
       moveMarkPicker,
+      toggleMarkPickerItem,
       confirmMarkPicker,
       confirmMarkPickerNumber,
       closeMarkPicker,
@@ -7785,10 +7801,10 @@ window.__ModuleLoader__.load({
   /** Shortcut commands for session marks. Every command starts unbound. */
 
 
-  /** Desktop Ctrl+Alt+M (mark/unmark); the Web runtime needs a primary-modifier chord. */
+  /** Desktop Ctrl+Alt+S (mark/unmark); the Web runtime needs a primary-modifier chord. */
   function toggleBinding() {
-    const desktop = { code: 'KeyM', modifiers: ['control', 'alt'] };
-    const web = { code: 'KeyM', modifiers: ['primary', 'alt'] };
+    const desktop = { code: 'KeyS', modifiers: ['control', 'alt'] };
+    const web = { code: 'KeyS', modifiers: ['primary', 'alt'] };
     return {
       'desktop:windows': { ...desktop, modifiers: desktop.modifiers.slice() },
       'desktop:macos': { ...desktop, modifiers: desktop.modifiers.slice() },
@@ -8388,6 +8404,12 @@ window.__ModuleLoader__.load({
             return;
           }
           if (!plain) return;
+          if ((event.key === 's' || event.key === 'S') && !event.shiftKey) {
+            event.preventDefault();
+            event.stopPropagation();
+            controller.toggleMarkPickerItem();
+            return;
+          }
           const numberIndex = pickerNumberIndex(event.key);
           if (numberIndex !== null) {
             event.preventDefault();
@@ -9068,6 +9090,7 @@ window.__ModuleLoader__.load({
               attention: () => marks.openMarkPicker(),
               picker: () => marks.getMarkPicker(),
               pickerMove: (delta) => marks.moveMarkPicker(delta),
+              pickerMark: () => marks.toggleMarkPickerItem(),
               pickerConfirm: (index) => marks.confirmMarkPicker(index),
               pickerNumber: (key) => marks.confirmMarkPickerNumber(String(key)),
               pickerCancel: () => marks.closeMarkPicker(),

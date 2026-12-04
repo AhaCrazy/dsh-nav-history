@@ -1008,3 +1008,25 @@ test('attention list hides archived sessions but keeps their marks', () => {
 });
 
 
+
+test('S toggles the highlighted attention row without closing the list', () => {
+  resetStorage();
+  const harness = applyBundle();
+  const contribution = harness.contextMenuContributions.find((item) => item.id === 'nav-history.session-mark');
+  contribution.resolve({ sessionId: 's1' })[0].run();
+  harness.setStatuses(new Map([['s2', { completionUnread: true }]]));
+  shortcut(harness, 'nav-history.marks.attention').resolve({ region: 'page' }).run();
+  const marks = harness.bundleWindow.__dshNavHistory.marks;
+  assert.deepEqual(marks.picker().items.map((item) => item.sessionId), ['s1', 's2']);
+  assert.equal(marks.picker().items[0].marked, true);
+
+  assert.equal(marks.pickerMark(), true);
+  assert.ok(marks.picker(), 'the list stays open');
+  assert.deepEqual(marks.picker().items.map((item) => item.sessionId), ['s2'], 'unmarking removes a marked-only row');
+  assert.deepEqual(JSON.parse(storage.get('dsh.nav-history.marks.v1')).ids, []);
+
+  assert.equal(marks.pickerMark(), true);
+  assert.deepEqual(marks.picker().items.map((item) => item.sessionId), ['s2']);
+  assert.equal(marks.picker().items[0].marked, true, 'marking a completed row keeps it and adds the mark');
+  assert.deepEqual(JSON.parse(storage.get('dsh.nav-history.marks.v1')).ids, ['s2']);
+});

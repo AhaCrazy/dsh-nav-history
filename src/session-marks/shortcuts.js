@@ -2,10 +2,10 @@
 import { LABEL_PREFIX } from '../constants.js';
 import { SM_ATTENTION_ID, SM_NEXT_ID, SM_PREV_ID, SM_REGIONS, SM_TOGGLE_ID } from './constants.js';
 
-/** Desktop Ctrl+Alt+M (mark/unmark); the Web runtime needs a primary-modifier chord. */
+/** Desktop Ctrl+Alt+S (mark/unmark); the Web runtime needs a primary-modifier chord. */
 function toggleBinding() {
-  const desktop = { code: 'KeyM', modifiers: ['control', 'alt'] };
-  const web = { code: 'KeyM', modifiers: ['primary', 'alt'] };
+  const desktop = { code: 'KeyS', modifiers: ['control', 'alt'] };
+  const web = { code: 'KeyS', modifiers: ['primary', 'alt'] };
   return {
     'desktop:windows': { ...desktop, modifiers: desktop.modifiers.slice() },
     'desktop:macos': { ...desktop, modifiers: desktop.modifiers.slice() },

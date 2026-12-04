@@ -524,6 +524,12 @@ function createSessionAttentionHud(React, controller, t) {
           return;
         }
         if (!plain) return;
+        if ((event.key === 's' || event.key === 'S') && !event.shiftKey) {
+          event.preventDefault();
+          event.stopPropagation();
+          controller.toggleMarkPickerItem();
+          return;
+        }
         const numberIndex = pickerNumberIndex(event.key);
         if (numberIndex !== null) {
           event.preventDefault();
