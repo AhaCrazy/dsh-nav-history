@@ -1,8 +1,8 @@
 {
   "name": "dsh-nav-history",
-  "version": "1.1.0",
+  "version": "1.3.0",
   "type": "module",
-  "description": "DeepSeek Harness plugin toolkit: global back/forward navigation across whole-page panels and sessions, Alt+Up/Down jumps between user messages, plus named model + reasoning-effort presets with rebindable shortcuts and per-model effort memory.",
+  "description": "DeepSeek Harness plugin toolkit: browser-style back/forward history, Ctrl+PgUp/PgDn message navigation, Alt+Up/Down workspace session switching, named model + reasoning-effort presets, and session marks with a unified attention list.",
   "keywords": [
     "dsh",
     "dsh-plugin",
@@ -15,6 +15,10 @@
     "model",
     "preset",
     "reasoning-effort",
+    "session",
+    "marks",
+    "attention",
+    "workspace",
     "cordis"
   ],
   "license": "MIT",
@@ -33,7 +37,7 @@
   },
   "meta": {
     "title": "Nav History",
-    "description": "全局后退/前进，记录访问过的会话与整页面板；Alt+↑/↓ 在用户消息之间快速定位；常用模型配置与按模型记忆思考档位。以工具集形式呈现，每项能力可单独开关与配置。"
+    "description": "浏览器式后退/前进与整页面板历史；Ctrl+PgUp/PgDn 定位用户消息；Alt+↑/↓ 切换工作区会话；9 个模型+思考档位槽位；以及带后台完成/进行中筛选、按实际侧栏顺序排列、可直接按 S 标记的会话关注列表。全部能力可独立开关，数据只留在本机。"
   },
   "main": "index.js",
   "exports": {
