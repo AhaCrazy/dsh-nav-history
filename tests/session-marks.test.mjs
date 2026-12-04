@@ -15,6 +15,9 @@ import {
 
 test('normalizeMarkState keeps unique non-empty ids and caps the list', () => {
   assert.deepEqual(normalizeMarkState(null).ids, []);
+  assert.equal(normalizeMarkState(null).showRowButton, true);
+  assert.equal(normalizeMarkState({ showRowButton: false }).showRowButton, false);
+  assert.equal(normalizeMarkState({ includeSubagents: true }).includeSubagents, true);
   assert.deepEqual(normalizeMarkState({ ids: ['s1', 's1', '', 's2', 3, null] }).ids, ['s1', 's2']);
   const many = normalizeMarkState({ ids: Array.from({ length: 300 }, (_, index) => `s${index}`) });
   assert.equal(many.ids.length, 200);

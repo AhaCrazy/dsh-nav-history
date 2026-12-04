@@ -160,6 +160,7 @@ function createSessionMarks(options) {
       version: 1,
       ids: state.ids.slice(),
       includeSubagents: state.includeSubagents === true,
+      showRowButton: state.showRowButton !== false,
       entries: entries(),
     };
   }
@@ -204,6 +205,15 @@ function createSessionMarks(options) {
     const enabled = value === true;
     if (state.includeSubagents === enabled) return false;
     state = { ...state, includeSubagents: enabled };
+    persist();
+    publish();
+    return true;
+  }
+
+  function setShowRowButton(value) {
+    const enabled = value !== false;
+    if (state.showRowButton === enabled) return false;
+    state = { ...state, showRowButton: enabled };
     persist();
     publish();
     return true;
@@ -396,6 +406,8 @@ function createSessionMarks(options) {
     clear,
     setIncludeSubagents,
     includeSubagents: () => state.includeSubagents === true,
+    setShowRowButton,
+    showRowButton: () => state.showRowButton !== false,
     open,
     cycle,
     cycleAttention,

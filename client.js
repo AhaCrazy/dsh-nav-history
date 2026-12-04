@@ -6309,7 +6309,7 @@ window.__ModuleLoader__.load({
    */
 
   function markEmptyState() {
-    return { version: SM_VERSION, ids: [], includeSubagents: false };
+    return { version: SM_VERSION, ids: [], includeSubagents: false, showRowButton: true };
   }
 
   function normalizeMarkState(raw) {
@@ -6329,6 +6329,7 @@ window.__ModuleLoader__.load({
       version: SM_VERSION,
       ids,
       includeSubagents: raw.includeSubagents === true,
+      showRowButton: raw.showRowButton !== false,
     };
   }
 
@@ -6412,6 +6413,7 @@ window.__ModuleLoader__.load({
         version: 1,
         ids: state.ids,
         includeSubagents: state.includeSubagents === true,
+        showRowButton: state.showRowButton !== false,
       }));
     } catch (error) {
       /* quota/privacy mode: marks stay in memory only */
@@ -6440,6 +6442,8 @@ window.__ModuleLoader__.load({
     'config.hint': '在侧栏会话行的「…」菜单或悬停旗帜上标记会话；后台跑完的会话会出现在左下角关注角标里。默认 Alt+~（即 Alt+Shift+`）会先跳未读完成、再跳标记会话；标记快捷键默认未绑定，可在「设置 → 通用 → 快捷键」中搜索「会话标记」后自行绑定。',
     'config.includeSubagents': '包含主会话之外的会话',
     'config.includeSubagentsHint': '关闭时只统计主会话的完成状态；开启后子会话 / 成员会话在后台完成时也会进入关注角标。',
+    'config.showRowButton': '在会话行悬停时显示标记按钮',
+    'config.showRowButtonHint': '关闭后仍可通过会话右键菜单标记，只是会话行悬停时不再显示旗帜按钮。',
     'config.shortcuts': '快捷键',
     'config.shortcutHint': '点按键胶囊开始录制；Esc 取消。这里修改的是插件自己的命令，与「设置 → 通用 → 快捷键」同步。',
     'config.includeSubagentsLabel': '收集完成状态时包含子会话 / 成员会话',
@@ -6493,6 +6497,8 @@ window.__ModuleLoader__.load({
     'config.hint': 'Mark sessions from the sidebar row menu or hover flag; completed background sessions appear in the lower-left attention dock. Alt+~ (Alt+Shift+`) jumps to unread completions first, then marks; the mark shortcuts are unbound by default and can be assigned here or under Settings → General → Shortcuts by searching “Session marks”.',
     'config.includeSubagents': 'Include sessions other than the main session',
     'config.includeSubagentsHint': 'Off: only main sessions count as completed. On: subagent / team-member sessions also enter the attention dock when they finish in the background.',
+    'config.showRowButton': 'Show the mark button when hovering a session row',
+    'config.showRowButtonHint': 'Off: marking stays available from the session context menu; the hover flag is hidden.',
     'config.shortcuts': 'Shortcuts',
     'config.shortcutHint': 'Click a key chip to record; Esc cancels. These are the plugin’s own commands and stay in sync with Settings → General → Shortcuts.',
     'config.includeSubagentsLabel': 'Include subagent / member sessions in completion collection',
@@ -6882,6 +6888,7 @@ window.__ModuleLoader__.load({
         version: 1,
         ids: state.ids.slice(),
         includeSubagents: state.includeSubagents === true,
+        showRowButton: state.showRowButton !== false,
         entries: entries(),
       };
     }
@@ -6926,6 +6933,15 @@ window.__ModuleLoader__.load({
       const enabled = value === true;
       if (state.includeSubagents === enabled) return false;
       state = { ...state, includeSubagents: enabled };
+      persist();
+      publish();
+      return true;
+    }
+
+    function setShowRowButton(value) {
+      const enabled = value !== false;
+      if (state.showRowButton === enabled) return false;
+      state = { ...state, showRowButton: enabled };
       persist();
       publish();
       return true;
@@ -7118,6 +7134,8 @@ window.__ModuleLoader__.load({
       clear,
       setIncludeSubagents,
       includeSubagents: () => state.includeSubagents === true,
+      setShowRowButton,
+      showRowButton: () => state.showRowButton !== false,
       open,
       cycle,
       cycleAttention,
@@ -7139,6 +7157,18 @@ window.__ModuleLoader__.load({
 
   /** Shortcut commands for session marks. Every command starts unbound. */
 
+
+  /** Desktop Ctrl+Alt+M (mark/unmark); the Web runtime needs a primary-modifier chord. */
+  function toggleBinding() {
+    const desktop = { code: 'KeyM', modifiers: ['control', 'alt'] };
+    const web = { code: 'KeyM', modifiers: ['primary', 'alt'] };
+    return {
+      'desktop:windows': { ...desktop, modifiers: desktop.modifiers.slice() },
+      'desktop:macos': { ...desktop, modifiers: desktop.modifiers.slice() },
+      'web:windows': { ...web, modifiers: web.modifiers.slice() },
+      'web:macos': { ...web, modifiers: web.modifiers.slice() },
+    };
+  }
 
   /** Alt+Shift+` (the ~ key); Web needs a primary-modifier chord. */
   function attentionBinding() {
@@ -7181,7 +7211,7 @@ window.__ModuleLoader__.load({
         return;
       }
       controller.toggle(sessionId);
-    });
+    }, toggleBinding());
 
     add(SM_NEXT_ID, 'shortcut.next', [
       'next marked session', 'next session mark', '下一个标记会话', '会话标记下一个', '标记会话下一个',
@@ -7427,6 +7457,16 @@ window.__ModuleLoader__.load({
           }),
         ]),
         h('p', { key: 'subagent-hint', className: 'dmp-hint' }, tr('config.includeSubagentsHint')),
+        h('div', { key: 'row-button-setting', className: 'dmp-cfg-row smk-setting-row' }, [
+          h('span', { key: 'label', className: 'dmp-cfg-label' }, tr('config.showRowButton')),
+          h(Switch, {
+            key: 'switch',
+            checked: controller.showRowButton(),
+            label: tr('config.showRowButton'),
+            onChange: (value) => controller.setShowRowButton(value),
+          }),
+        ]),
+        h('p', { key: 'row-button-hint', className: 'dmp-hint' }, tr('config.showRowButtonHint')),
         h('div', { key: 'actions', className: 'smk-actions' }, [
           h('button', {
             key: 'toggle',
@@ -7463,6 +7503,7 @@ window.__ModuleLoader__.load({
     return function SessionMarkRowButton(props) {
       const sessionId = props && typeof props.sessionId === 'string' ? props.sessionId : null;
       const marked = useMarked(React, controller, sessionId);
+      if (!controller.showRowButton()) return null;
       const label = marked ? t('row.unmark') : t('row.mark');
       return h('button', {
         type: 'button',

@@ -20,6 +20,7 @@ function saveMarkState(state) {
       version: 1,
       ids: state.ids,
       includeSubagents: state.includeSubagents === true,
+      showRowButton: state.showRowButton !== false,
     }));
   } catch (error) {
     /* quota/privacy mode: marks stay in memory only */

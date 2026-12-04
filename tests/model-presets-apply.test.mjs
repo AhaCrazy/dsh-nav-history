@@ -794,10 +794,18 @@ test('session marks settings expose shortcut controls and filter subagent comple
   const countOf = (tree) => findAll(tree, (node) => Array.isArray(node) && node[1] && node[1].className === 'smk-attn-count')[0][2];
   assert.equal(countOf(renderComponent(hudSlot.component, {})), '1', 'subagent completions are excluded by default');
 
-  const switchNode = findAll(settings, (node) => typeof node[0] === 'function' && node[1] && node[1].onChange && node[1].label)[0];
-  const renderedSwitch = renderNode(switchNode);
+  const switchNodes = findAll(settings, (node) => typeof node[0] === 'function' && node[1] && node[1].onChange && node[1].label);
+  assert.equal(switchNodes.length, 2, 'completion scope and row-button visibility switches render');
+  const renderedSwitch = renderNode(switchNodes[0]);
   assert.equal(renderedSwitch[1]['aria-checked'], false);
   renderedSwitch[1].onClick();
   assert.equal(JSON.parse(storage.get('dsh.nav-history.marks.v1')).includeSubagents, true);
   assert.equal(countOf(renderComponent(hudSlot.component, {})), '2', 'the switch includes subagent completions');
+
+  const rowSwitch = renderNode(switchNodes[1]);
+  assert.equal(rowSwitch[1]['aria-checked'], true);
+  rowSwitch[1].onClick();
+  assert.equal(JSON.parse(storage.get('dsh.nav-history.marks.v1')).showRowButton, false);
+  const rowSlot = harness.registeredSlots.find((item) => item.options.name === 'sidebar.workspaces.session.row.action');
+  assert.equal(renderComponent(rowSlot.component, { sessionId: 's1' }), null, 'the row hover button can be hidden');
 });

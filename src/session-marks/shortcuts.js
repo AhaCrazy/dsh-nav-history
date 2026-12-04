@@ -2,6 +2,18 @@
 import { LABEL_PREFIX } from '../constants.js';
 import { SM_ATTENTION_ID, SM_NEXT_ID, SM_PREV_ID, SM_REGIONS, SM_TOGGLE_ID } from './constants.js';
 
+/** Desktop Ctrl+Alt+M (mark/unmark); the Web runtime needs a primary-modifier chord. */
+function toggleBinding() {
+  const desktop = { code: 'KeyM', modifiers: ['control', 'alt'] };
+  const web = { code: 'KeyM', modifiers: ['primary', 'alt'] };
+  return {
+    'desktop:windows': { ...desktop, modifiers: desktop.modifiers.slice() },
+    'desktop:macos': { ...desktop, modifiers: desktop.modifiers.slice() },
+    'web:windows': { ...web, modifiers: web.modifiers.slice() },
+    'web:macos': { ...web, modifiers: web.modifiers.slice() },
+  };
+}
+
 /** Alt+Shift+` (the ~ key); Web needs a primary-modifier chord. */
 function attentionBinding() {
   const desktop = { code: 'Backquote', modifiers: ['alt', 'shift'] };
@@ -43,7 +55,7 @@ function registerSessionMarkShortcuts(shortcuts, controller, t) {
       return;
     }
     controller.toggle(sessionId);
-  });
+  }, toggleBinding());
 
   add(SM_NEXT_ID, 'shortcut.next', [
     'next marked session', 'next session mark', '下一个标记会话', '会话标记下一个', '标记会话下一个',

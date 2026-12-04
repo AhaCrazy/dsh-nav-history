@@ -215,10 +215,13 @@ test('apply registers the bottom bar, shortcuts and tracking subscriptions', () 
   assert.equal(shortcutLabels['nav-history.marks.next'], 'Nav History: shortcut.next');
   assert.equal(shortcutLabels['nav-history.marks.prev'], 'Nav History: shortcut.prev');
   assert.equal(shortcutLabels['nav-history.marks.attention'], 'Nav History: shortcut.attention');
+  const markToggle = registeredShortcuts.find((item) => item.id === 'nav-history.marks.toggle');
+  assert.deepEqual(markToggle.defaults['desktop:windows'], { code: 'KeyM', modifiers: ['control', 'alt'] });
+  assert.deepEqual(markToggle.defaults['web:windows'], { code: 'KeyM', modifiers: ['primary', 'alt'] });
   for (const shortcut of registeredShortcuts) {
     if (/^nav-history\.presets\.slot[1-9]$/u.test(shortcut.id)
-      || /^nav-history\.marks\.(toggle|next|prev)$/u.test(shortcut.id)) {
-      // New slots and mark commands start unbound.
+      || /^nav-history\.marks\.(next|prev)$/u.test(shortcut.id)) {
+      // New slots and the prev/next mark commands start unbound.
       assert.deepEqual(shortcut.defaults, {}, `${shortcut.id} must not bring a default chord`);
       continue;
     }
@@ -227,7 +230,9 @@ test('apply registers the bottom bar, shortcuts and tracking subscriptions', () 
     assert.equal(shortcut.defaults['desktop:linux'], undefined);
     // Arrow-key commands stay desktop-only (those keys are reserved in the
     // browser), while the model-menu opener adds a browser-safe default.
-    if (shortcut.id === 'nav-history.presets.model-menu' || shortcut.id === 'nav-history.marks.attention') {
+    if (shortcut.id === 'nav-history.presets.model-menu'
+      || shortcut.id === 'nav-history.marks.attention'
+      || shortcut.id === 'nav-history.marks.toggle') {
       assert.ok(shortcut.defaults['web:windows']);
       assert.ok(shortcut.defaults['web:macos']);
     } else {

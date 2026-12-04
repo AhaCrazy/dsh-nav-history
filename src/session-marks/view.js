@@ -219,6 +219,16 @@ function createSessionMarksSettings(React, controller, t, SwitchComponent) {
         }),
       ]),
       h('p', { key: 'subagent-hint', className: 'dmp-hint' }, tr('config.includeSubagentsHint')),
+      h('div', { key: 'row-button-setting', className: 'dmp-cfg-row smk-setting-row' }, [
+        h('span', { key: 'label', className: 'dmp-cfg-label' }, tr('config.showRowButton')),
+        h(Switch, {
+          key: 'switch',
+          checked: controller.showRowButton(),
+          label: tr('config.showRowButton'),
+          onChange: (value) => controller.setShowRowButton(value),
+        }),
+      ]),
+      h('p', { key: 'row-button-hint', className: 'dmp-hint' }, tr('config.showRowButtonHint')),
       h('div', { key: 'actions', className: 'smk-actions' }, [
         h('button', {
           key: 'toggle',
@@ -255,6 +265,7 @@ function createSessionMarkRowButton(React, controller, t) {
   return function SessionMarkRowButton(props) {
     const sessionId = props && typeof props.sessionId === 'string' ? props.sessionId : null;
     const marked = useMarked(React, controller, sessionId);
+    if (!controller.showRowButton()) return null;
     const label = marked ? t('row.unmark') : t('row.mark');
     return h('button', {
       type: 'button',
