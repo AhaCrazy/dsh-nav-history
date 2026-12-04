@@ -161,18 +161,24 @@ const SM_CSS = `
   .smk-attn-stat-running {
     color: var(--dsw-alias-label-secondary);
   }
-  .smk-attn-dot {
-    width: 7px;
-    height: 7px;
-    border-radius: 50%;
-    flex: 0 0 auto;
-  }
-  .smk-attn-dot.is-completed {
-    background: var(--dsw-alias-state-success-primary, #3fb950);
-  }
   .smk-attn-stat-marked > span:first-child {
     font-size: 11px;
     line-height: 1;
+  }
+  .smk-state-dot {
+    position: relative;
+    display: inline-block;
+    flex: none;
+  }
+  .smk-state-dot::after {
+    content: '';
+    position: absolute;
+    inset: 20%;
+    border-radius: 50%;
+    background: currentColor;
+  }
+  .smk-state-dot[data-state='done'] {
+    color: var(--dsw-alias-state-success-primary, #3fb950);
   }
   .smk-attn-panel {
     position: absolute;
@@ -238,9 +244,10 @@ const SM_CSS = `
   }
   .smk-attn-filters {
     display: flex;
-    flex-wrap: wrap;
-    gap: 6px;
-    padding: 0 12px 8px;
+    flex-wrap: nowrap;
+    gap: 5px;
+    margin-left: auto;
+    padding: 0;
   }
   .smk-attn-filter-pill {
     appearance: none;
@@ -273,13 +280,6 @@ const SM_CSS = `
     outline: 2px solid var(--dsw-alias-brand-primary);
     outline-offset: 1px;
   }
-  .smk-attn-filter-dot {
-    width: 7px;
-    height: 7px;
-    border-radius: 50%;
-    flex: 0 0 auto;
-    background: var(--dsw-alias-state-success-primary, #3fb950);
-  }
   .smk-attn-filter-ring {
     width: 7px;
     height: 7px;
@@ -295,10 +295,11 @@ const SM_CSS = `
   }
   .smk-picker-head {
     display: flex;
-    align-items: baseline;
+    align-items: center;
     justify-content: space-between;
     gap: 8px;
-    padding: 10px 12px 7px;
+    min-height: 38px;
+    padding: 8px 12px;
   }
   .smk-picker-title {
     font-size: 13px;
@@ -356,11 +357,10 @@ const SM_CSS = `
     font-size: 12.5px;
   }
   .smk-picker-done {
+    display: inline-flex;
     flex: 0 0 auto;
-    width: 7px;
-    height: 7px;
-    border-radius: 50%;
-    background: var(--dsw-alias-state-success-primary, #3fb950);
+    align-items: center;
+    justify-content: center;
   }
   .smk-picker-mark {
     flex: 0 0 auto;

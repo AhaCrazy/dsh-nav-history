@@ -367,6 +367,13 @@ function createSessionAttentionHud(React, controller, t) {
     h('circle', { key: 'track', className: 'smk-running-track', cx: 12, cy: 12, r: 9.5 }),
     h('circle', { key: 'arc', className: 'smk-running-arc', cx: 12, cy: 12, r: 9.5 }),
   ]));
+  const completedDot = (key, size) => h('span', {
+    key,
+    className: 'smk-state-dot',
+    'data-state': 'done',
+    style: { width: `${size}px`, height: `${size}px` },
+    'aria-hidden': 'true',
+  });
 
   return function SessionAttentionHud() {
     const [, bump] = React.useState(0);
@@ -497,7 +504,7 @@ function createSessionAttentionHud(React, controller, t) {
         title: t('filter.completed'),
         onClick: () => controller.setIncludeCompleted(!controller.includeCompleted()),
       }, [
-        h('span', { key: 'icon', className: 'smk-attn-filter-dot', 'aria-hidden': 'true' }),
+        completedDot('icon', 10),
         h('span', { key: 'label' }, t('filter.completedShort')),
       ]),
     ]);
@@ -525,7 +532,7 @@ function createSessionAttentionHud(React, controller, t) {
           key: 'done',
           className: 'smk-picker-done',
           title: t('picker.completed'),
-        }) : null,
+        }, completedDot('dot', 10)) : null,
         entry.running ? h('span', {
           key: 'running',
           className: 'smk-picker-running',
@@ -539,7 +546,7 @@ function createSessionAttentionHud(React, controller, t) {
       .replace('{marked}', String(markedCount))
       .replace('{running}', String(runningCount))
       .replace('{completed}', String(completedCount));
-    const chip = (key, kind, count, label, dot) => (count > 0 ? h('span', {
+    const chip = (key, kind, count, label) => (count > 0 ? h('span', {
       key,
       className: `smk-attn-stat smk-attn-stat-${kind}`,
       'data-kind': kind,
@@ -547,8 +554,8 @@ function createSessionAttentionHud(React, controller, t) {
     }, [
       kind === 'running'
         ? runningSpinner('icon', 10)
-        : dot
-          ? h('span', { key: 'dot', className: `smk-attn-dot is-${kind}`, 'aria-hidden': 'true' })
+        : kind === 'completed'
+          ? completedDot('icon', 10)
           : h('span', { key: 'glyph', 'aria-hidden': 'true' }, '⚑'),
       h('span', { key: 'count', className: 'smk-attn-stat-count' }, String(count)),
     ]) : null);
@@ -568,9 +575,9 @@ function createSessionAttentionHud(React, controller, t) {
         'aria-label': summary,
         onClick: () => controller.openMarkPicker(),
       }, [
-        chip('marked', 'marked', markedCount, t('filter.marked'), false),
-        chip('completed', 'completed', completedCount, t('picker.completed'), true),
-        chip('running', 'running', runningCount, t('picker.running'), true),
+        chip('marked', 'marked', markedCount, t('filter.marked')),
+        chip('completed', 'completed', completedCount, t('picker.completed')),
+        chip('running', 'running', runningCount, t('picker.running')),
       ]),
       open ? h('div', {
         key: 'panel',
@@ -581,8 +588,8 @@ function createSessionAttentionHud(React, controller, t) {
       }, [
         h('div', { key: 'head', className: 'smk-picker-head' }, [
           h('span', { key: 'title', className: 'smk-picker-title' }, t('picker.title')),
+          filterRow,
         ]),
-        filterRow,
         list,
         h('div', { key: 'hint', className: 'smk-picker-hint' }, t('picker.hint')),
       ]) : null,

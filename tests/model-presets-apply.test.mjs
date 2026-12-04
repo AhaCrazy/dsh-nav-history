@@ -919,6 +919,8 @@ test('attention filters include running and completed sessions', () => {
   const pills = () => findAll(hud, (node) => Array.isArray(node) && node[1] && String(node[1].className || '').includes('smk-attn-filter-pill'));
   assert.equal(pills()[0][1]['aria-pressed'], 'false', 'running is excluded by default');
   assert.equal(pills()[1][1]['aria-pressed'], 'true', 'completed is included by default');
+  assert.ok(findAll(hud, (node) => Array.isArray(node) && node[1] && node[1]['data-state'] === 'done').length >= 2,
+    'the filter icon and completed row use the DSH-style state dot');
   assert.deepEqual(harness.bundleWindow.__dshNavHistory.marks.picker().items.map((item) => item.sessionId), ['s2']);
 
   pills()[0][1].onClick();

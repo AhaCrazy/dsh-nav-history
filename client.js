@@ -6954,18 +6954,24 @@ window.__ModuleLoader__.load({
     .smk-attn-stat-running {
       color: var(--dsw-alias-label-secondary);
     }
-    .smk-attn-dot {
-      width: 7px;
-      height: 7px;
-      border-radius: 50%;
-      flex: 0 0 auto;
-    }
-    .smk-attn-dot.is-completed {
-      background: var(--dsw-alias-state-success-primary, #3fb950);
-    }
     .smk-attn-stat-marked > span:first-child {
       font-size: 11px;
       line-height: 1;
+    }
+    .smk-state-dot {
+      position: relative;
+      display: inline-block;
+      flex: none;
+    }
+    .smk-state-dot::after {
+      content: '';
+      position: absolute;
+      inset: 20%;
+      border-radius: 50%;
+      background: currentColor;
+    }
+    .smk-state-dot[data-state='done'] {
+      color: var(--dsw-alias-state-success-primary, #3fb950);
     }
     .smk-attn-panel {
       position: absolute;
@@ -7031,9 +7037,10 @@ window.__ModuleLoader__.load({
     }
     .smk-attn-filters {
       display: flex;
-      flex-wrap: wrap;
-      gap: 6px;
-      padding: 0 12px 8px;
+      flex-wrap: nowrap;
+      gap: 5px;
+      margin-left: auto;
+      padding: 0;
     }
     .smk-attn-filter-pill {
       appearance: none;
@@ -7066,13 +7073,6 @@ window.__ModuleLoader__.load({
       outline: 2px solid var(--dsw-alias-brand-primary);
       outline-offset: 1px;
     }
-    .smk-attn-filter-dot {
-      width: 7px;
-      height: 7px;
-      border-radius: 50%;
-      flex: 0 0 auto;
-      background: var(--dsw-alias-state-success-primary, #3fb950);
-    }
     .smk-attn-filter-ring {
       width: 7px;
       height: 7px;
@@ -7088,10 +7088,11 @@ window.__ModuleLoader__.load({
     }
     .smk-picker-head {
       display: flex;
-      align-items: baseline;
+      align-items: center;
       justify-content: space-between;
       gap: 8px;
-      padding: 10px 12px 7px;
+      min-height: 38px;
+      padding: 8px 12px;
     }
     .smk-picker-title {
       font-size: 13px;
@@ -7149,11 +7150,10 @@ window.__ModuleLoader__.load({
       font-size: 12.5px;
     }
     .smk-picker-done {
+      display: inline-flex;
       flex: 0 0 auto;
-      width: 7px;
-      height: 7px;
-      border-radius: 50%;
-      background: var(--dsw-alias-state-success-primary, #3fb950);
+      align-items: center;
+      justify-content: center;
     }
     .smk-picker-mark {
       flex: 0 0 auto;
@@ -8251,6 +8251,13 @@ window.__ModuleLoader__.load({
       h('circle', { key: 'track', className: 'smk-running-track', cx: 12, cy: 12, r: 9.5 }),
       h('circle', { key: 'arc', className: 'smk-running-arc', cx: 12, cy: 12, r: 9.5 }),
     ]));
+    const completedDot = (key, size) => h('span', {
+      key,
+      className: 'smk-state-dot',
+      'data-state': 'done',
+      style: { width: `${size}px`, height: `${size}px` },
+      'aria-hidden': 'true',
+    });
 
     return function SessionAttentionHud() {
       const [, bump] = React.useState(0);
@@ -8381,7 +8388,7 @@ window.__ModuleLoader__.load({
           title: t('filter.completed'),
           onClick: () => controller.setIncludeCompleted(!controller.includeCompleted()),
         }, [
-          h('span', { key: 'icon', className: 'smk-attn-filter-dot', 'aria-hidden': 'true' }),
+          completedDot('icon', 10),
           h('span', { key: 'label' }, t('filter.completedShort')),
         ]),
       ]);
@@ -8409,7 +8416,7 @@ window.__ModuleLoader__.load({
             key: 'done',
             className: 'smk-picker-done',
             title: t('picker.completed'),
-          }) : null,
+          }, completedDot('dot', 10)) : null,
           entry.running ? h('span', {
             key: 'running',
             className: 'smk-picker-running',
@@ -8423,7 +8430,7 @@ window.__ModuleLoader__.load({
         .replace('{marked}', String(markedCount))
         .replace('{running}', String(runningCount))
         .replace('{completed}', String(completedCount));
-      const chip = (key, kind, count, label, dot) => (count > 0 ? h('span', {
+      const chip = (key, kind, count, label) => (count > 0 ? h('span', {
         key,
         className: `smk-attn-stat smk-attn-stat-${kind}`,
         'data-kind': kind,
@@ -8431,8 +8438,8 @@ window.__ModuleLoader__.load({
       }, [
         kind === 'running'
           ? runningSpinner('icon', 10)
-          : dot
-            ? h('span', { key: 'dot', className: `smk-attn-dot is-${kind}`, 'aria-hidden': 'true' })
+          : kind === 'completed'
+            ? completedDot('icon', 10)
             : h('span', { key: 'glyph', 'aria-hidden': 'true' }, '⚑'),
         h('span', { key: 'count', className: 'smk-attn-stat-count' }, String(count)),
       ]) : null);
@@ -8452,9 +8459,9 @@ window.__ModuleLoader__.load({
           'aria-label': summary,
           onClick: () => controller.openMarkPicker(),
         }, [
-          chip('marked', 'marked', markedCount, t('filter.marked'), false),
-          chip('completed', 'completed', completedCount, t('picker.completed'), true),
-          chip('running', 'running', runningCount, t('picker.running'), true),
+          chip('marked', 'marked', markedCount, t('filter.marked')),
+          chip('completed', 'completed', completedCount, t('picker.completed')),
+          chip('running', 'running', runningCount, t('picker.running')),
         ]),
         open ? h('div', {
           key: 'panel',
@@ -8465,8 +8472,8 @@ window.__ModuleLoader__.load({
         }, [
           h('div', { key: 'head', className: 'smk-picker-head' }, [
             h('span', { key: 'title', className: 'smk-picker-title' }, t('picker.title')),
+            filterRow,
           ]),
-          filterRow,
           list,
           h('div', { key: 'hint', className: 'smk-picker-hint' }, t('picker.hint')),
         ]) : null,
