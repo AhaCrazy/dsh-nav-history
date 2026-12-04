@@ -198,8 +198,6 @@ test('apply registers the bottom bar, shortcuts and tracking subscriptions', () 
     'nav-history.history.next-message',
     'nav-history.history.prev-message',
     'nav-history.marks.attention',
-    'nav-history.marks.next',
-    'nav-history.marks.prev',
     'nav-history.marks.toggle',
     'nav-history.presets.effort.down',
     'nav-history.presets.effort.up',
@@ -225,8 +223,6 @@ test('apply registers the bottom bar, shortcuts and tracking subscriptions', () 
   assert.equal(shortcutLabels['nav-history.presets.effort.up'], 'Nav History: shortcut.effortUp');
   assert.equal(shortcutLabels['nav-history.presets.model-menu'], 'Nav History: shortcut.modelMenu');
   assert.equal(shortcutLabels['nav-history.marks.toggle'], 'Nav History: shortcut.toggle');
-  assert.equal(shortcutLabels['nav-history.marks.next'], 'Nav History: shortcut.next');
-  assert.equal(shortcutLabels['nav-history.marks.prev'], 'Nav History: shortcut.prev');
   assert.equal(shortcutLabels['nav-history.marks.attention'], 'Nav History: shortcut.attention');
   assert.equal(shortcutLabels['nav-history.session.prev'], 'Nav History: prevSession');
   assert.equal(shortcutLabels['nav-history.session.next'], 'Nav History: nextSession');
@@ -235,10 +231,8 @@ test('apply registers the bottom bar, shortcuts and tracking subscriptions', () 
   assert.deepEqual(markToggle.defaults['web:windows'], { code: 'KeyS', modifiers: ['primary', 'alt'] });
   for (const shortcut of registeredShortcuts) {
     if (/^nav-history\.presets\.slot[1-9]$/u.test(shortcut.id)
-      || /^nav-history\.marks\.(next|prev)$/u.test(shortcut.id)
       || /^nav-history\.history\.(prev|next)-message$/u.test(shortcut.id)) {
-      // New slots, the prev/next mark commands and the Page-key message
-      // commands start without a registry binding.
+      // New slots and the Page-key message commands start without a registry binding.
       assert.deepEqual(shortcut.defaults, {}, `${shortcut.id} must not bring a default chord`);
       continue;
     }
@@ -330,7 +324,7 @@ test('apply registers the bottom bar, shortcuts and tracking subscriptions', () 
     'switching the preset tool off removes its shortcut commands',
   );
   assert.equal(shortcutRegistry.has('nav-history.presets.model-menu'), false);
-  assert.equal(shortcutRegistry.has('nav-history.marks.next'), true, 'marks stay independent');
+  assert.equal(shortcutRegistry.has('nav-history.marks.toggle'), true, 'marks stay independent');
   const afterToggle = configSlot.component({ view: 'page' });
   const statusLabels = findAll(
     afterToggle,
@@ -403,13 +397,11 @@ test('apply registers the bottom bar, shortcuts and tracking subscriptions', () 
   assert.deepEqual(markActions[0].icon, { key: 'nav-history.session-mark' });
   assert.equal(markActions[0].label, 'menu.mark');
   switches[2][1].onChange(false);
-  assert.equal(shortcutRegistry.has('nav-history.marks.next'), false);
-  assert.equal(shortcutRegistry.has('nav-history.marks.prev'), false);
   assert.equal(shortcutRegistry.has('nav-history.marks.toggle'), false);
   assert.equal(shortcutRegistry.has('nav-history.marks.attention'), false);
   assert.equal(contextMenuContributions.length, 0, 'the native menu row follows the tool switch');
   switches[2][1].onChange(true);
-  assert.equal(shortcutRegistry.has('nav-history.marks.next'), true);
+  assert.equal(shortcutRegistry.has('nav-history.marks.toggle'), true);
   assert.equal(shortcutRegistry.has('nav-history.marks.attention'), true);
   assert.equal(contextMenuContributions.length, 1);
 });

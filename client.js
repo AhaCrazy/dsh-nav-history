@@ -6496,10 +6496,8 @@ window.__ModuleLoader__.load({
   const SM_MAX_MARKS = 200;
 
   const SM_TOGGLE_ID = 'nav-history.marks.toggle';
-  const SM_NEXT_ID = 'nav-history.marks.next';
-  const SM_PREV_ID = 'nav-history.marks.prev';
   const SM_ATTENTION_ID = 'nav-history.marks.attention';
-  const SM_SHORTCUT_IDS = [SM_TOGGLE_ID, SM_NEXT_ID, SM_PREV_ID, SM_ATTENTION_ID];
+  const SM_SHORTCUT_IDS = [SM_TOGGLE_ID, SM_ATTENTION_ID];
   const SM_REGIONS = ['page', 'editable'];
   const SM_TOAST_MS = 1800;
 
@@ -6646,8 +6644,6 @@ window.__ModuleLoader__.load({
   /** Session-marks copy. Toolset list copy lives in toolset/locales.js. */
   const marksZh = {
     'shortcut.toggle': '会话标记：标记 / 取消标记当前会话',
-    'shortcut.next': '会话标记：打开关注列表',
-    'shortcut.prev': '会话标记：打开关注列表',
     'shortcut.attention': '关注：打开详情列表',
 
     'attn.title': '关注会话',
@@ -6675,15 +6671,17 @@ window.__ModuleLoader__.load({
     'row.unmark': '取消标记会话',
     'row.marked': '已标记会话',
 
-    'config.hint': '在侧栏会话行的「…」菜单或悬停旗帜上标记会话。标记跳转命令和 Alt+~ 都会打开同一个「关注会话」详情列表：按实际显示顺序列出主会话的已标记会话（已归档会话不显示），并可在标题栏右侧切换「进行中」「已完成」筛选；用 ↑↓ 选择、S 标记/取消标记当前行、1–9 直接打开对应行、Enter 打开、Esc 取消，确认前不会切换会话，也不会清掉其它会话的完成标记。标记当前会话默认 Ctrl+Alt+S，可在工具页或「设置 → 通用 → 快捷键」中搜索「会话标记」修改。',
+    'config.hint': '在侧栏标记会话，并在未读完成 / 标记会话之间快速跳转。',
+    'config.general': '常规',
+    'config.generalHint': '控制标记入口和关注列表的显示方式。',
     'config.showRowButton': '在会话行悬停时显示标记按钮',
-    'config.showRowButtonHint': '关闭后仍可通过会话右键菜单标记，只是会话行悬停时不再显示旗帜按钮。',
+    'config.showRowButtonHint': '关闭后仍可通过会话右键菜单标记，只是行尾不再显示旗帜按钮。',
     'config.anchor': '关注列表按钮位置',
     'config.anchorTop': '左上角',
     'config.anchorBottom': '左下角',
-    'config.anchorHint': '左上角时按钮在左上方，列表向下展开；左下角时按钮在左下方，列表向上展开，两者上下镜像。',
+    'config.anchorHint': '左上角向下展开，左下角向上展开；两种位置的内容布局一致。',
     'config.shortcuts': '快捷键',
-    'config.shortcutHint': '点按键胶囊开始录制；Esc 取消。这里修改的是插件自己的命令，与「设置 → 通用 → 快捷键」同步。「关注」以及两个标记列表命令都会打开同一个详情列表。',
+    'config.shortcutHint': '点击按键开始录制；Esc 取消。与「设置 → 通用 → 快捷键」同步；关注列表内按 S 可直接标记 / 取消标记高亮行。',
     'shortcut.record': '点击录制快捷键',
     'shortcut.recording': '按下组合键…',
     'shortcut.recordingHint': '按 Esc 取消',
@@ -6696,27 +6694,16 @@ window.__ModuleLoader__.load({
     'shortcut.issue': '这个组合键不可用',
     'shortcut.conflict': '与 {names} 冲突',
     'shortcut.failed': '快捷键保存失败',
-    'config.empty': '还没有标记任何会话。',
-    'config.markCurrent': '标记当前会话',
-    'config.unmarkCurrent': '取消标记当前会话',
-    'config.clear': '清空标记',
-    'config.clearConfirm': '再次点击清空全部',
-    'config.remove': '取消标记',
-    'config.open': '打开会话',
-    'config.count': '已标记 {count} 个会话',
 
     'toast.none': '还没有标记的会话',
     'toast.noAttention': '没有待关注的会话',
     'toast.noCurrent': '没有打开的会话',
     'toast.marked': '已标记会话',
     'toast.unmarked': '已取消标记',
-    'toast.cleared': '已清空会话标记',
   };
 
   const marksEn = {
     'shortcut.toggle': 'Session marks: mark / unmark the current session',
-    'shortcut.next': 'Session marks: open the attention list',
-    'shortcut.prev': 'Session marks: open the attention list',
     'shortcut.attention': 'Attention: open the details list',
 
     'attn.title': 'Sessions needing attention',
@@ -6744,15 +6731,17 @@ window.__ModuleLoader__.load({
     'row.unmark': 'Unmark session',
     'row.marked': 'Marked session',
 
-    'config.hint': 'Mark sessions from the sidebar row menu or hover flag. The mark-jump commands and Alt+~ open the same attention detail list: marked main sessions in actual display order (archived sessions are hidden), with Running / Completed filters on the title bar; running rows use the same status spinner as the DSH sidebar; use ↑↓ to choose, S to mark/unmark the highlighted row, 1–9 to open a numbered row, Enter to open, Esc to cancel. Nothing switches or clears another session’s completion marker until you confirm. Marking the current session defaults to Ctrl+Alt+S and can be changed here or under Settings → General → Shortcuts by searching “Session marks”.',
+    'config.hint': 'Mark sessions in the sidebar and jump between marked and unread-completed sessions.',
+    'config.general': 'General',
+    'config.generalHint': 'Control the mark entry and how the attention list is shown.',
     'config.showRowButton': 'Show the mark button when hovering a session row',
     'config.showRowButtonHint': 'Off: marking stays available from the session context menu; the hover flag is hidden.',
     'config.anchor': 'Attention list button position',
     'config.anchorTop': 'Top left',
     'config.anchorBottom': 'Bottom left',
-    'config.anchorHint': 'Top left anchors the button above and expands the list downward; bottom left anchors below and expands upward, mirroring the two layouts vertically.',
+    'config.anchorHint': 'Top left expands downward; bottom left expands upward. Both keep the same content layout.',
     'config.shortcuts': 'Shortcuts',
-    'config.shortcutHint': 'Click a key chip to record; Esc cancels. These are the plugin’s own commands and stay in sync with Settings → General → Shortcuts. The attention command and both mark-list commands open the same details list.',
+    'config.shortcutHint': 'Click a key to record; Esc cancels. Synced with Settings → General → Shortcuts. In the attention list, press S to mark or unmark the highlighted row.',
     'shortcut.record': 'Record shortcut',
     'shortcut.recording': 'Press keys…',
     'shortcut.recordingHint': 'Press Esc to cancel',
@@ -6765,67 +6754,117 @@ window.__ModuleLoader__.load({
     'shortcut.issue': 'That chord is unavailable',
     'shortcut.conflict': 'Conflicts with {names}',
     'shortcut.failed': 'Could not save the shortcut',
-    'config.empty': 'No marked sessions yet.',
-    'config.markCurrent': 'Mark current session',
-    'config.unmarkCurrent': 'Unmark current session',
-    'config.clear': 'Clear marks',
-    'config.clearConfirm': 'Click again to clear all',
-    'config.remove': 'Unmark',
-    'config.open': 'Open session',
-    'config.count': '{count} marked sessions',
 
     'toast.none': 'No marked sessions yet',
     'toast.noAttention': 'Nothing needs attention right now',
     'toast.noCurrent': 'No session is open',
     'toast.marked': 'Session marked',
     'toast.unmarked': 'Session unmarked',
-    'toast.cleared': 'Session marks cleared',
   };
 
   /** Inline CSS for the session-mark settings, row controls and toast. */
   const SM_CSS = `
-    .smk-hint {
-      margin: 0 0 10px;
-      font-size: 12px;
-      line-height: 1.5;
-      color: var(--dsw-alias-label-secondary);
-    }
-    .smk-actions {
+    .smk-settings {
       display: flex;
-      align-items: center;
-      gap: 10px;
-      flex-wrap: wrap;
-      margin-bottom: 10px;
+      flex-direction: column;
+      gap: 12px;
+      max-width: 720px;
     }
-    .smk-item .smk-cwd {
-      flex: 1 1 160px;
-      min-width: 0;
-      overflow: hidden;
-      text-overflow: ellipsis;
-      white-space: nowrap;
+    .smk-card {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      padding: 14px 16px;
+      border: 1px solid var(--dsw-alias-border-l1);
+      border-radius: 12px;
+      background: var(--dsw-alias-bg-layer-1);
+    }
+    .smk-card-head {
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+    }
+    .smk-card-title {
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--dsw-alias-label-primary);
+    }
+    .smk-card-sub {
       font-size: 11.5px;
+      line-height: 1.55;
       color: var(--dsw-alias-label-tertiary);
     }
-    .smk-item .smk-open {
-      appearance: none;
-      border: 0;
-      padding: 0;
-      background: none;
-      text-align: left;
-      cursor: pointer;
+    .smk-field-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 20px;
+      padding-top: 10px;
+      border-top: 1px solid var(--dsw-alias-border-l1);
+    }
+    .smk-field-copy {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+      min-width: 0;
+    }
+    .smk-field-label {
+      font-size: 12.5px;
+      line-height: 18px;
       color: var(--dsw-alias-label-primary);
-      font: inherit;
-      overflow: hidden;
-      text-overflow: ellipsis;
-      white-space: nowrap;
     }
-    .smk-item .smk-open:hover {
-      text-decoration: underline;
+    .smk-field-desc {
+      font-size: 11.5px;
+      line-height: 1.45;
+      color: var(--dsw-alias-label-tertiary);
     }
-    .smk-item .smk-open:focus-visible {
-      outline: 2px solid var(--dsw-alias-brand-primary);
-      outline-offset: 2px;
-      border-radius: 4px;
+    .smk-field-control {
+      flex: 0 0 auto;
+      display: flex;
+      align-items: center;
+    }
+    .smk-shortcut-list {
+      display: flex;
+      flex-direction: column;
+    }
+    .smk-shortcut-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 9px 0;
+      border-top: 1px solid var(--dsw-alias-border-l1);
+    }
+    .smk-shortcut-row:first-child {
+      padding-top: 2px;
+      border-top: 0;
+    }
+    .smk-shortcut-label {
+      font-size: 12.5px;
+      line-height: 18px;
+      color: var(--dsw-alias-label-primary);
+    }
+    .smk-shortcut-keys {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      flex: 0 0 auto;
+    }
+    .smk-error {
+      margin: 0;
+      font-size: 11.5px;
+      line-height: 1.45;
+      color: var(--dsw-alias-state-error-primary, #f85149);
+    }
+    @media (max-width: 560px) {
+      .smk-field-row {
+        align-items: flex-start;
+        flex-direction: column;
+        gap: 8px;
+      }
+      .smk-field-control {
+        align-self: flex-end;
+      }
     }
     .smk-row-btn {
       appearance: none;
@@ -6999,27 +7038,28 @@ window.__ModuleLoader__.load({
     .smk-anchor-options {
       display: inline-flex;
       gap: 2px;
-      padding: 2px;
+      padding: 3px;
       border: 1px solid var(--dsw-alias-border-l1);
-      border-radius: 8px;
-      background: var(--dsw-alias-bg-layer-1);
+      border-radius: 9px;
+      background: var(--dsw-alias-bg-layer-2);
     }
     .smk-anchor-option {
       appearance: none;
       border: 0;
       border-radius: 6px;
-      padding: 4px 9px;
+      padding: 4px 10px;
       background: none;
       color: var(--dsw-alias-label-secondary);
       font: inherit;
       font-size: 11.5px;
+      line-height: 16px;
       cursor: pointer;
     }
     .smk-anchor-option:hover {
       background: var(--dsw-alias-interactive-bg-hover);
     }
     .smk-anchor-option.is-active {
-      background: var(--dsw-alias-bg-layer-2);
+      background: var(--dsw-alias-bg-layer-3, var(--dsw-alias-bg-layer-2));
       color: var(--dsw-alias-label-primary);
       box-shadow: var(--dsw-elevation-inset, none);
     }
@@ -7856,14 +7896,6 @@ window.__ModuleLoader__.load({
       controller.toggle(sessionId);
     }, toggleBinding());
 
-    add(SM_NEXT_ID, 'shortcut.next', [
-      'next marked session', 'next session mark', '下一个标记会话', '会话标记下一个', '标记会话下一个',
-    ], () => { controller.toggleMarkPicker(); });
-
-    add(SM_PREV_ID, 'shortcut.prev', [
-      'previous marked session', 'prev marked session', '上一个标记会话', '会话标记上一个', '标记会话上一个',
-    ], () => { controller.toggleMarkPicker(); });
-
     add(SM_ATTENTION_ID, 'shortcut.attention', [
       'attention', 'next attention', 'next completed session', '关注', '下一个关注', '已完成会话', '待处理会话', '~',
     ], () => { controller.toggleMarkPicker(); }, attentionBinding());
@@ -7899,25 +7931,16 @@ window.__ModuleLoader__.load({
       : function EmptySwitch() { return null; };
     const shortcutLabelKeys = {
       'nav-history.marks.toggle': 'shortcut.toggle',
-      'nav-history.marks.next': 'shortcut.next',
-      'nav-history.marks.prev': 'shortcut.prev',
       'nav-history.marks.attention': 'shortcut.attention',
     };
 
     return function SessionMarksSettings(props) {
       const tr = props && typeof props.t === 'function' ? props.t : t;
       const [, bump] = React.useState(0);
-      const [confirming, setConfirming] = React.useState(false);
       const [recording, setRecording] = React.useState(null);
       const [recordError, setRecordError] = React.useState('');
       React.useEffect(() => controller.subscribe(() => bump((value) => value + 1)), []);
       React.useEffect(() => controller.subscribeShortcuts(() => bump((value) => value + 1)), []);
-
-      React.useEffect(() => {
-        if (!confirming) return undefined;
-        const timer = setTimeout(() => setConfirming(false), 4000);
-        return () => clearTimeout(timer);
-      }, [confirming]);
 
       React.useEffect(() => {
         if (recording === null) return undefined;
@@ -7985,58 +8008,6 @@ window.__ModuleLoader__.load({
         };
       }, [recording]);
 
-      const entries = controller.entries();
-      const currentId = controller.currentSessionId();
-      const currentMarked = currentId !== null && controller.isMarked(currentId);
-      const countText = String(tr('config.count')).replace('{count}', String(entries.length));
-
-      const toggleCurrent = () => {
-        if (currentId === null) {
-          controller.notify(tr('toast.noCurrent'));
-          return;
-        }
-        const marked = controller.toggle(currentId);
-        controller.notify(tr(marked ? 'toast.marked' : 'toast.unmarked'));
-      };
-
-      const clearAll = () => {
-        if (!confirming) {
-          setConfirming(true);
-          return;
-        }
-        controller.clear();
-        controller.notify(tr('toast.cleared'));
-        setConfirming(false);
-      };
-
-      const rows = entries.map((entry, index) => h('div', {
-        key: entry.sessionId,
-        className: 'dmp-cfg-item smk-item',
-        'data-session-mark': entry.sessionId,
-      }, [
-        h('span', { key: 'badge', className: 'dmp-badge' }, String(index + 1)),
-        h('button', {
-          key: 'title',
-          type: 'button',
-          className: 'dmp-cfg-name smk-open',
-          title: tr('config.open'),
-          onClick: () => controller.open(entry.sessionId),
-        }, entry.title || entry.sessionId),
-        h('span', {
-          key: 'cwd',
-          className: 'smk-cwd',
-          title: entry.cwd || '',
-        }, entry.cwd || ''),
-        h('button', {
-          key: 'remove',
-          type: 'button',
-          className: 'dmp-icon-btn',
-          title: tr('config.remove'),
-          'aria-label': tr('config.remove'),
-          onClick: () => controller.toggle(entry.sessionId),
-        }, '✕'),
-      ]));
-
       const shortcutRows = controller.shortcutEntries().map((entry) => {
         const isRecording = recording === entry.id;
         const keys = Array.isArray(entry.keys) ? entry.keys.join('') : '';
@@ -8081,68 +8052,65 @@ window.__ModuleLoader__.load({
             },
           }, '↺'));
         }
-        return h('div', { key: entry.id, className: 'dmp-cfg-row smk-shortcut-row' }, [
-          h('span', { key: 'label', className: 'dmp-cfg-label' }, tr(shortcutLabelKeys[entry.id] || 'config.shortcuts')),
-          h('span', { key: 'keys', className: 'dmp-shortcut' }, children),
+        return h('div', { key: entry.id, className: 'smk-shortcut-row' }, [
+          h('span', { key: 'label', className: 'smk-shortcut-label' }, tr(shortcutLabelKeys[entry.id] || 'config.shortcuts')),
+          h('span', { key: 'keys', className: 'smk-shortcut-keys' }, children),
         ]);
       });
 
-      return h('div', { 'data-dsh-nav-history': 'session-marks' }, [
-        h('p', { key: 'hint', className: 'smk-hint' }, tr('config.hint')),
-        h('div', { key: 'row-button-setting', className: 'dmp-cfg-row smk-setting-row' }, [
-          h('span', { key: 'label', className: 'dmp-cfg-label' }, tr('config.showRowButton')),
-          h(Switch, {
-            key: 'switch',
-            checked: controller.showRowButton(),
-            label: tr('config.showRowButton'),
-            onChange: (value) => controller.setShowRowButton(value),
-          }),
-        ]),
-        h('p', { key: 'row-button-hint', className: 'dmp-hint' }, tr('config.showRowButtonHint')),
-        h('div', { key: 'anchor-setting', className: 'dmp-cfg-row smk-setting-row' }, [
-          h('span', { key: 'label', className: 'dmp-cfg-label' }, tr('config.anchor')),
-          h('span', { key: 'options', className: 'smk-anchor-options' }, [
-            h('button', {
-              key: 'top',
-              type: 'button',
-              className: `smk-anchor-option${controller.anchor() === 'top' ? ' is-active' : ''}`,
-              'aria-pressed': controller.anchor() === 'top' ? 'true' : 'false',
-              onClick: () => controller.setAnchor('top'),
-            }, tr('config.anchorTop')),
-            h('button', {
-              key: 'bottom',
-              type: 'button',
-              className: `smk-anchor-option${controller.anchor() === 'bottom' ? ' is-active' : ''}`,
-              'aria-pressed': controller.anchor() === 'bottom' ? 'true' : 'false',
-              onClick: () => controller.setAnchor('bottom'),
-            }, tr('config.anchorBottom')),
+      return h('div', { className: 'smk-settings', 'data-dsh-nav-history': 'session-marks' }, [
+        h('section', { key: 'general', className: 'smk-card' }, [
+          h('div', { key: 'head', className: 'smk-card-head' }, [
+            h('span', { key: 'title', className: 'smk-card-title' }, tr('config.general')),
+            h('span', { key: 'hint', className: 'smk-card-sub' }, tr('config.hint')),
+          ]),
+          h('div', { key: 'row-button', className: 'smk-field-row' }, [
+            h('div', { key: 'copy', className: 'smk-field-copy' }, [
+              h('span', { key: 'label', className: 'smk-field-label' }, tr('config.showRowButton')),
+              h('span', { key: 'desc', className: 'smk-field-desc' }, tr('config.showRowButtonHint')),
+            ]),
+            h('div', { key: 'control', className: 'smk-field-control' }, h(Switch, {
+              key: 'switch',
+              checked: controller.showRowButton(),
+              label: tr('config.showRowButton'),
+              onChange: (value) => controller.setShowRowButton(value),
+            })),
+          ]),
+          h('div', { key: 'anchor', className: 'smk-field-row' }, [
+            h('div', { key: 'copy', className: 'smk-field-copy' }, [
+              h('span', { key: 'label', className: 'smk-field-label' }, tr('config.anchor')),
+              h('span', { key: 'desc', className: 'smk-field-desc' }, tr('config.anchorHint')),
+            ]),
+            h('div', { key: 'control', className: 'smk-field-control' }, h('span', {
+              key: 'options',
+              className: 'smk-anchor-options',
+              role: 'group',
+              'aria-label': tr('config.anchor'),
+            }, [
+              h('button', {
+                key: 'top',
+                type: 'button',
+                className: `smk-anchor-option${controller.anchor() === 'top' ? ' is-active' : ''}`,
+                'aria-pressed': controller.anchor() === 'top' ? 'true' : 'false',
+                onClick: () => controller.setAnchor('top'),
+              }, tr('config.anchorTop')),
+              h('button', {
+                key: 'bottom',
+                type: 'button',
+                className: `smk-anchor-option${controller.anchor() === 'bottom' ? ' is-active' : ''}`,
+                'aria-pressed': controller.anchor() === 'bottom' ? 'true' : 'false',
+                onClick: () => controller.setAnchor('bottom'),
+              }, tr('config.anchorBottom')),
+            ])),
           ]),
         ]),
-        h('p', { key: 'anchor-hint', className: 'dmp-hint' }, tr('config.anchorHint')),
-        h('div', { key: 'actions', className: 'smk-actions' }, [
-          h('button', {
-            key: 'toggle',
-            type: 'button',
-            className: 'dmp-primary',
-            disabled: currentId === null,
-            onClick: toggleCurrent,
-          }, currentMarked ? tr('config.unmarkCurrent') : tr('config.markCurrent')),
-          entries.length > 0 ? h('button', {
-            key: 'clear',
-            type: 'button',
-            className: 'dmp-link',
-            onClick: clearAll,
-          }, confirming ? tr('config.clearConfirm') : tr('config.clear')) : null,
-          h('span', { key: 'count', className: 'dmp-hint' }, countText),
-        ]),
-        entries.length === 0
-          ? h('p', { key: 'empty', className: 'dmp-hint' }, tr('config.empty'))
-          : h('div', { key: 'list', className: 'dmp-cfg-list' }, rows),
-        h('div', { key: 'shortcuts', className: 'dmp-section smk-shortcuts' }, [
-          h('div', { key: 'head', className: 'dmp-head' }, tr('config.shortcuts')),
-          h('p', { key: 'hint', className: 'dmp-hint' }, tr('config.shortcutHint')),
-          ...shortcutRows,
-          recordError ? h('p', { key: 'error', className: 'dmp-error', role: 'status' }, recordError) : null,
+        h('section', { key: 'shortcuts', className: 'smk-card' }, [
+          h('div', { key: 'head', className: 'smk-card-head' }, [
+            h('span', { key: 'title', className: 'smk-card-title' }, tr('config.shortcuts')),
+            h('span', { key: 'hint', className: 'smk-card-sub' }, tr('config.shortcutHint')),
+          ]),
+          h('div', { key: 'list', className: 'smk-shortcut-list' }, shortcutRows),
+          recordError ? h('p', { key: 'error', className: 'smk-error', role: 'status' }, recordError) : null,
         ]),
       ]);
     };
@@ -9086,8 +9054,6 @@ window.__ModuleLoader__.load({
                 const sessionId = marks.currentSessionId();
                 return sessionId === null ? false : marks.toggle(sessionId);
               },
-              next: () => marks.openMarkPicker(),
-              prev: () => marks.openMarkPicker(),
               attention: () => marks.openMarkPicker(),
               picker: () => marks.getMarkPicker(),
               pickerMove: (delta) => marks.moveMarkPicker(delta),

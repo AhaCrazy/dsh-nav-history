@@ -19,25 +19,16 @@ function createSessionMarksSettings(React, controller, t, SwitchComponent) {
     : function EmptySwitch() { return null; };
   const shortcutLabelKeys = {
     'nav-history.marks.toggle': 'shortcut.toggle',
-    'nav-history.marks.next': 'shortcut.next',
-    'nav-history.marks.prev': 'shortcut.prev',
     'nav-history.marks.attention': 'shortcut.attention',
   };
 
   return function SessionMarksSettings(props) {
     const tr = props && typeof props.t === 'function' ? props.t : t;
     const [, bump] = React.useState(0);
-    const [confirming, setConfirming] = React.useState(false);
     const [recording, setRecording] = React.useState(null);
     const [recordError, setRecordError] = React.useState('');
     React.useEffect(() => controller.subscribe(() => bump((value) => value + 1)), []);
     React.useEffect(() => controller.subscribeShortcuts(() => bump((value) => value + 1)), []);
-
-    React.useEffect(() => {
-      if (!confirming) return undefined;
-      const timer = setTimeout(() => setConfirming(false), 4000);
-      return () => clearTimeout(timer);
-    }, [confirming]);
 
     React.useEffect(() => {
       if (recording === null) return undefined;
@@ -105,58 +96,6 @@ function createSessionMarksSettings(React, controller, t, SwitchComponent) {
       };
     }, [recording]);
 
-    const entries = controller.entries();
-    const currentId = controller.currentSessionId();
-    const currentMarked = currentId !== null && controller.isMarked(currentId);
-    const countText = String(tr('config.count')).replace('{count}', String(entries.length));
-
-    const toggleCurrent = () => {
-      if (currentId === null) {
-        controller.notify(tr('toast.noCurrent'));
-        return;
-      }
-      const marked = controller.toggle(currentId);
-      controller.notify(tr(marked ? 'toast.marked' : 'toast.unmarked'));
-    };
-
-    const clearAll = () => {
-      if (!confirming) {
-        setConfirming(true);
-        return;
-      }
-      controller.clear();
-      controller.notify(tr('toast.cleared'));
-      setConfirming(false);
-    };
-
-    const rows = entries.map((entry, index) => h('div', {
-      key: entry.sessionId,
-      className: 'dmp-cfg-item smk-item',
-      'data-session-mark': entry.sessionId,
-    }, [
-      h('span', { key: 'badge', className: 'dmp-badge' }, String(index + 1)),
-      h('button', {
-        key: 'title',
-        type: 'button',
-        className: 'dmp-cfg-name smk-open',
-        title: tr('config.open'),
-        onClick: () => controller.open(entry.sessionId),
-      }, entry.title || entry.sessionId),
-      h('span', {
-        key: 'cwd',
-        className: 'smk-cwd',
-        title: entry.cwd || '',
-      }, entry.cwd || ''),
-      h('button', {
-        key: 'remove',
-        type: 'button',
-        className: 'dmp-icon-btn',
-        title: tr('config.remove'),
-        'aria-label': tr('config.remove'),
-        onClick: () => controller.toggle(entry.sessionId),
-      }, '✕'),
-    ]));
-
     const shortcutRows = controller.shortcutEntries().map((entry) => {
       const isRecording = recording === entry.id;
       const keys = Array.isArray(entry.keys) ? entry.keys.join('') : '';
@@ -201,68 +140,65 @@ function createSessionMarksSettings(React, controller, t, SwitchComponent) {
           },
         }, '↺'));
       }
-      return h('div', { key: entry.id, className: 'dmp-cfg-row smk-shortcut-row' }, [
-        h('span', { key: 'label', className: 'dmp-cfg-label' }, tr(shortcutLabelKeys[entry.id] || 'config.shortcuts')),
-        h('span', { key: 'keys', className: 'dmp-shortcut' }, children),
+      return h('div', { key: entry.id, className: 'smk-shortcut-row' }, [
+        h('span', { key: 'label', className: 'smk-shortcut-label' }, tr(shortcutLabelKeys[entry.id] || 'config.shortcuts')),
+        h('span', { key: 'keys', className: 'smk-shortcut-keys' }, children),
       ]);
     });
 
-    return h('div', { 'data-dsh-nav-history': 'session-marks' }, [
-      h('p', { key: 'hint', className: 'smk-hint' }, tr('config.hint')),
-      h('div', { key: 'row-button-setting', className: 'dmp-cfg-row smk-setting-row' }, [
-        h('span', { key: 'label', className: 'dmp-cfg-label' }, tr('config.showRowButton')),
-        h(Switch, {
-          key: 'switch',
-          checked: controller.showRowButton(),
-          label: tr('config.showRowButton'),
-          onChange: (value) => controller.setShowRowButton(value),
-        }),
-      ]),
-      h('p', { key: 'row-button-hint', className: 'dmp-hint' }, tr('config.showRowButtonHint')),
-      h('div', { key: 'anchor-setting', className: 'dmp-cfg-row smk-setting-row' }, [
-        h('span', { key: 'label', className: 'dmp-cfg-label' }, tr('config.anchor')),
-        h('span', { key: 'options', className: 'smk-anchor-options' }, [
-          h('button', {
-            key: 'top',
-            type: 'button',
-            className: `smk-anchor-option${controller.anchor() === 'top' ? ' is-active' : ''}`,
-            'aria-pressed': controller.anchor() === 'top' ? 'true' : 'false',
-            onClick: () => controller.setAnchor('top'),
-          }, tr('config.anchorTop')),
-          h('button', {
-            key: 'bottom',
-            type: 'button',
-            className: `smk-anchor-option${controller.anchor() === 'bottom' ? ' is-active' : ''}`,
-            'aria-pressed': controller.anchor() === 'bottom' ? 'true' : 'false',
-            onClick: () => controller.setAnchor('bottom'),
-          }, tr('config.anchorBottom')),
+    return h('div', { className: 'smk-settings', 'data-dsh-nav-history': 'session-marks' }, [
+      h('section', { key: 'general', className: 'smk-card' }, [
+        h('div', { key: 'head', className: 'smk-card-head' }, [
+          h('span', { key: 'title', className: 'smk-card-title' }, tr('config.general')),
+          h('span', { key: 'hint', className: 'smk-card-sub' }, tr('config.hint')),
+        ]),
+        h('div', { key: 'row-button', className: 'smk-field-row' }, [
+          h('div', { key: 'copy', className: 'smk-field-copy' }, [
+            h('span', { key: 'label', className: 'smk-field-label' }, tr('config.showRowButton')),
+            h('span', { key: 'desc', className: 'smk-field-desc' }, tr('config.showRowButtonHint')),
+          ]),
+          h('div', { key: 'control', className: 'smk-field-control' }, h(Switch, {
+            key: 'switch',
+            checked: controller.showRowButton(),
+            label: tr('config.showRowButton'),
+            onChange: (value) => controller.setShowRowButton(value),
+          })),
+        ]),
+        h('div', { key: 'anchor', className: 'smk-field-row' }, [
+          h('div', { key: 'copy', className: 'smk-field-copy' }, [
+            h('span', { key: 'label', className: 'smk-field-label' }, tr('config.anchor')),
+            h('span', { key: 'desc', className: 'smk-field-desc' }, tr('config.anchorHint')),
+          ]),
+          h('div', { key: 'control', className: 'smk-field-control' }, h('span', {
+            key: 'options',
+            className: 'smk-anchor-options',
+            role: 'group',
+            'aria-label': tr('config.anchor'),
+          }, [
+            h('button', {
+              key: 'top',
+              type: 'button',
+              className: `smk-anchor-option${controller.anchor() === 'top' ? ' is-active' : ''}`,
+              'aria-pressed': controller.anchor() === 'top' ? 'true' : 'false',
+              onClick: () => controller.setAnchor('top'),
+            }, tr('config.anchorTop')),
+            h('button', {
+              key: 'bottom',
+              type: 'button',
+              className: `smk-anchor-option${controller.anchor() === 'bottom' ? ' is-active' : ''}`,
+              'aria-pressed': controller.anchor() === 'bottom' ? 'true' : 'false',
+              onClick: () => controller.setAnchor('bottom'),
+            }, tr('config.anchorBottom')),
+          ])),
         ]),
       ]),
-      h('p', { key: 'anchor-hint', className: 'dmp-hint' }, tr('config.anchorHint')),
-      h('div', { key: 'actions', className: 'smk-actions' }, [
-        h('button', {
-          key: 'toggle',
-          type: 'button',
-          className: 'dmp-primary',
-          disabled: currentId === null,
-          onClick: toggleCurrent,
-        }, currentMarked ? tr('config.unmarkCurrent') : tr('config.markCurrent')),
-        entries.length > 0 ? h('button', {
-          key: 'clear',
-          type: 'button',
-          className: 'dmp-link',
-          onClick: clearAll,
-        }, confirming ? tr('config.clearConfirm') : tr('config.clear')) : null,
-        h('span', { key: 'count', className: 'dmp-hint' }, countText),
-      ]),
-      entries.length === 0
-        ? h('p', { key: 'empty', className: 'dmp-hint' }, tr('config.empty'))
-        : h('div', { key: 'list', className: 'dmp-cfg-list' }, rows),
-      h('div', { key: 'shortcuts', className: 'dmp-section smk-shortcuts' }, [
-        h('div', { key: 'head', className: 'dmp-head' }, tr('config.shortcuts')),
-        h('p', { key: 'hint', className: 'dmp-hint' }, tr('config.shortcutHint')),
-        ...shortcutRows,
-        recordError ? h('p', { key: 'error', className: 'dmp-error', role: 'status' }, recordError) : null,
+      h('section', { key: 'shortcuts', className: 'smk-card' }, [
+        h('div', { key: 'head', className: 'smk-card-head' }, [
+          h('span', { key: 'title', className: 'smk-card-title' }, tr('config.shortcuts')),
+          h('span', { key: 'hint', className: 'smk-card-sub' }, tr('config.shortcutHint')),
+        ]),
+        h('div', { key: 'list', className: 'smk-shortcut-list' }, shortcutRows),
+        recordError ? h('p', { key: 'error', className: 'smk-error', role: 'status' }, recordError) : null,
       ]),
     ]);
   };

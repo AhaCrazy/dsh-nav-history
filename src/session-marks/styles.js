@@ -1,47 +1,106 @@
 /** Inline CSS for the session-mark settings, row controls and toast. */
 const SM_CSS = `
-  .smk-hint {
-    margin: 0 0 10px;
-    font-size: 12px;
-    line-height: 1.5;
-    color: var(--dsw-alias-label-secondary);
-  }
-  .smk-actions {
+  .smk-settings {
     display: flex;
-    align-items: center;
-    gap: 10px;
-    flex-wrap: wrap;
-    margin-bottom: 10px;
+    flex-direction: column;
+    gap: 12px;
+    max-width: 720px;
   }
-  .smk-item .smk-cwd {
-    flex: 1 1 160px;
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+  .smk-card {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding: 14px 16px;
+    border: 1px solid var(--dsw-alias-border-l1);
+    border-radius: 12px;
+    background: var(--dsw-alias-bg-layer-1);
+  }
+  .smk-card-head {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+  }
+  .smk-card-title {
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--dsw-alias-label-primary);
+  }
+  .smk-card-sub {
     font-size: 11.5px;
+    line-height: 1.55;
     color: var(--dsw-alias-label-tertiary);
   }
-  .smk-item .smk-open {
-    appearance: none;
-    border: 0;
-    padding: 0;
-    background: none;
-    text-align: left;
-    cursor: pointer;
+  .smk-field-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 20px;
+    padding-top: 10px;
+    border-top: 1px solid var(--dsw-alias-border-l1);
+  }
+  .smk-field-copy {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+  }
+  .smk-field-label {
+    font-size: 12.5px;
+    line-height: 18px;
     color: var(--dsw-alias-label-primary);
-    font: inherit;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
   }
-  .smk-item .smk-open:hover {
-    text-decoration: underline;
+  .smk-field-desc {
+    font-size: 11.5px;
+    line-height: 1.45;
+    color: var(--dsw-alias-label-tertiary);
   }
-  .smk-item .smk-open:focus-visible {
-    outline: 2px solid var(--dsw-alias-brand-primary);
-    outline-offset: 2px;
-    border-radius: 4px;
+  .smk-field-control {
+    flex: 0 0 auto;
+    display: flex;
+    align-items: center;
+  }
+  .smk-shortcut-list {
+    display: flex;
+    flex-direction: column;
+  }
+  .smk-shortcut-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 9px 0;
+    border-top: 1px solid var(--dsw-alias-border-l1);
+  }
+  .smk-shortcut-row:first-child {
+    padding-top: 2px;
+    border-top: 0;
+  }
+  .smk-shortcut-label {
+    font-size: 12.5px;
+    line-height: 18px;
+    color: var(--dsw-alias-label-primary);
+  }
+  .smk-shortcut-keys {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    flex: 0 0 auto;
+  }
+  .smk-error {
+    margin: 0;
+    font-size: 11.5px;
+    line-height: 1.45;
+    color: var(--dsw-alias-state-error-primary, #f85149);
+  }
+  @media (max-width: 560px) {
+    .smk-field-row {
+      align-items: flex-start;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .smk-field-control {
+      align-self: flex-end;
+    }
   }
   .smk-row-btn {
     appearance: none;
@@ -215,27 +274,28 @@ const SM_CSS = `
   .smk-anchor-options {
     display: inline-flex;
     gap: 2px;
-    padding: 2px;
+    padding: 3px;
     border: 1px solid var(--dsw-alias-border-l1);
-    border-radius: 8px;
-    background: var(--dsw-alias-bg-layer-1);
+    border-radius: 9px;
+    background: var(--dsw-alias-bg-layer-2);
   }
   .smk-anchor-option {
     appearance: none;
     border: 0;
     border-radius: 6px;
-    padding: 4px 9px;
+    padding: 4px 10px;
     background: none;
     color: var(--dsw-alias-label-secondary);
     font: inherit;
     font-size: 11.5px;
+    line-height: 16px;
     cursor: pointer;
   }
   .smk-anchor-option:hover {
     background: var(--dsw-alias-interactive-bg-hover);
   }
   .smk-anchor-option.is-active {
-    background: var(--dsw-alias-bg-layer-2);
+    background: var(--dsw-alias-bg-layer-3, var(--dsw-alias-bg-layer-2));
     color: var(--dsw-alias-label-primary);
     box-shadow: var(--dsw-elevation-inset, none);
   }

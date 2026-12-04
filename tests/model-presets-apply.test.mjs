@@ -712,7 +712,7 @@ test('the tool settings page renders reorder and shortcut controls', () => {
   assert.equal(edit.revision, 'rev-1');
 });
 
-test('session marks toggle from the native session menu and row, cycle with shortcuts, and list in settings', async () => {
+test('session marks toggle from the native menu and row, open the chooser, and render settings', async () => {
   resetStorage();
   const harness = applyBundle();
 
@@ -733,14 +733,13 @@ test('session marks toggle from the native session menu and row, cycle with shor
   rowTree[1].onClick();
   assert.deepEqual(JSON.parse(storage.get('dsh.nav-history.marks.v1')).ids, ['s2', 's3']);
 
-  const next = shortcut(harness, 'nav-history.marks.next');
-  const prev = shortcut(harness, 'nav-history.marks.prev');
+  const attention = shortcut(harness, 'nav-history.marks.attention');
   harness.selectionState.sessionId = 's1';
-  next.resolve({ region: 'page' }).run();
-  assert.deepEqual(harness.openedSessions, [], 'next opens the chooser instead of jumping');
+  attention.resolve({ region: 'page' }).run();
+  assert.deepEqual(harness.openedSessions, [], 'attention opens the chooser instead of jumping');
   const firstPicker = harness.bundleWindow.__dshNavHistory.marks.picker();
   assert.deepEqual(firstPicker.items.map((item) => item.sessionId), ['s2', 's3']);
-  assert.equal(firstPicker.index, 0, 'from an unmarked session, next highlights the first mark');
+  assert.equal(firstPicker.index, 0, 'the chooser starts on the first item');
   const hudSlot = harness.registeredSlots.find((item) => item.options.id === 'nav-history.session-marks.attention');
   const hudTree = renderComponent(hudSlot.component, {});
   const detailPanel = findAll(hudTree, (node) => Array.isArray(node) && node[1] && node[1]['data-dsh-nav-history'] === 'attention-list')[0];
@@ -749,13 +748,6 @@ test('session marks toggle from the native session menu and row, cycle with shor
   assert.equal(harness.bundleWindow.__dshNavHistory.marks.picker().index, 1);
   harness.bundleWindow.__dshNavHistory.marks.pickerConfirm();
   assert.deepEqual(harness.openedSessions, ['s3'], 'Enter opens only the highlighted mark');
-
-  harness.selectionState.sessionId = 's3';
-  prev.resolve({ region: 'page' }).run();
-  assert.deepEqual(harness.openedSessions, ['s3']);
-  assert.equal(harness.bundleWindow.__dshNavHistory.marks.picker().index, 0, 'prev highlights the previous mark');
-  harness.bundleWindow.__dshNavHistory.marks.pickerConfirm();
-  assert.deepEqual(harness.openedSessions, ['s3', 's2']);
 
   harness.selectionState.sessionId = 's1';
   const config = harness.registeredSlots.find((item) => item.options.name === 'plugins.bundle.config');
@@ -767,13 +759,12 @@ test('session marks toggle from the native session menu and row, cycle with shor
   )[0];
   assert.ok(settingsNode, 'the session-marks tool page renders');
   const settings = renderNode(settingsNode);
-  const markedRows = findAll(settings, (node) => Array.isArray(node) && node[1] && node[1]['data-session-mark']);
-  assert.deepEqual(markedRows.map((node) => node[1]['data-session-mark']), ['s2', 's3']);
-
-  const markCurrent = findAll(settings, (node) => Array.isArray(node) && node[1] && node[1].className === 'dmp-primary')[0];
-  assert.equal(markCurrent[2], 'config.markCurrent');
-  markCurrent[1].onClick();
-  assert.deepEqual(JSON.parse(storage.get('dsh.nav-history.marks.v1')).ids, ['s2', 's3', 's1']);
+  assert.equal(findAll(settings, (node) => Array.isArray(node) && node[1] && node[1]['data-session-mark']).length, 0,
+    'the settings page no longer lists marked sessions');
+  assert.equal(findAll(settings, (node) => Array.isArray(node) && node[1] && node[1].className === 'dmp-primary').length, 0,
+    'the settings page no longer has mark/clear actions');
+  assert.equal(findAll(settings, (node) => Array.isArray(node) && node[1] && String(node[1].className || '').includes('dmp-key')).length, 2,
+    'only the current-site mark shortcut and the attention-list shortcut remain');
 });
 
 test('workspace session shortcuts follow the current workspace order', () => {
@@ -840,7 +831,7 @@ test('attention and mark shortcuts open one unified details list', () => {
   assert.deepEqual(harness.openedSessions, ['s1']);
 });
 
-test('session marks settings expose shortcut controls and main only completions', () => {
+test('session marks settings expose the two shortcuts and the row-button switch', () => {
   resetStorage();
   const harness = applyBundle();
   harness.setStatuses(new Map([
@@ -856,11 +847,13 @@ test('session marks settings expose shortcut controls and main only completions'
   const settings = renderNode(settingsNode);
 
   const chips = findAll(settings, (node) => Array.isArray(node) && node[1] && String(node[1].className || '').includes('dmp-key'));
-  assert.equal(chips.length, 4, 'all four mark commands appear in the plugin page');
-  const labels = findAll(settings, (node) => Array.isArray(node) && node[1] && node[1].className === 'dmp-cfg-label')
+  assert.equal(chips.length, 2, 'only the two remaining mark commands appear in the plugin page');
+  const labels = findAll(settings, (node) => Array.isArray(node) && node[1] && (node[1].className === 'smk-field-label' || node[1].className === 'smk-shortcut-label'))
     .map((node) => node[2]);
   assert.ok(labels.includes('shortcut.toggle'));
   assert.ok(labels.includes('shortcut.attention'));
+  assert.ok(labels.includes('config.showRowButton'));
+  assert.ok(labels.includes('config.anchor'));
 
   const hudSlot = harness.registeredSlots.find((item) => item.options.id === 'nav-history.session-marks.attention');
   const completedCountOf = (tree) => {

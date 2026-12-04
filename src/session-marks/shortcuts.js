@@ -1,6 +1,6 @@
 /** Shortcut commands for session marks. Every command starts unbound. */
 import { LABEL_PREFIX } from '../constants.js';
-import { SM_ATTENTION_ID, SM_NEXT_ID, SM_PREV_ID, SM_REGIONS, SM_TOGGLE_ID } from './constants.js';
+import { SM_ATTENTION_ID, SM_REGIONS, SM_TOGGLE_ID } from './constants.js';
 
 /** Desktop Ctrl+Alt+S (mark/unmark); the Web runtime needs a primary-modifier chord. */
 function toggleBinding() {
@@ -56,14 +56,6 @@ function registerSessionMarkShortcuts(shortcuts, controller, t) {
     }
     controller.toggle(sessionId);
   }, toggleBinding());
-
-  add(SM_NEXT_ID, 'shortcut.next', [
-    'next marked session', 'next session mark', '下一个标记会话', '会话标记下一个', '标记会话下一个',
-  ], () => { controller.toggleMarkPicker(); });
-
-  add(SM_PREV_ID, 'shortcut.prev', [
-    'previous marked session', 'prev marked session', '上一个标记会话', '会话标记上一个', '标记会话上一个',
-  ], () => { controller.toggleMarkPicker(); });
 
   add(SM_ATTENTION_ID, 'shortcut.attention', [
     'attention', 'next attention', 'next completed session', '关注', '下一个关注', '已完成会话', '待处理会话', '~',
