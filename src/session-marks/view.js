@@ -103,28 +103,6 @@ function createSessionMarksSettings(React, controller, t) {
   };
 }
 
-/** Legacy session-row menu entry used by the workspace session context menu. */
-function createSessionMarkMenuItem(React, controller, t) {
-  const h = React.createElement;
-
-  return function SessionMarkMenuItem(props) {
-    const sessionId = props && typeof props.sessionId === 'string' ? props.sessionId : null;
-    const useMenuOpenState = props && typeof props.useMenuOpenState === 'function' ? props.useMenuOpenState : null;
-    const menuState = useMenuOpenState !== null ? useMenuOpenState() : null;
-    const setMenuOpen = menuState && typeof menuState[1] === 'function' ? menuState[1] : null;
-    const marked = useMarked(React, controller, sessionId);
-    return h('button', {
-      type: 'button',
-      role: 'menuitem',
-      className: 'smk-menu-item',
-      onClick: () => {
-        if (setMenuOpen !== null) setMenuOpen(false);
-        controller.toggle(sessionId);
-      },
-    }, marked ? t('menu.unmark') : t('menu.mark'));
-  };
-}
-
 /** Hover action for one session row: a flag that toggles the mark. */
 function createSessionMarkRowButton(React, controller, t) {
   const h = React.createElement;
@@ -161,6 +139,25 @@ function createSessionMarkIndicator(React, controller, t) {
   };
 }
 
+
+/** Native context-menu glyph for the mark action. */
+function createSessionMarkMenuIcon(React) {
+  const h = React.createElement;
+  return function SessionMarkMenuIcon() {
+    return h('svg', {
+      viewBox: '0 0 16 16',
+      width: 16,
+      height: 16,
+      fill: 'none',
+      'aria-hidden': 'true',
+    }, h('path', {
+      d: 'M4 2.6h8v10.8L8 10.7l-4 2.7V2.6Z',
+      stroke: 'currentColor',
+      strokeWidth: 1.4,
+      strokeLinejoin: 'round',
+    }));
+  };
+}
 /** Short-lived toast for no-mark / no-session feedback. */
 function createSessionMarkToast(React, controller) {
   const h = React.createElement;
@@ -180,7 +177,7 @@ function createSessionMarkToast(React, controller) {
 
 export {
   createSessionMarkIndicator,
-  createSessionMarkMenuItem,
+  createSessionMarkMenuIcon,
   createSessionMarkRowButton,
   createSessionMarksSettings,
   createSessionMarkToast,

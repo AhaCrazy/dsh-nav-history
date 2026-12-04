@@ -18,7 +18,7 @@ export const WIDTH_STEP = 8;
 export const DEFAULT_ENTRY_WIDTH = 160;
 
 /** Client services this plugin reads; kept next to the constants for one place to change. */
-export const INJECT = ['slots', 'locale', 'layout', 'uiWorkspace', 'sessions', 'shortcuts'];
+export const INJECT = ['slots', 'locale', 'layout', 'uiWorkspace', 'sessions', 'shortcuts', 'contextMenus'];
 
 /**
  * Command ids follow `nav-history.<tool>.<action>`. The settings list sorts by

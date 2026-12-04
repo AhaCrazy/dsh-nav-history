@@ -45,6 +45,7 @@ function makeContext(initial) {
   const composerFocuses = [];
   const registeredSlots = [];
   const registeredShortcuts = [];
+  const contextMenuContributions = [];
   const effectLabels = [];
   const store = makeSnapshotStore(initial);
 
@@ -121,6 +122,15 @@ function makeContext(initial) {
         shortcutRecordings.push(active);
       },
     },
+    contextMenus: {
+      register(contribution) {
+        contextMenuContributions.push(contribution);
+        return () => {
+          const index = contextMenuContributions.indexOf(contribution);
+          if (index >= 0) contextMenuContributions.splice(index, 1);
+        };
+      },
+    },
     layout: {
       panelInfo: { getSnapshot: () => ({ activePanelId: selectionState.panelId }), subscribe: () => () => {} },
       selectPanel() {},
@@ -159,7 +169,7 @@ function makeContext(initial) {
   services.layout = ctx.layout;
   services.modelDirectories = { directoryFor: () => directory };
 
-  return { ctx, selections, openedSessions, selectionState, composerFocuses, registeredSlots, registeredShortcuts, effectLabels, store, shortcutEdits, shortcutRecordings, shortcutRows };
+  return { ctx, selections, openedSessions, selectionState, composerFocuses, registeredSlots, registeredShortcuts, contextMenuContributions, effectLabels, store, shortcutEdits, shortcutRecordings, shortcutRows };
 }
 
 function applyBundle(initial) {
@@ -177,18 +187,18 @@ function shortcut(harness, id) {
 
 const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
 
-test('the bundle registers both capabilities and the preset surfaces', () => {
+test('the bundle registers all three capabilities and the preset surfaces', () => {
   resetStorage();
   const harness = applyBundle();
   const names = harness.registeredSlots.map((item) => item.options.name).sort();
   assert.deepEqual(names, [
+    'contextMenu.icon',
     'conversation.input.model.options',
     'plugins.bundle.config',
     'shell.bottom',
     'shell.overlay',
     'shell.overlay',
     'sidebar.session.row.trailing',
-    'sidebar.workspaces.session.menu.item',
     'sidebar.workspaces.session.row.action',
   ]);
   assert.ok(harness.effectLabels.includes('nav-history: tracking'));
@@ -663,17 +673,18 @@ test('the tool settings page renders reorder and shortcut controls', () => {
   assert.equal(edit.revision, 'rev-1');
 });
 
-test('session marks toggle in the row and menu, cycle with shortcuts, and list in settings', async () => {
+test('session marks toggle from the native session menu and row, cycle with shortcuts, and list in settings', async () => {
   resetStorage();
   const harness = applyBundle();
 
-  const menuSlot = harness.registeredSlots.find((item) => item.options.name === 'sidebar.workspaces.session.menu.item');
-  const menuTree = renderComponent(menuSlot.component, {
-    sessionId: 's2',
-    useMenuOpenState: () => [false, () => {}],
-  });
-  assert.equal(menuTree[2], 'menu.mark');
-  menuTree[1].onClick();
+  const contribution = harness.contextMenuContributions.find((item) => item.id === 'nav-history.session-mark');
+  assert.ok(contribution, 'the mark action is a native context-menu contribution');
+  assert.equal(contribution.target, 'session');
+  assert.equal(contribution.order, 50, 'the mark row sits above Pin');
+  const menuActions = contribution.resolve({ sessionId: 's2', displayTitle: 'Session Two' });
+  assert.equal(menuActions[0].label, 'menu.mark');
+  assert.deepEqual(menuActions[0].icon, { key: 'nav-history.session-mark' });
+  menuActions[0].run();
   assert.deepEqual(JSON.parse(storage.get('dsh.nav-history.marks.v1')).ids, ['s2']);
 
   const rowSlot = harness.registeredSlots.find((item) => item.options.name === 'sidebar.workspaces.session.row.action');

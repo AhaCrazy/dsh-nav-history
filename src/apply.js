@@ -44,7 +44,7 @@ import { createSessionMarks } from './session-marks/controller.js';
 import { registerSessionMarkShortcuts } from './session-marks/shortcuts.js';
 import {
   createSessionMarkIndicator,
-  createSessionMarkMenuItem,
+  createSessionMarkMenuIcon,
   createSessionMarkRowButton,
   createSessionMarksSettings,
   createSessionMarkToast,
@@ -207,7 +207,7 @@ export function createClientModule(React) {
     const PresetToastSurface = createPresetToast(React, presets);
     const PresetToast = createToolGate(React, PresetToastSurface, presetsGate);
     const MarkSettings = createSessionMarksSettings(React, marks, marksT);
-    const MarkMenu = createToolGate(React, createSessionMarkMenuItem(React, marks, marksT), marksGate);
+    const MarkMenuIcon = createSessionMarkMenuIcon(React);
     const MarkRowButton = createToolGate(React, createSessionMarkRowButton(React, marks, marksT), marksGate);
     const MarkIndicator = createToolGate(React, createSessionMarkIndicator(React, marks, marksT), marksGate);
     const MarkToast = createToolGate(React, createSessionMarkToast(React, marks), marksGate);
@@ -408,11 +408,11 @@ export function createClientModule(React) {
         MarkToast,
       ),
     ));
-    keep(ctx.slots.inject('sidebar.workspaces.session.menu.item', () =>
+    keep(ctx.slots.inject('contextMenu.icon', () =>
       registerIntoSlot(
-        'sidebar.workspaces.session.menu.item',
-        { id: 'nav-history.session-mark-toggle', order: 50, locale: SM_NS },
-        MarkMenu,
+        'contextMenu.icon',
+        { name: 'contextMenu.icon', key: 'nav-history.session-mark' },
+        MarkMenuIcon,
       ),
     ));
     keep(ctx.slots.inject('sidebar.workspaces.session.row.action', () =>
@@ -468,6 +468,31 @@ export function createClientModule(React) {
         marksGate,
         () => registerSessionMarkShortcuts(ctx.shortcuts, marks, marksT),
       ));
+      /* Native session context-menu row: the shared menu supplies the row
+         style, separators and keyboard handling, so the mark action matches
+         the built-in entries and sits above Pin. */
+      disposers.push(installGated(marksGate, () => {
+        if (!ctx.contextMenus || typeof ctx.contextMenus.register !== 'function') return () => {};
+        try {
+          return ctx.contextMenus.register({
+            id: 'nav-history.session-mark',
+            target: 'session',
+            order: 50,
+            resolve: (target) => {
+              const marked = marks.isMarked(target.sessionId);
+              return [{
+                id: 'toggle',
+                label: marksT(marked ? 'menu.unmark' : 'menu.mark'),
+                icon: { key: 'nav-history.session-mark' },
+                run: () => { marks.toggle(target.sessionId); },
+              }];
+            },
+          });
+        } catch (error) {
+          console.warn('[nav-history] session mark menu registration failed:', error);
+          return () => {};
+        }
+      }));
       return () => {
         for (const dispose of disposers) {
           try {

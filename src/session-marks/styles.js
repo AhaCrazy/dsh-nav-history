@@ -43,23 +43,6 @@ const SM_CSS = `
     outline-offset: 2px;
     border-radius: 4px;
   }
-  .smk-menu-item {
-    appearance: none;
-    border: 0;
-    background: none;
-    width: 100%;
-    text-align: left;
-    padding: 6px 10px;
-    border-radius: 7px;
-    color: var(--dsw-alias-label-primary);
-    font: inherit;
-    cursor: pointer;
-  }
-  .smk-menu-item:hover,
-  .smk-menu-item:focus-visible {
-    background: var(--dsw-alias-interactive-bg-hover);
-    outline: none;
-  }
   .smk-row-btn {
     appearance: none;
     border: 0;

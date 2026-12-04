@@ -23,7 +23,7 @@ window.__ModuleLoader__.load({
   const DEFAULT_ENTRY_WIDTH = 160;
 
   /** Client services this plugin reads; kept next to the constants for one place to change. */
-  const INJECT = ['slots', 'locale', 'layout', 'uiWorkspace', 'sessions', 'shortcuts'];
+  const INJECT = ['slots', 'locale', 'layout', 'uiWorkspace', 'sessions', 'shortcuts', 'contextMenus'];
 
   /**
    * Command ids follow `nav-history.<tool>.<action>`. The settings list sorts by
@@ -6510,23 +6510,6 @@ window.__ModuleLoader__.load({
       outline-offset: 2px;
       border-radius: 4px;
     }
-    .smk-menu-item {
-      appearance: none;
-      border: 0;
-      background: none;
-      width: 100%;
-      text-align: left;
-      padding: 6px 10px;
-      border-radius: 7px;
-      color: var(--dsw-alias-label-primary);
-      font: inherit;
-      cursor: pointer;
-    }
-    .smk-menu-item:hover,
-    .smk-menu-item:focus-visible {
-      background: var(--dsw-alias-interactive-bg-hover);
-      outline: none;
-    }
     .smk-row-btn {
       appearance: none;
       border: 0;
@@ -6935,28 +6918,6 @@ window.__ModuleLoader__.load({
     };
   }
 
-  /** Legacy session-row menu entry used by the workspace session context menu. */
-  function createSessionMarkMenuItem(React, controller, t) {
-    const h = React.createElement;
-
-    return function SessionMarkMenuItem(props) {
-      const sessionId = props && typeof props.sessionId === 'string' ? props.sessionId : null;
-      const useMenuOpenState = props && typeof props.useMenuOpenState === 'function' ? props.useMenuOpenState : null;
-      const menuState = useMenuOpenState !== null ? useMenuOpenState() : null;
-      const setMenuOpen = menuState && typeof menuState[1] === 'function' ? menuState[1] : null;
-      const marked = useMarked(React, controller, sessionId);
-      return h('button', {
-        type: 'button',
-        role: 'menuitem',
-        className: 'smk-menu-item',
-        onClick: () => {
-          if (setMenuOpen !== null) setMenuOpen(false);
-          controller.toggle(sessionId);
-        },
-      }, marked ? t('menu.unmark') : t('menu.mark'));
-    };
-  }
-
   /** Hover action for one session row: a flag that toggles the mark. */
   function createSessionMarkRowButton(React, controller, t) {
     const h = React.createElement;
@@ -6993,6 +6954,25 @@ window.__ModuleLoader__.load({
     };
   }
 
+
+  /** Native context-menu glyph for the mark action. */
+  function createSessionMarkMenuIcon(React) {
+    const h = React.createElement;
+    return function SessionMarkMenuIcon() {
+      return h('svg', {
+        viewBox: '0 0 16 16',
+        width: 16,
+        height: 16,
+        fill: 'none',
+        'aria-hidden': 'true',
+      }, h('path', {
+        d: 'M4 2.6h8v10.8L8 10.7l-4 2.7V2.6Z',
+        stroke: 'currentColor',
+        strokeWidth: 1.4,
+        strokeLinejoin: 'round',
+      }));
+    };
+  }
   /** Short-lived toast for no-mark / no-session feedback. */
   function createSessionMarkToast(React, controller) {
     const h = React.createElement;
@@ -7155,7 +7135,7 @@ window.__ModuleLoader__.load({
       const PresetToastSurface = createPresetToast(React, presets);
       const PresetToast = createToolGate(React, PresetToastSurface, presetsGate);
       const MarkSettings = createSessionMarksSettings(React, marks, marksT);
-      const MarkMenu = createToolGate(React, createSessionMarkMenuItem(React, marks, marksT), marksGate);
+      const MarkMenuIcon = createSessionMarkMenuIcon(React);
       const MarkRowButton = createToolGate(React, createSessionMarkRowButton(React, marks, marksT), marksGate);
       const MarkIndicator = createToolGate(React, createSessionMarkIndicator(React, marks, marksT), marksGate);
       const MarkToast = createToolGate(React, createSessionMarkToast(React, marks), marksGate);
@@ -7356,11 +7336,11 @@ window.__ModuleLoader__.load({
           MarkToast,
         ),
       ));
-      keep(ctx.slots.inject('sidebar.workspaces.session.menu.item', () =>
+      keep(ctx.slots.inject('contextMenu.icon', () =>
         registerIntoSlot(
-          'sidebar.workspaces.session.menu.item',
-          { id: 'nav-history.session-mark-toggle', order: 50, locale: SM_NS },
-          MarkMenu,
+          'contextMenu.icon',
+          { name: 'contextMenu.icon', key: 'nav-history.session-mark' },
+          MarkMenuIcon,
         ),
       ));
       keep(ctx.slots.inject('sidebar.workspaces.session.row.action', () =>
@@ -7416,6 +7396,31 @@ window.__ModuleLoader__.load({
           marksGate,
           () => registerSessionMarkShortcuts(ctx.shortcuts, marks, marksT),
         ));
+        /* Native session context-menu row: the shared menu supplies the row
+           style, separators and keyboard handling, so the mark action matches
+           the built-in entries and sits above Pin. */
+        disposers.push(installGated(marksGate, () => {
+          if (!ctx.contextMenus || typeof ctx.contextMenus.register !== 'function') return () => {};
+          try {
+            return ctx.contextMenus.register({
+              id: 'nav-history.session-mark',
+              target: 'session',
+              order: 50,
+              resolve: (target) => {
+                const marked = marks.isMarked(target.sessionId);
+                return [{
+                  id: 'toggle',
+                  label: marksT(marked ? 'menu.unmark' : 'menu.mark'),
+                  icon: { key: 'nav-history.session-mark' },
+                  run: () => { marks.toggle(target.sessionId); },
+                }];
+              },
+            });
+          } catch (error) {
+            console.warn('[nav-history] session mark menu registration failed:', error);
+            return () => {};
+          }
+        }));
         return () => {
           for (const dispose of disposers) {
             try {

@@ -19,7 +19,7 @@ test('apply registers the bottom bar, shortcuts and tracking subscriptions', () 
   }));
   const plugin = createClientModule(ReactStub);
   assert.equal(plugin.name, 'dsh-nav-history');
-  assert.deepEqual(plugin.inject, ['slots', 'locale', 'layout', 'uiWorkspace', 'sessions', 'shortcuts']);
+  assert.deepEqual(plugin.inject, ['slots', 'locale', 'layout', 'uiWorkspace', 'sessions', 'shortcuts', 'contextMenus']);
 
   const state = { panelId: null, sessionId: 's1' };
   const panelSubs = new Set();
@@ -27,6 +27,8 @@ test('apply registers the bottom bar, shortcuts and tracking subscriptions', () 
   const listSubs = new Set();
   const registeredSlots = [];
   const registeredShortcuts = [];
+  const contextMenuContributions = [];
+  const contextMenuDisposers = new Set();
   // A real registry contract: duplicate command ids throw, and the disposer
   // actually removes the command. Without it the tool-switch lifecycle
   // (installGated) could regress without any test noticing.
@@ -65,6 +67,18 @@ test('apply registers the bottom bar, shortcuts and tracking subscriptions', () 
         return () => {
           shortcutRegistry.delete(options.id);
         };
+      },
+    },
+    contextMenus: {
+      register(contribution) {
+        contextMenuContributions.push(contribution);
+        const dispose = () => {
+          const index = contextMenuContributions.indexOf(contribution);
+          if (index >= 0) contextMenuContributions.splice(index, 1);
+          contextMenuDisposers.delete(dispose);
+        };
+        contextMenuDisposers.add(dispose);
+        return dispose;
       },
     },
     layout: {
@@ -146,10 +160,12 @@ test('apply registers the bottom bar, shortcuts and tracking subscriptions', () 
   assert.ok(ctx.slots.injected.includes('plugins.bundle.config'));
   assert.ok(ctx.slots.injected.includes('conversation.input.model.options'));
   assert.ok(ctx.slots.injected.includes('shell.overlay'));
-  assert.ok(ctx.slots.injected.includes('sidebar.workspaces.session.menu.item'));
   assert.ok(ctx.slots.injected.includes('sidebar.workspaces.session.row.action'));
   assert.ok(ctx.slots.injected.includes('sidebar.session.row.trailing'));
+  assert.ok(ctx.slots.injected.includes('contextMenu.icon'));
   assert.equal(registeredSlots.length, 8);
+  const markIconSlot = registeredSlots.find((item) => item.options.name === 'contextMenu.icon');
+  assert.equal(markIconSlot.options.key, 'nav-history.session-mark');
   const barSlot = registeredSlots.find((item) => item.options.name === 'shell.bottom');
   const configSlot = registeredSlots.find((item) => item.options.name === 'plugins.bundle.config');
   assert.ok(barSlot);
@@ -343,14 +359,21 @@ test('apply registers the bottom bar, shortcuts and tracking subscriptions', () 
   assert.equal(shortcutRegistry.has('nav-history.presets.model-menu'), true);
 
   // The marks tool owns its own commands and surfaces behind the same gate.
-  const markMenuSlot = registeredSlots.find((item) => item.options.name === 'sidebar.workspaces.session.menu.item');
-  assert.equal(typeof markMenuSlot.component({ sessionId: 's1', useMenuOpenState: () => [false, () => {}] }), 'object');
+  assert.equal(contextMenuContributions.length, 1);
+  const markMenu = contextMenuContributions[0];
+  assert.equal(markMenu.id, 'nav-history.session-mark');
+  assert.equal(markMenu.target, 'session');
+  assert.equal(markMenu.order, 50, 'the native mark row sits above Pin');
+  const markActions = markMenu.resolve({ sessionId: 's1', displayTitle: 'Session One' });
+  assert.deepEqual(markActions.map((action) => action.id), ['toggle']);
+  assert.deepEqual(markActions[0].icon, { key: 'nav-history.session-mark' });
+  assert.equal(markActions[0].label, 'menu.mark');
   switches[2][1].onChange(false);
   assert.equal(shortcutRegistry.has('nav-history.marks.next'), false);
   assert.equal(shortcutRegistry.has('nav-history.marks.prev'), false);
   assert.equal(shortcutRegistry.has('nav-history.marks.toggle'), false);
-  assert.equal(markMenuSlot.component({ sessionId: 's1', useMenuOpenState: () => [false, () => {}] }), null);
+  assert.equal(contextMenuContributions.length, 0, 'the native menu row follows the tool switch');
   switches[2][1].onChange(true);
   assert.equal(shortcutRegistry.has('nav-history.marks.next'), true);
-  assert.ok(markMenuSlot.component({ sessionId: 's1', useMenuOpenState: () => [false, () => {}] }));
+  assert.equal(contextMenuContributions.length, 1);
 });
