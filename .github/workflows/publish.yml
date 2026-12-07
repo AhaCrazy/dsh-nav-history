@@ -33,7 +33,9 @@ jobs:
       - name: Publish to npm through OIDC
         run: |
           VERSION=$(node -p "require('./package.json').version")
-          if npm view "dsh-nav-history@$VERSION" version >/dev/null 2>&1; then
+          # Ask the registry directly: npm view may answer from this job's own
+          # metadata cache, which was populated by the publish-time version check.
+          if curl -fsS --max-time 15 "https://registry.npmjs.org/dsh-nav-history/$VERSION" -o /dev/null; then
             echo "dsh-nav-history@$VERSION is already public; skipping publish."
           else
             npm publish
@@ -42,12 +44,14 @@ jobs:
       - name: Verify the published version
         run: |
           VERSION=$(node -p "require('./package.json').version")
-          for attempt in 1 2 3 4 5 6; do
-            if npm view "dsh-nav-history@$VERSION" version >/dev/null 2>&1; then
+          # Direct registry reads bypass npm's local metadata cache, which can
+          # still hold the pre-publish packument for a while in this job.
+          for attempt in $(seq 1 24); do
+            if curl -fsS --max-time 15 "https://registry.npmjs.org/dsh-nav-history/$VERSION" -o /dev/null; then
               echo "dsh-nav-history@$VERSION is public."
               exit 0
             fi
-            echo "Waiting for dsh-nav-history@$VERSION to become public (attempt $attempt/6)..."
+            echo "Waiting for dsh-nav-history@$VERSION to become public (attempt $attempt/24)..."
             sleep 5
           done
           echo "::warning title=Publish is staged::dsh-nav-history@$VERSION is not public. Approve it with 'npm stage approve dsh-nav-history@$VERSION' or from the npmjs.com package staging page, then re-run this workflow."
