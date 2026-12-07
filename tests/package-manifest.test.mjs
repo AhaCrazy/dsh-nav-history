@@ -10,9 +10,9 @@ const root = new URL('..', import.meta.url);
 const read = (relative) => readFileSync(new URL(relative, root), 'utf8');
 const manifest = JSON.parse(read('package.json'));
 
-test('the release stays on the 1.4.0 line until it is published', () => {
-  assert.equal(manifest.version, '1.4.0');
-  assert.match(read('src/constants.js'), /VERSION = '1\.4\.0';/);
+test('the release stays on the 1.4.1 line until it is published', () => {
+  assert.equal(manifest.version, '1.4.1');
+  assert.match(read('src/constants.js'), /VERSION = '1\.4\.1';/);
 });
 
 test('the manifest exports and packages the display resources DSH reads', () => {

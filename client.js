@@ -5,7 +5,7 @@ window.__ModuleLoader__.load({
     const React = require('react');
   const NS = 'nav-history';
   const PKG = 'dsh-nav-history';
-  const VERSION = '1.4.0';
+  const VERSION = '1.4.1';
   /** Prefix every shortcut title so the commands are easy to find in the shortcut list. */
   const LABEL_PREFIX = 'Nav History: ';
   const LIMIT = 100;
@@ -7645,9 +7645,51 @@ window.__ModuleLoader__.load({
       }
     }
 
+    /** Pending interactions the native workspace row shows as its primary state. */
+    const VISIBLE_PENDING_KINDS = new Set(['approval', 'plan-review', 'question']);
+
+    function isRunningSession(sessionId, status) {
+      if (status && typeof status.running === 'boolean') return status.running;
+      return summaryOf(sessionId)?.running === true;
+    }
+
     /**
-     * Sessions DSH reports as "finished while you were elsewhere and not opened
-     * yet" (the official green done dot), in sidebar order.
+     * Running direct child agents of one session, exactly as the native row
+     * counts them: the loaded subagent catalog, each child's live status.
+     */
+    function runningSubagentCount(sessionId, statuses, list) {
+      const catalog = list?.projectionsBySession?.[sessionId]?.values?.subagentCatalog;
+      if (!Array.isArray(catalog)) return 0;
+      let count = 0;
+      for (const child of catalog) {
+        if (!child || typeof child.id !== 'string') continue;
+        const childStatus = statuses.get(child.id);
+        if (isRunningSession(child.id, childStatus)) count += 1;
+      }
+      return count;
+    }
+
+    /**
+     * One session's native row facts. The workspace row marks a session as done
+     * only when nothing outranks that: a visible pending interaction, live
+     * activity, or running subagents all win over the completion reminder.
+     */
+    function activityOf(sessionId, statuses, list) {
+      const status = statuses.get(sessionId) || null;
+      const kind = status?.pendingInteraction?.kind;
+      return {
+        status,
+        running: isRunningSession(sessionId, status),
+        subagents: runningSubagentCount(sessionId, statuses, list),
+        pending: typeof kind === 'string' && VISIBLE_PENDING_KINDS.has(kind),
+        completionUnread: status?.completionUnread === true,
+      };
+    }
+
+    /**
+     * Sessions whose native workspace row shows the green "done" reminder, in
+     * sidebar order. Mirrors the row's precedence so goal / plan sessions that
+     * are still active are never reported as completed.
      */
     function completedEntries() {
       const statuses = statusMap();
@@ -7656,8 +7698,8 @@ window.__ModuleLoader__.load({
       const sessionIds = list && Array.isArray(list.ids) ? list.ids : [];
       return sessionIds
         .filter((sessionId) => {
-          const status = statuses.get(sessionId);
-          if (!status || status.completionUnread !== true) return false;
+          const activity = activityOf(sessionId, statuses, list);
+          if (!activity.completionUnread || activity.running || activity.subagents > 0 || activity.pending) return false;
           const summary = summaryOf(sessionId);
           return !(summary && summary.origin === 'subagent');
         })
@@ -7670,8 +7712,9 @@ window.__ModuleLoader__.load({
     }
 
     /**
-     * Sessions DSH reports as running right now, in sidebar order. The official
-     * status wins over the summary fallback.
+     * Sessions the native row shows as active right now — the session itself or
+     * any of its subagents — in sidebar order. The official status wins over the
+     * summary fallback.
      */
     function runningEntries() {
       const statuses = statusMap();
@@ -7679,11 +7722,8 @@ window.__ModuleLoader__.load({
       const sessionIds = list && Array.isArray(list.ids) ? list.ids : [];
       return sessionIds
         .filter((sessionId) => {
-          const status = statuses.get(sessionId);
-          const running = status && typeof status.running === 'boolean'
-            ? status.running
-            : summaryOf(sessionId)?.running === true;
-          if (running !== true) return false;
+          const activity = activityOf(sessionId, statuses, list);
+          if (!activity.running && activity.subagents === 0) return false;
           const summary = summaryOf(sessionId);
           return !(summary && summary.origin === 'subagent');
         })

@@ -66,11 +66,15 @@ function makeContext(initial) {
   const shortcutRows = [];
   const statusListeners = new Set();
   let statuses = new Map();
+  let projectionsBySession = {};
   const workspaceListeners = new Set();
   let archivedSessionIds = [];
   const setStatuses = (next) => {
     statuses = next;
     for (const listener of Array.from(statusListeners)) listener();
+  };
+  const setProjections = (next) => {
+    projectionsBySession = next && typeof next === 'object' ? next : {};
   };
   const setArchived = (next) => {
     archivedSessionIds = Array.isArray(next) ? [...next] : [];
@@ -181,6 +185,7 @@ function makeContext(initial) {
             s3: { displayTitle: 'Session Three', cwd: 'C:/three' },
             sub1: { displayTitle: 'Subagent One', cwd: 'C:/sub', origin: 'subagent' },
           },
+          projectionsBySession,
         }),
         subscribe: () => () => {},
       },
@@ -213,7 +218,7 @@ function makeContext(initial) {
   services.layout = ctx.layout;
   services.modelDirectories = { directoryFor: () => directory };
 
-  return { ctx, selections, openedSessions, selectionState, composerFocuses, registeredSlots, registeredShortcuts, contextMenuContributions, effectLabels, store, shortcutEdits, shortcutRecordings, shortcutRows, setStatuses, setArchived };
+  return { ctx, selections, openedSessions, selectionState, composerFocuses, registeredSlots, registeredShortcuts, contextMenuContributions, effectLabels, store, shortcutEdits, shortcutRecordings, shortcutRows, setStatuses, setProjections, setArchived };
 }
 
 function applyBundle(initial, React) {
@@ -1104,6 +1109,47 @@ test('attention filters include running and completed sessions', () => {
   assert.deepEqual(harness.bundleWindow.__dshNavHistory.marks.picker().items, []);
   assert.ok(findAll(hud, (node) => Array.isArray(node) && node[1] && node[1].className === 'smk-attn-empty').length > 0,
     'the open panel remains visible with filters when empty');
+});
+
+test('active goal, plan and subagent sessions never show the completed marker', () => {
+  resetStorage();
+  const harness = applyBundle();
+  // A goal session whose direct subagent is still working: DSH shows it as
+  // ongoing, because the loaded subagent catalog outranks the done reminder.
+  harness.setProjections({ s2: { values: { subagentCatalog: [{ id: 'sub1' }] } } });
+  harness.setStatuses(new Map([
+    ['s1', { completionUnread: true }],
+    ['s2', { completionUnread: true }],
+    ['sub1', { running: true }],
+    // Plan mode waiting for review keeps the native row at its warning state.
+    ['s3', { completionUnread: true, pendingInteraction: { kind: 'plan-review' } }],
+  ]));
+  const attention = shortcut(harness, 'nav-history.marks.attention');
+  attention.resolve({ region: 'page' }).run();
+  const hudSlot = harness.registeredSlots.find((item) => item.options.id === 'nav-history.session-marks.attention');
+  let hud = renderComponent(hudSlot.component, {});
+  const items = () => harness.bundleWindow.__dshNavHistory.marks.picker().items;
+  assert.deepEqual(items().map((item) => item.sessionId), ['s1'],
+    'only the finished idle session is completed');
+  const pills = () => findAll(hud, (node) => Array.isArray(node) && node[1] && String(node[1].className || '').includes('smk-attn-filter-pill'));
+
+  pills()[0][1].onClick();
+  hud = renderComponent(hudSlot.component, {});
+  assert.deepEqual(items().map((item) => item.sessionId), ['s1', 's2']);
+  const subagentParent = items().find((item) => item.sessionId === 's2');
+  assert.equal(subagentParent.running, true, 'a running subagent keeps its parent active');
+  assert.equal(subagentParent.completed, false);
+
+  harness.setStatuses(new Map([
+    ['s1', { completionUnread: true }],
+    ['s2', { completionUnread: true }],
+    ['sub1', { running: true }],
+    ['s3', { completionUnread: true, running: true }],
+  ]));
+  assert.deepEqual(items().map((item) => item.sessionId), ['s1', 's2', 's3']);
+  const running = items().find((item) => item.sessionId === 's3');
+  assert.equal(running.running, true);
+  assert.equal(running.completed, false, 'a running session is not completed');
 });
 
 test('attention anchor setting moves the dock between bottom-left and top-left', () => {
