@@ -7,14 +7,18 @@
  *  - the settings block embedded in nav-history's plugin-detail card,
  *  - the transient confirmation toast (`shell.overlay`, click-through layer).
  */
+import { useFixedPageKeys } from '../toolset/context-keys.js';
+import { settingsSection, settingsField, createSettingsSwitch } from '../toolset/settings.js';
+import { useShortcutEditor } from '../toolset/shortcut-editor.js';
+import { MP_EFFORT_DOWN_ID, MP_EFFORT_UP_ID, MP_MODEL_MENU_ID, presetCommandId } from './constants.js';
 import { matchPresetSlot, orderedPresetSlots } from './engine.js';
-import { returnToComposer } from './caret.js';
 import {
   effortLabel,
   effortLevels,
   filterCatalog,
   findModel,
   presetTitle,
+  routeKey,
   slotBadge,
 } from './utils.js';
 
@@ -48,7 +52,7 @@ function createPresetSwitch(React) {
 }
 
 /** The "常用配置" block appended to the composer's model menu. */
-function createPresetMenuSection(React, controller, t) {
+function createPresetMenuSection(React, controller, t, shortcuts) {
   const h = React.createElement;
   const PresetSwitch = createPresetSwitch(React);
 
@@ -56,6 +60,7 @@ function createPresetMenuSection(React, controller, t) {
     const tr = props && typeof props.t === 'function' ? props.t : t;
     const sessionId = props && props.sessionId;
     const store = controller.directoryStore(sessionId);
+    const sectionRef = React.useRef(null);
     const [, bump] = React.useState(0);
     const [catalog, setCatalog] = React.useState(store ? store.getSnapshot() : null);
 
@@ -79,6 +84,8 @@ function createPresetMenuSection(React, controller, t) {
     const currentModel = current ? findModel(groups, current.provider, current.model) : null;
     const activeSlot = current ? matchPresetSlot(state, current, currentModel) : null;
     const locked = Boolean(props && props.locked);
+    const availableSlots = locked ? 0 : slots.length;
+    useFixedPageKeys(React, shortcuts, 'preset-menu', availableSlots, tr, sectionRef);
 
     const pick = (slot) => {
       try {
@@ -88,14 +95,14 @@ function createPresetMenuSection(React, controller, t) {
       }
       const restoreFocus = () => {
         try {
-          returnToComposer(controller);
+          controller.focusComposer(sessionId);
         } catch (error) {
           /* focus restoration is best effort */
         }
       };
       /* fromShortcut: the menu pick gets the same confirmation toast as a
          global preset shortcut. */
-      const task = controller.applySlot(slot, { fromShortcut: true });
+      const task = controller.applySlot(slot, { fromShortcut: true, sessionId });
       if (task && typeof task.then === 'function') {
         task.then(restoreFocus, restoreFocus);
       } else {
@@ -124,7 +131,7 @@ function createPresetMenuSection(React, controller, t) {
         'data-preset-slot': String(slot),
         onClick: () => pick(slot),
       }, [
-        h('span', { key: 'badge', className: 'dmp-badge' }, slotBadge(slot)),
+        h('span', { key: 'badge', className: 'dmp-badge', title: mpWithVars(tr, 'presets.slotNumber', { slot }) }, slotBadge(slot)),
         h('span', { key: 'name', className: 'dmp-name' }, model ? (model.name || preset.model) : preset.model),
         h('span', { key: 'effort', className: 'dmp-effort' }, effortText),
         active ? h('span', { key: 'check', className: 'dmp-check', 'aria-hidden': 'true' }, '✓') : null,
@@ -158,12 +165,15 @@ function createPresetMenuSection(React, controller, t) {
     ]);
 
     return h('div', {
+      ref: sectionRef,
       className: 'dmp-section',
       role: 'group',
       'aria-label': tr('presets.title'),
       'data-dsh-nav-history': 'model-presets-menu',
+      'data-preset-session': sessionId,
     }, [
-      h('div', { key: 'head', className: 'dmp-head' }, tr('presets.title')),
+      h('div', { key: 'head', className: 'dmp-head' }, tr('presets.title'),
+        availableSlots > 0 ? ` · ${tr('presets.numberHint')}` : null),
       slots.length === 0 ? h('div', { key: 'empty', className: 'dmp-empty' }, tr('presets.empty')) : null,
       ...rows,
       saveRow,
@@ -175,14 +185,12 @@ function createPresetMenuSection(React, controller, t) {
 /** The embedded settings block inside nav-history's plugin-detail card. */
 function createPresetSettingsBlock(React, controller, t) {
   const h = React.createElement;
-  const PresetSwitch = createPresetSwitch(React);
+  const SettingsSwitch = createSettingsSwitch(React);
 
   return function ModelPresetsCard(props) {
     const tr = props && typeof props.t === 'function' ? props.t : t;
     const [, bump] = React.useState(0);
     const [confirming, setConfirming] = React.useState(false);
-    const [recording, setRecording] = React.useState(null);
-    const [recordError, setRecordError] = React.useState('');
     const [adding, setAdding] = React.useState(false);
     const [addRoute, setAddRoute] = React.useState('');
     const [addEffort, setAddEffort] = React.useState('');
@@ -191,18 +199,29 @@ function createPresetSettingsBlock(React, controller, t) {
     const [pickerOpen, setPickerOpen] = React.useState(false);
     const [pickerQuery, setPickerQuery] = React.useState('');
     const [pickerActive, setPickerActive] = React.useState(0);
+    const instanceId = React.useId();
+    const pickerListId = `dmp-models-${instanceId}`;
+    const shortcutHintId = `dmp-shortcuts-${instanceId}`;
+    const shortcutDisabledHint = props?.shortcutDisabledHint;
+    const shortcutsDisabled = Boolean(shortcutDisabledHint);
+    const editor = useShortcutEditor(React, props?.shortcutPreferences, shortcutDisabledHint, props?.shortcutT || tr);
+    const pickerListRef = React.useRef(null);
+    const activeOptionRef = React.useRef(null);
+    const gripRefs = React.useRef({});
+    const focusSlotAfterMove = React.useRef(null);
     const sessionId = controller.currentSessionId();
     const catalogStore = sessionId ? controller.directoryStore(sessionId) : null;
-    const [catalog, setCatalog] = React.useState(catalogStore ? catalogStore.getSnapshot() : null);
+    const catalog = catalogStore ? catalogStore.getSnapshot() : null;
 
     React.useEffect(() => controller.subscribe(() => bump((value) => value + 1)), []);
-    React.useEffect(() => controller.subscribeShortcuts(() => bump((value) => value + 1)), []);
 
     /* The add-slot picker reads the same live catalog the composer uses. */
     React.useEffect(() => {
       if (!catalogStore || typeof catalogStore.subscribe !== 'function') return undefined;
-      setCatalog(catalogStore.getSnapshot());
-      return catalogStore.subscribe(() => setCatalog(catalogStore.getSnapshot()));
+      const refresh = () => bump((value) => value + 1);
+      const off = catalogStore.subscribe(refresh);
+      if (catalogStore.getSnapshot() !== catalog) refresh();
+      return off;
     }, [catalogStore]);
 
     React.useEffect(() => {
@@ -211,99 +230,36 @@ function createPresetSettingsBlock(React, controller, t) {
       return () => clearTimeout(timer);
     }, [confirming]);
 
-    /* Keyboard recorder. While it is active the host suppresses its own
-     * shortcut dispatch, so the next complete chord is captured here instead of
-     * firing the action it is currently bound to. */
-    React.useEffect(() => {
-      if (recording === null) return undefined;
-      const slot = recording;
-      const stop = () => {
-        setRecording(null);
-        setRecordError('');
-      };
-      controller.beginShortcutRecording();
-      const onKeyDown = (event) => {
-        if (!event || typeof event !== 'object') return;
-        const code = typeof event.code === 'string' ? event.code : '';
-        if (event.key === 'Escape') {
-          if (event.preventDefault) event.preventDefault();
-          if (event.stopPropagation) event.stopPropagation();
-          stop();
-          return;
-        }
-        if (!code || /^(Control|Alt|Shift|Meta)(Left|Right)$/.test(code)) return;
-        if (event.isComposing || event.defaultPrevented) return;
-        if (event.preventDefault) event.preventDefault();
-        if (event.stopPropagation) event.stopPropagation();
-        const modifiers = [];
-        if (event.ctrlKey) modifiers.push('control');
-        if (event.altKey) modifiers.push('alt');
-        if (event.shiftKey) modifiers.push('shift');
-        if (event.metaKey) modifiers.push('meta');
-        if (modifiers.length === 0) {
-          setRecordError(tr('config.needModifier'));
-          return;
-        }
-        const info = controller.describeShortcut({ code, modifiers });
-        if (!info || !info.binding) {
-          setRecordError(tr('config.shortcutUnavailable'));
-          return;
-        }
-        if (info.issue) {
-          setRecordError(tr(`config.issue.${info.issue}`));
-          return;
-        }
-        const conflicts = Array.isArray(info.conflicts) ? info.conflicts : [];
-        if (conflicts.length > 0) {
-          setRecordError(mpWithVars(tr, 'config.shortcutConflict', { names: conflicts.join(', ') }));
-          return;
-        }
-        stop();
-        const task = controller.setSlotShortcut(slot, info.binding);
-        if (task && typeof task.then === 'function') {
-          task.then((result) => {
-            if (!result || result.status !== 'saved') controller.notify(tr('config.shortcutFailed'));
-          }, () => controller.notify(tr('config.shortcutFailed')));
-        }
-      };
-      const onBlur = () => stop();
-      const dom = typeof document !== 'undefined' ? document : null;
-      const win = typeof window !== 'undefined' ? window : null;
-      if (dom && typeof dom.addEventListener === 'function') dom.addEventListener('keydown', onKeyDown, true);
-      if (win && typeof win.addEventListener === 'function') win.addEventListener('blur', onBlur);
-      return () => {
-        if (dom && typeof dom.removeEventListener === 'function') dom.removeEventListener('keydown', onKeyDown, true);
-        if (win && typeof win.removeEventListener === 'function') win.removeEventListener('blur', onBlur);
-        controller.endShortcutRecording();
-      };
-    }, [recording]);
-
     const state = controller.getSnapshot();
     const slots = orderedPresetSlots(state);
+    React.useEffect(() => {
+      const slot = focusSlotAfterMove.current;
+      if (slot !== null) {
+        focusSlotAfterMove.current = null;
+        gripRefs.current[slot]?.focus();
+      }
+    }, [state.slots]);
 
     /* Add-slot picker data: provider-grouped models plus the picked model's
      * declared reasoning levels, so the slot can be created without switching
      * the session's current model first. */
     const groups = catalog && Array.isArray(catalog.groups) ? catalog.groups : [];
-    const currentSelection = catalog && catalog.current ? catalog.current : null;
-    const routeOf = (selection) => (selection
-      && typeof selection.provider === 'string' && selection.provider !== ''
-      && typeof selection.model === 'string' && selection.model !== ''
-      ? `${selection.provider}/${selection.model}`
-      : '');
-    const fallbackRoute = () => {
-      if (routeOf(currentSelection) !== '') return routeOf(currentSelection);
-      for (const group of groups) {
-        if (group && Array.isArray(group.models) && group.models.length > 0) return `${group.id}/${group.models[0].id}`;
-      }
-      return '';
-    };
-    const pickedRoute = addRoute !== '' ? addRoute : fallbackRoute();
+    const currentSelection = catalog?.current;
+    const currentRoute = routeKey(currentSelection);
+    const catalogRows = adding ? filterCatalog(groups, '') : [];
+    const first = catalogRows[0];
+    const hasCatalog = first !== undefined;
+    const currentInCatalog = currentRoute && findModel(groups, currentSelection.provider, currentSelection.model);
+    let pickedRoute = addRoute;
+    if (!pickedRoute && hasCatalog) {
+      pickedRoute = currentInCatalog ? currentRoute : `${first.group.id}/${first.models[0].id}`;
+    }
     const pickedCut = pickedRoute.indexOf('/');
     const pickedModel = pickedCut > 0
       ? findModel(groups, pickedRoute.slice(0, pickedCut), pickedRoute.slice(pickedCut + 1))
       : null;
     const pickedLevels = effortLevels(pickedModel);
+    const pickedEffort = pickedLevels.some((level) => level.id === addEffort) ? addEffort : '';
     const slotsFull = slots.length >= 9;
 
     const openAdd = () => {
@@ -315,14 +271,14 @@ function createPresetSettingsBlock(React, controller, t) {
       setAdding(true);
     };
     const submitAdd = () => {
-      if (pickedCut <= 0) {
+      if (!pickedModel) {
         controller.notify(tr('config.addNoModel'));
         return;
       }
       const result = controller.addSlot({
         provider: pickedRoute.slice(0, pickedCut),
         model: pickedRoute.slice(pickedCut + 1),
-        effort: addEffort === '' ? undefined : addEffort,
+        effort: pickedEffort || undefined,
       });
       if (result && result.ok) {
         setAdding(false);
@@ -335,11 +291,22 @@ function createPresetSettingsBlock(React, controller, t) {
 
     /* Searchable model picker: a text field filters provider / model id /
      * display name, ↑/↓ walk the matches and Enter picks one. */
-    const pickerRows = adding && pickerOpen ? filterCatalog(groups, pickerQuery) : [];
-    const pickerFlat = [];
-    for (const row of pickerRows) {
-      for (const model of row.models) pickerFlat.push({ group: row.group, model });
-    }
+    const pickerRows = pickerQuery ? filterCatalog(groups, pickerQuery) : catalogRows;
+    const pickerFlat = pickerOpen ? pickerRows.flatMap(({ group, models }) => models.map((model) => ({ group, model }))) : [];
+    const activeIndex = Math.min(Math.max(0, pickerActive), pickerFlat.length - 1);
+    const optionId = (index) => `${pickerListId}-option-${index}`;
+
+    React.useEffect(() => {
+      const list = pickerListRef.current;
+      const option = activeOptionRef.current;
+      if (!list || !option) return;
+      const top = list.getBoundingClientRect().top + list.clientTop;
+      const bottom = top + list.clientHeight;
+      const bounds = option.getBoundingClientRect();
+      if (bounds.top < top) list.scrollTop += bounds.top - top;
+      else if (bounds.bottom > bottom) list.scrollTop += bounds.bottom - bottom;
+    }, [pickerOpen, pickerQuery, activeIndex, catalog]);
+
     const closePicker = () => {
       setPickerOpen(false);
       setPickerQuery('');
@@ -351,99 +318,23 @@ function createPresetSettingsBlock(React, controller, t) {
       closePicker();
     };
     const openPicker = () => {
-      const flat = [];
-      for (const row of filterCatalog(groups, '')) {
-        for (const model of row.models) flat.push({ group: row.group, model });
-      }
-      const index = flat.findIndex((entry) => `${entry.group.id}/${entry.model.id}` === pickedRoute);
+      const routes = catalogRows.flatMap(({ group, models }) => models.map((model) => `${group.id}/${model.id}`));
+      const index = routes.indexOf(pickedRoute);
       setPickerQuery('');
       setPickerActive(index >= 0 ? index : 0);
       setPickerOpen(true);
     };
     const pickerKeyDown = (event) => {
-      if (!event) return;
-      if (event.key === 'ArrowDown') {
-        if (typeof event.preventDefault === 'function') event.preventDefault();
-        setPickerActive((index) => Math.min(pickerFlat.length - 1, index + 1));
-      } else if (event.key === 'ArrowUp') {
-        if (typeof event.preventDefault === 'function') event.preventDefault();
-        setPickerActive((index) => Math.max(0, index - 1));
+      if (event.isComposing || event.nativeEvent?.isComposing || activeIndex < 0) return;
+      if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+        event.preventDefault();
+        const delta = event.key === 'ArrowDown' ? 1 : -1;
+        setPickerActive(Math.max(0, Math.min(activeIndex + delta, pickerFlat.length - 1)));
       } else if (event.key === 'Enter') {
-        const entry = pickerFlat[pickerActive];
-        if (entry) {
-          if (typeof event.preventDefault === 'function') event.preventDefault();
-          chooseModel(entry.group, entry.model);
-        }
-      } else if (event.key === 'Escape') {
-        if (typeof event.preventDefault === 'function') event.preventDefault();
-        closePicker();
+        event.preventDefault();
+        const { group, model } = pickerFlat[activeIndex];
+        chooseModel(group, model);
       }
-    };
-
-    /** The slot's current binding as the host reports it (keys, default state). */
-    const shortcutValue = (slot) => {
-      const row = controller.slotShortcut(slot);
-      if (!row) return null;
-      const keys = Array.isArray(row.keys) ? row.keys.join('') : '';
-      return { row, keys };
-    };
-
-    /** Whether a binding already is the slot-number chord for this runtime. */
-    const followsSlotChord = (binding, chord) => {
-      if (!binding || !chord) return false;
-      if (binding.code !== chord.code) return false;
-      const modifiers = Array.isArray(binding.modifiers) ? binding.modifiers : [];
-      return modifiers.length === chord.modifiers.length
-        && chord.modifiers.every((modifier) => modifiers.includes(modifier));
-    };
-
-    const shortcutControl = (slot) => {
-      const value = shortcutValue(slot);
-      const isRecording = recording === slot;
-      const bound = value !== null && value.keys !== '';
-      const chord = typeof controller.slotChord === 'function' ? controller.slotChord(slot) : null;
-      const following = value !== null && followsSlotChord(value.row.binding, chord);
-      const children = [
-        h('button', {
-          key: 'keys',
-          type: 'button',
-          className: `dmp-key${isRecording ? ' dmp-key-recording' : ''}`,
-          title: isRecording ? tr('config.recordingHint') : tr('config.shortcutRecord'),
-          'aria-label': tr('config.shortcutRecord'),
-          'aria-pressed': isRecording ? 'true' : undefined,
-          onClick: () => {
-            setRecordError('');
-            setRecording(isRecording ? null : slot);
-          },
-        }, isRecording ? tr('config.recording') : (bound ? value.keys : tr('config.unbound'))),
-      ];
-      if (bound && !isRecording) {
-        children.push(h('button', {
-          key: 'clear',
-          type: 'button',
-          className: 'dmp-icon-btn',
-          title: tr('config.clearShortcut'),
-          'aria-label': tr('config.clearShortcut'),
-          onClick: () => {
-            const task = controller.clearSlotShortcut(slot);
-            if (task && typeof task.catch === 'function') task.catch(() => {});
-          },
-        }, '✕'));
-      }
-      if (!isRecording && chord !== null && !following) {
-        children.push(h('button', {
-          key: 'follow',
-          type: 'button',
-          className: 'dmp-icon-btn',
-          title: tr('config.followSlot'),
-          'aria-label': tr('config.followSlot'),
-          onClick: () => {
-            const task = controller.followSlotShortcut(slot);
-            if (task && typeof task.catch === 'function') task.catch(() => {});
-          },
-        }, '↺'));
-      }
-      return h('span', { key: 'shortcut', className: 'dmp-shortcut' }, children);
     };
 
     /* Drag reordering: a small grip starts the drag, the row is the drop target,
@@ -477,14 +368,26 @@ function createPresetSettingsBlock(React, controller, t) {
       },
     });
 
-    const items = slots.map((slot) => {
+    const reorderWithKeys = (event, slot, index) => {
+      if (event.defaultPrevented || event.isComposing || event.nativeEvent?.isComposing) return;
+      if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+      if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return;
+      event.preventDefault();
+      event.stopPropagation();
+      const next = slots[index + (event.key === 'ArrowUp' ? -1 : 1)];
+      if (next === undefined) return;
+      focusSlotAfterMove.current = next;
+      if (!controller.moveSlotTo(slot, next)) focusSlotAfterMove.current = null;
+    };
+
+    const items = slots.map((slot, index) => {
       const preset = state.slots[String(slot)];
       const model = findModel(groups, preset.provider, preset.model);
       const title = presetTitle(preset, model);
       const className = 'dmp-cfg-item'
         + (dragSource === slot ? ' dmp-cfg-item-dragging' : '')
         + (dragOver === slot ? ' dmp-cfg-item-dragover' : '');
-      return h('div', { key: String(slot), className, ...dragHandlers(slot) }, [
+      return h('li', { key: String(slot), className, ...dragHandlers(slot) }, [
         h('span', {
           key: 'grip',
           className: 'dmp-grip',
@@ -492,7 +395,10 @@ function createPresetSettingsBlock(React, controller, t) {
           role: 'button',
           tabIndex: 0,
           title: tr('config.dragHint'),
-          'aria-label': tr('config.dragHint'),
+          'aria-label': `${slotBadge(slot)} ${title} · ${tr('config.dragHint')}`,
+          'aria-keyshortcuts': 'ArrowUp ArrowDown',
+          ref: (node) => { gripRefs.current[slot] = node; },
+          onKeyDown: (event) => reorderWithKeys(event, slot, index),
           onDragStart: (event) => {
             if (event && event.dataTransfer && typeof event.dataTransfer.setData === 'function') {
               try {
@@ -510,179 +416,196 @@ function createPresetSettingsBlock(React, controller, t) {
         }, '⠿'),
         h('span', { key: 'badge', className: 'dmp-badge' }, slotBadge(slot)),
         h('span', { key: 'title', className: 'dmp-cfg-name', title }, title),
-        shortcutControl(slot),
+        editor.control(presetCommandId(slot), `${slotBadge(slot)} ${title}`, {
+          className: 'dmp-shortcut',
+          describedBy: shortcutHintId,
+          assign: { binding: controller.slotChord(slot), label: tr('config.followSlot') },
+        }),
         h('button', {
           key: 'delete',
           type: 'button',
-          className: 'dmp-link',
+          className: 'dnt-button dmp-delete',
+          'aria-label': `${tr('config.delete')} ${slotBadge(slot)} ${title}`,
           onClick: () => controller.deleteSlot(slot),
         }, tr('config.delete')),
       ]);
     });
 
-    const clearRow = slots.length > 0
-      ? h('div', { key: 'clear', className: 'dnt-footer' }, [
-        h('button', {
-          key: 'button',
+    const renderModelPicker = () => {
+      if (!pickerOpen) {
+        const label = pickedModel ? (pickedModel.name || pickedModel.id) : tr('config.selectModel');
+        return h('button', {
           type: 'button',
-          className: 'dnt-link',
-          onClick: () => {
-            if (confirming) {
-              setConfirming(false);
-              controller.clearAll();
-            } else {
-              setConfirming(true);
-            }
-          },
-        }, confirming ? tr('config.clearConfirm') : tr('config.clear')),
-      ])
-      : null;
+          className: 'dmp-select dmp-picker-trigger',
+          'aria-label': `${tr('config.addModel')} · ${label}`,
+          'aria-haspopup': 'listbox',
+          'aria-expanded': false,
+          autoFocus: true,
+          onClick: openPicker,
+        }, h('span', null, label));
+      }
 
+      let optionIndex = 0;
+      const results = pickerRows.map(({ group, models }) => h('div', {
+        key: group.id,
+        className: 'dmp-picker-group',
+        role: 'group',
+        'aria-label': group.name || group.id,
+      }, [
+        h('div', { key: 'label', className: 'dmp-provider' }, group.name || group.id),
+        ...models.map((model) => {
+          const route = `${group.id}/${model.id}`;
+          const index = optionIndex++;
+          const highlighted = index === activeIndex;
+          return h('button', {
+            key: route,
+            id: optionId(index),
+            type: 'button',
+            role: 'option',
+            tabIndex: -1,
+            ref: highlighted ? activeOptionRef : undefined,
+            className: `dmp-picker-item${highlighted ? ' dmp-picker-item-active' : ''}`,
+            'aria-selected': route === pickedRoute,
+            onClick: () => chooseModel(group, model),
+          }, model.name || model.id);
+        }),
+      ]));
+      return h('div', {
+        className: 'dmp-picker',
+        onKeyDown: (event) => {
+          if (event.key === 'Escape' && !event.isComposing && !event.nativeEvent?.isComposing) {
+            event.preventDefault();
+            closePicker();
+          }
+        },
+      }, [
+        h('input', {
+          key: 'search',
+          className: 'dmp-select',
+          type: 'search',
+          role: 'combobox',
+          'aria-autocomplete': 'list',
+          'aria-expanded': true,
+          'aria-controls': pickerListId,
+          'aria-activedescendant': activeIndex >= 0 ? optionId(activeIndex) : undefined,
+          autoFocus: true,
+          placeholder: tr('config.searchModel'),
+          'aria-label': tr('config.searchModel'),
+          value: pickerQuery,
+          onChange: (event) => {
+            setPickerQuery(event.currentTarget.value);
+            setPickerActive(0);
+          },
+          onKeyDown: pickerKeyDown,
+        }),
+        h('div', {
+          key: 'list',
+          id: pickerListId,
+          className: 'dmp-picker-list',
+          role: 'listbox',
+          'aria-label': tr('config.addModel'),
+          ref: pickerListRef,
+        }, results),
+        results.length === 0 ? h('p', { key: 'empty', className: 'dnt-hint', role: 'status' }, tr('config.noModelMatch')) : null,
+      ]);
+    };
+
+    const canUseCurrent = Boolean(adding && !hasCatalog && sessionId && currentRoute && !controller.isSubagent?.(sessionId));
+    let catalogHint = 'config.noModels';
+    if (!sessionId) catalogHint = 'config.addNoSession';
+    else if (catalog?.status === 'loading') catalogHint = 'config.addEmpty';
+    const addForm = adding ? h('div', { key: 'form', className: 'dmp-add-form', role: 'group', 'aria-label': tr('config.addSlot') }, [
+      hasCatalog ? h('div', { key: 'fields', className: 'dmp-add-fields' }, [
+        settingsField(h, 'model', tr('config.addModel'), null, renderModelPicker()),
+        settingsField(h, 'effort', tr('config.addEffort'), null, h('select', {
+          className: 'dmp-select',
+          'aria-label': tr('config.addEffort'),
+          value: pickedEffort,
+          onChange: (event) => setAddEffort(event.currentTarget.value),
+        }, [
+          h('option', { key: 'default', value: '' }, tr('presets.defaultEffort')),
+          ...pickedLevels.map((level) => h('option', { key: level.id, value: level.id }, level.name || level.id)),
+        ])),
+      ]) : h('p', { key: 'hint', className: 'dnt-hint', role: 'status' }, tr(catalogHint)),
+      h('div', { key: 'actions', className: 'dnt-actions' }, [
+        hasCatalog || canUseCurrent ? h('button', {
+          key: 'confirm',
+          type: 'button',
+          className: 'dnt-button dnt-primary',
+          disabled: hasCatalog && !pickedModel,
+          onClick: hasCatalog ? submitAdd : () => {
+            if (controller.saveCurrent() !== null) setAdding(false);
+          },
+        }, tr(hasCatalog ? 'config.addConfirm' : 'config.addCurrent')) : null,
+        h('button', {
+          key: 'cancel',
+          type: 'button',
+          className: 'dnt-button',
+          onClick: () => {
+            setAdding(false);
+            setAddEffort('');
+            closePicker();
+          },
+        }, tr('config.addCancel')),
+      ]),
+    ]) : null;
+
+    const slotActions = h('div', { key: 'slotActions', className: 'dnt-actions dmp-slot-actions' }, [
+      adding ? h('h5', { key: 'title', className: 'dmp-add-title' }, tr('config.addSlot')) : h('button', {
+        key: 'open',
+        type: 'button',
+        className: 'dnt-button dnt-primary',
+        disabled: slotsFull,
+        title: slotsFull ? undefined : tr('config.addHint'),
+        onClick: openAdd,
+      }, tr(slotsFull ? 'config.addFull' : 'config.addSlot')),
+      slots.length > 0 ? h('button', {
+        key: 'clear',
+        type: 'button',
+        className: 'dnt-button dnt-danger',
+        onClick: () => {
+          if (confirming) {
+            setConfirming(false);
+            controller.clearAll();
+          } else {
+            setConfirming(true);
+          }
+        },
+      }, tr(confirming ? 'config.clearConfirm' : 'config.clear')) : null,
+    ]);
+
+    const slotDescription = slots.length === 0
+      ? tr(shortcutsDisabled ? 'config.noneLocal' : 'config.none')
+      : (shortcutsDisabled ? null : tr('config.slotHint'));
+    const shortcutHint = shortcutDisabledHint || (slots.length > 0 ? tr('config.shortcutsHint') : null);
     return h('div', {
       className: 'dnt-settings',
       'data-dsh-nav-history': 'model-presets-settings',
       'aria-label': tr('config.title'),
     }, [
-      h('div', { key: 'slots', className: 'dnt-group' }, [
-        h('h4', { key: 'title', className: 'dnt-group-title' }, tr('config.groupSlots')),
-        slots.length === 0
-          ? h('p', { key: 'none', className: 'dmp-hint' }, tr('config.none'))
-          : h('div', { key: 'list', className: 'dmp-cfg-list' }, items),
-        recordError === ''
-          ? null
-          : h('p', { key: 'recordError', className: 'dmp-error', role: 'status' }, recordError),
-        adding
-          ? (groups.length === 0
-            ? h('div', { key: 'add', className: 'dmp-add' }, [
-              h('span', { key: 'hint', className: 'dmp-add-hint' }, tr('config.addNoSession')),
-              h('button', {
-                key: 'current',
-                type: 'button',
-                className: 'dmp-primary',
-                onClick: () => {
-                  const slot = controller.saveCurrent();
-                  if (slot !== null) setAdding(false);
-                },
-              }, tr('config.addCurrent')),
-              h('button', {
-                key: 'cancel',
-                type: 'button',
-                className: 'dmp-link',
-                onClick: () => setAdding(false),
-              }, tr('config.addCancel')),
-            ])
-            : h('div', { key: 'add', className: 'dmp-add' }, [
-              pickerOpen
-                ? h('div', { key: 'model', className: 'dmp-picker' }, [
-                  h('input', {
-                    key: 'search',
-                    className: 'dmp-picker-search',
-                    type: 'search',
-                    autoFocus: true,
-                    placeholder: tr('config.searchModel'),
-                    'aria-label': tr('config.searchModel'),
-                    value: pickerQuery,
-                    onChange: (event) => {
-                      setPickerQuery(event.currentTarget.value);
-                      setPickerActive(0);
-                    },
-                    onKeyDown: pickerKeyDown,
-                  }),
-                  h('div', {
-                    key: 'list',
-                    className: 'dmp-picker-list',
-                    role: 'listbox',
-                    'aria-label': tr('config.addModel'),
-                  },
-                  pickerFlat.length === 0
-                    ? h('p', { key: 'empty', className: 'dmp-picker-empty' }, tr('config.noModelMatch'))
-                    : pickerRows.map((row) => h('div', { key: row.group.id, className: 'dmp-picker-group-block' }, [
-                      h('div', { key: 'label', className: 'dmp-picker-group' }, row.group.name || row.group.id),
-                      ...row.models.map((model) => {
-                        const route = `${row.group.id}/${model.id}`;
-                        const index = pickerFlat.findIndex((entry) => entry.group === row.group && entry.model === model);
-                        const active = index >= 0 && index === pickerActive;
-                        return h('button', {
-                          key: route,
-                          type: 'button',
-                          role: 'option',
-                          className: `dmp-picker-item${route === pickedRoute ? ' dmp-picker-item-selected' : ''}${active ? ' dmp-picker-item-active' : ''}`,
-                          'aria-selected': route === pickedRoute,
-                          onClick: () => chooseModel(row.group, model),
-                        }, model.name || model.id);
-                      }),
-                    ]))),
-                ])
-                : h('button', {
-                  key: 'model',
-                  type: 'button',
-                  className: 'dmp-select dmp-picker-trigger',
-                  'aria-label': tr('config.addModel'),
-                  'aria-haspopup': 'listbox',
-                  onClick: openPicker,
-                }, pickedModel ? (pickedModel.name || pickedModel.id) : tr('config.selectModel')),
-              h('select', {
-                key: 'effort',
-                className: 'dmp-select',
-                'aria-label': tr('config.addEffort'),
-                value: addEffort,
-                onChange: (event) => setAddEffort(event.currentTarget.value),
-              }, [
-                h('option', { key: 'default', value: '' }, tr('presets.defaultEffort')),
-                ...pickedLevels.map((level) => h('option', { key: level.id, value: level.id }, level.name || level.id)),
-              ]),
-              h('button', {
-                key: 'confirm',
-                type: 'button',
-                className: 'dmp-primary',
-                onClick: submitAdd,
-              }, tr('config.addConfirm')),
-              h('button', {
-                key: 'cancel',
-                type: 'button',
-                className: 'dmp-link',
-                onClick: () => {
-                  setAdding(false);
-                  setAddEffort('');
-                  closePicker();
-                },
-              }, tr('config.addCancel')),
-            ]))
-          : h('div', { key: 'add', className: 'dmp-add' }, [
-            h('button', {
-              key: 'open',
-              type: 'button',
-              className: 'dmp-primary',
-              disabled: slotsFull,
-              onClick: openAdd,
-            }, slotsFull ? tr('config.addFull') : tr('config.addSlot')),
-            slotsFull ? null : h('span', { key: 'hint', className: 'dmp-add-hint' }, tr('config.addHint')),
-          ]),
-      ]),
-      h('div', { key: 'behavior', className: 'dnt-group' }, [
-        h('h4', { key: 'title', className: 'dnt-group-title' }, tr('config.groupBehavior')),
-        h('div', { key: 'remember', className: 'dmp-cfg-row' }, [
-          h('span', { key: 'label', className: 'dmp-cfg-label' }, tr('config.remember')),
-          h(PresetSwitch, {
-            key: 'switch',
-            checked: state.rememberEffort,
-            label: tr('config.remember'),
-            onChange: (value) => controller.setRemember(value),
-          }),
-        ]),
-        h('p', { key: 'rememberHint', className: 'dmp-hint' }, tr('config.rememberHint')),
-        h('div', { key: 'toast', className: 'dmp-cfg-row' }, [
-          h('span', { key: 'label', className: 'dmp-cfg-label' }, tr('config.toast')),
-          h(PresetSwitch, {
-            key: 'switch',
-            checked: state.showToast,
-            label: tr('config.toast'),
-            onChange: (value) => controller.setShowToast(value),
-          }),
-        ]),
-        h('p', { key: 'hint', className: 'dmp-hint' }, tr('config.shortcutsHint')),
-      ]),
-      clearRow,
+      settingsSection(h, 'slots', tr('config.groupSlots'), slotDescription,
+        slots.length > 0 ? h('ul', { key: 'list', className: 'dmp-cfg-list' }, items) : null,
+        shortcutHint ? h('p', { key: 'shortcuts', id: shortcutHintId, className: 'dnt-hint' }, shortcutHint) : null,
+        slotActions,
+        addForm,
+      ),
+      settingsSection(h, 'shortcuts', tr('config.groupShortcuts'), shortcutDisabledHint || tr('config.globalShortcutsHint'),
+        editor.row(MP_MODEL_MENU_ID, tr('shortcut.modelMenu')),
+        editor.row(MP_EFFORT_UP_ID, tr('shortcut.effortUp')),
+        editor.row(MP_EFFORT_DOWN_ID, tr('shortcut.effortDown')),
+      ),
+      settingsSection(h, 'behavior', tr('config.groupBehavior'), null,
+        settingsField(h, 'remember', tr('config.remember'), tr('config.rememberHint'), h(SettingsSwitch, {
+          checked: state.rememberEffort,
+          label: tr('config.remember'),
+          onChange: (value) => controller.setRemember(value),
+        })),
+        settingsField(h, 'toast', tr('config.toast'), null, h(SettingsSwitch, {
+          checked: state.showToast,
+          label: tr('config.toast'),
+          onChange: (value) => controller.setShowToast(value),
+        })),
+      ),
     ]);
   };
 }

@@ -6,6 +6,7 @@ import {
   resolveStatus,
   statusLabelKey,
 } from './routing.js';
+import { createSettingsSwitch } from './settings.js';
 
 /**
  * Toolset card: the single configuration slot a bundle gets, rendered as a list
@@ -17,33 +18,8 @@ import {
  * (`{ id, titleKey, descKey, summaryKey, summaryVars, status, subscribe, Settings }`).
  */
 
-/** Accessible switch built from a button, matching the model-presets switch. */
-function createToolSwitch(React) {
-  const h = React.createElement;
-  return function ToolSwitch(props) {
-    const checked = Boolean(props && props.checked);
-    const label = props && props.label ? props.label : undefined;
-    return h(
-      'button',
-      {
-        type: 'button',
-        role: 'switch',
-        'aria-checked': checked,
-        'aria-label': label,
-        className: `dnt-switch${checked ? ' dnt-switch-on' : ''}`,
-        disabled: Boolean(props && props.disabled),
-        onClick: (event) => {
-          // The switch sits inside a clickable row: toggling must not navigate.
-          if (event && typeof event.stopPropagation === 'function') event.stopPropagation();
-          if (props && typeof props.onChange === 'function') props.onChange(!checked);
-        },
-      },
-      h('span', { className: 'dnt-knob', 'aria-hidden': 'true' }),
-    );
-  };
-}
-
 const ICON_PATHS = {
+  basic: 'M2 4.5h12v7H2zM4.5 7h.8m1.8 0h.8m1.8 0h.8m-5 2.3h5',
   'nav-history': 'M8 3.2a4.8 4.8 0 1 1-4.6 3.4M3.2 3.6v3.2h3.2',
   'model-presets': 'M3 4.6h10M3 8h10M3 11.4h10M6 3.2v2.8M10.4 6.6v2.8M5.2 10v2.8',
   'session-marks': 'M4 2.6h8v10.8L8 10.7l-4 2.7V2.6Z',
@@ -112,15 +88,13 @@ function toolSummary(t, tool) {
   return formatText(t, key, vars);
 }
 
-const TOOLSET_SELECTOR = '[data-dsh-nav-history="toolset"]';
-
 function createToolsetCard(React, options) {
   const h = React.createElement;
   const opts = options || {};
   const tools = sortTools(opts.tools);
   const store = opts.store || null;
   const fallbackT = typeof opts.t === 'function' ? opts.t : (key) => key;
-  const ToolSwitch = createToolSwitch(React);
+  const ToolSwitch = createSettingsSwitch(React);
   const defaultView = opts.initialView || LIST_VIEW;
   const useRef = typeof React.useRef === 'function' ? React.useRef : (value) => ({ current: value });
 
@@ -182,38 +156,17 @@ function createToolsetCard(React, options) {
       if (node && typeof node.focus === 'function') node.focus();
     }, [view, activeTool]);
 
-    // Esc returns to the list from a real tool page only, while focus is inside
-    // the card; composing text (IME) and editable fields keep their Esc.
-    React.useEffect(() => {
-      if (activeTool === null) return undefined;
-      if (typeof document === 'undefined' || typeof document.addEventListener !== 'function') {
-        return undefined;
-      }
-      const onKeyDown = (event) => {
-        if (event.key !== 'Escape' || event.defaultPrevented || event.isComposing) return;
-        if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
-        const target = event.target;
-        if (!target || typeof target.closest !== 'function') return;
-        if (target.closest(TOOLSET_SELECTOR) === null) return;
-        const editable = typeof target.closest === 'function'
-          ? target.closest('input, textarea, [contenteditable="true"]')
-          : null;
-        /* Blur first: the model-preset name field commits on blur, and removing
-         * the node would skip that event and drop the edit. */
-        if (editable && typeof target.blur === 'function') target.blur();
-        event.preventDefault();
-        event.stopPropagation();
-        setView(LIST_VIEW);
-      };
-      document.addEventListener('keydown', onKeyDown, true);
-      return () => {
-        try {
-          document.removeEventListener('keydown', onKeyDown, true);
-        } catch (error) {
-          // ignore
-        }
-      };
-    }, [activeTool]);
+    // Bubble from the page so the model picker and shortcut recorder can use
+    // the first Escape. A plain Escape elsewhere returns to the tools list.
+    const backOnEscape = (event) => {
+      if (event.key !== 'Escape' || event.defaultPrevented || event.isComposing || event.nativeEvent?.isComposing) return;
+      if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
+      const target = event.target;
+      if (target?.closest?.('input, textarea, [contenteditable="true"]')) target.blur();
+      event.preventDefault();
+      event.stopPropagation();
+      setView(LIST_VIEW);
+    };
 
     const openTool = (id) => {
       lastToolRef.current = id;
@@ -237,7 +190,8 @@ function createToolsetCard(React, options) {
 
     const switchFor = (tool) => h(ToolSwitch, {
       checked: isEnabled(tool),
-      label: formatText(t, 'tools.switchNamed', { name: formatText(t, tool.titleKey) }),
+      disabled: tool.alwaysOn === true,
+      label: formatText(t, tool.alwaysOn ? 'tools.alwaysOn' : 'tools.switchNamed', { name: formatText(t, tool.titleKey) }),
       onChange: toggle(tool),
     });
 
@@ -254,7 +208,8 @@ function createToolsetCard(React, options) {
           className: 'dnt-card',
           'data-dsh-nav-history': 'toolset',
           'data-view': 'tool',
-          'aria-label': formatText(t, 'tools.title'),
+          'aria-label': formatText(t, activeTool.titleKey),
+          onKeyDown: backOnEscape,
         },
         h(
           'div',
@@ -269,7 +224,8 @@ function createToolsetCard(React, options) {
               },
               onClick: () => setView((current) => nextView(current, { type: 'back' })),
             },
-            `‹ ${formatText(t, 'tools.back')}`,
+            h('span', { className: 'dnt-chev', 'aria-hidden': 'true' }),
+            formatText(t, 'tools.back'),
           ),
         ),
         h(
@@ -293,7 +249,13 @@ function createToolsetCard(React, options) {
           ? h(
             'div',
             { className: 'dnt-body' },
-            h(Settings, { store, toolId: activeTool.id }),
+            h(Settings, {
+              store,
+              toolId: activeTool.id,
+              shortcutPreferences: opts.shortcutPreferences,
+              shortcutT: t,
+              shortcutDisabledHint: enabled ? undefined : formatText(t, 'tools.disabledShortcuts'),
+            }),
           )
           : null,
       );
@@ -313,16 +275,18 @@ function createToolsetCard(React, options) {
         'aria-label': formatText(t, 'tools.title'),
       },
       h(
-        'div',
+        'header',
         { className: 'dnt-head' },
-        h('h3', { className: 'dnt-title' }, formatText(t, 'tools.title')),
+        h('div', { className: 'dnt-tool-text' },
+          h('h3', { className: 'dnt-title' }, formatText(t, 'tools.title')),
+          h('p', { className: 'dnt-desc' }, formatText(t, 'tools.desc')),
+        ),
         h(
           'span',
           { className: 'dnt-count' },
           formatText(t, 'tools.count', { count, enabled: runningCount }),
         ),
       ),
-      h('p', { className: 'dnt-desc' }, formatText(t, 'tools.desc')),
       h(
         'ul',
         { className: 'dnt-list' },
@@ -368,7 +332,7 @@ function createToolsetCard(React, options) {
               { className: 'dnt-aside' },
               statusNode(tool, enabled),
               switchFor(tool),
-              h('span', { className: 'dnt-chev', 'aria-hidden': 'true' }, '›'),
+              h('span', { className: 'dnt-chev', 'aria-hidden': 'true' }),
             ),
           );
         }),

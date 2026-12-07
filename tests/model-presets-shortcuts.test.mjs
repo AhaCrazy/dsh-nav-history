@@ -6,7 +6,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
+import { registerBasicShortcuts } from '../src/basic/shortcuts.js';
+import { COMMAND_IDS } from '../src/constants.js';
+import { createPresetController } from '../src/model-presets/controller.js';
 import { presetCommandId } from '../src/model-presets/constants.js';
+import { createShortcutPreferences } from '../src/toolset/shortcut-preferences.js';
 import { registerPresetShortcuts } from '../src/model-presets/shortcuts.js';
 
 const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
@@ -229,4 +233,199 @@ test('the model-menu command reports a missing composer instead of throwing', ()
     else globalThis.document = originalDocument;
   }
   assert.deepEqual(messages, ['toast.noComposer']);
+});
+
+function makeKeyboard(t) {
+  const doc = new EventTarget();
+  const win = new EventTarget();
+  doc.defaultView = win;
+  doc.querySelector = () => null;
+  doc.querySelectorAll = () => [];
+  for (const [name, target] of [['document', doc], ['window', win]]) {
+    const previous = globalThis[name];
+    globalThis[name] = target;
+    t.after(() => {
+      if (previous === undefined) delete globalThis[name];
+      else globalThis[name] = previous;
+    });
+  }
+  function key(target, code, options = {}) {
+    const event = Object.assign(new Event('keydown', { cancelable: true }), { code, ...options });
+    target.dispatchEvent(event);
+    return event.defaultPrevented;
+  }
+  return { doc, win, key };
+}
+
+function basicHarness(runtime, platform) {
+  const shortcuts = createShortcuts();
+  const overrides = new Map();
+  const opened = [];
+  const focuses = [];
+  shortcuts.runtime = runtime;
+  shortcuts.platform = platform;
+  shortcuts.catalog = { getSnapshot: () => shortcuts.ids().map((id) => ({
+    id, label: id, modified: overrides.has(id), issue: null, conflicts: [],
+    binding: overrides.has(id) ? overrides.get(id) : shortcuts.get(id).defaults[`${runtime}:${platform}`] ?? null,
+  })) };
+  shortcuts.edit = async (edit) => {
+    if (edit.type === 'reset') overrides.delete(edit.id);
+    else overrides.set(edit.id, edit.binding);
+    return { status: 'saved' };
+  };
+  const ctx = {
+    shortcuts,
+    sessions: { list: { getSnapshot: () => ({ ids: ['s1', 's2', 's3'], byId: { s1: {}, s2: {}, s3: {} } }) } },
+    workspaces: { list: { getSnapshot: () => ({ items: [{ sessionIds: ['s1', 's2', 's3'] }] }) } },
+    uiWorkspace: { selection: { getSnapshot: () => ({ sessionId: 's2' }) }, openSession: (id) => opened.push(id) },
+    get(name) { return this[name]; },
+  };
+  const preferences = createShortcutPreferences(shortcuts, (key) => key);
+  const dispose = registerBasicShortcuts(ctx, { focus: () => focuses.push('focus') }, (key) => key, preferences);
+  return { opened, focuses, overrides, shortcuts, preferences, dispose() { dispose(); preferences.dispose(); } };
+}
+
+test('basic defaults select the exact keys on all six profiles and keep the original session command ids', (t) => {
+  makeKeyboard(t);
+  assert.equal(COMMAND_IDS.prevSession, 'nav-history.session.prev');
+  assert.equal(COMMAND_IDS.nextSession, 'nav-history.session.next');
+  for (const runtime of ['desktop', 'web']) {
+    for (const platform of ['windows', 'macos', 'linux']) {
+      const h = basicHarness(runtime, platform);
+      assert.deepEqual(h.shortcuts.ids(), [COMMAND_IDS.prevSession, COMMAND_IDS.nextSession, COMMAND_IDS.focusInput]);
+      for (const [id, binding] of [
+        [COMMAND_IDS.prevSession, { code: 'ArrowUp', modifiers: ['control'] }],
+        [COMMAND_IDS.nextSession, { code: 'ArrowDown', modifiers: ['control'] }],
+        [COMMAND_IDS.focusInput, { code: 'KeyI', modifiers: ['alt'] }],
+      ]) {
+        const native = runtime === 'desktop' && (platform !== 'linux' || id === COMMAND_IDS.focusInput);
+        const entry = h.preferences.entry(id);
+        assert.deepEqual(entry.binding, binding, `${runtime}:${platform} ${id}`);
+        assert.equal(entry.local, !native);
+        assert.deepEqual(h.shortcuts.get(id).defaults[`${runtime}:${platform}`], native ? binding : undefined);
+      }
+      h.dispose();
+      assert.deepEqual(h.shortcuts.ids(), []);
+    }
+  }
+});
+
+test('basic local dispatch honors host rebinds, clears, scope guards and exact modifiers', async (t) => {
+  const { doc, win, key } = makeKeyboard(t);
+  const h = basicHarness('web', 'windows');
+  t.after(h.dispose);
+  const ctrl = { ctrlKey: true };
+  const alt = { altKey: true };
+  assert.equal(key(win, 'ArrowUp', ctrl), true);
+  assert.equal(key(win, 'ArrowDown', ctrl), true);
+  assert.deepEqual(h.opened, ['s1', 's3']);
+  assert.equal(key(win, 'KeyI', alt), true);
+  assert.equal(key(win, 'KeyI', { ...alt, shiftKey: true }), false);
+  assert.equal(key(win, 'KeyJ', alt), false);
+  h.overrides.set(COMMAND_IDS.focusInput, { code: 'KeyJ', modifiers: ['control', 'shift'] });
+  assert.equal(key(win, 'KeyI', alt), false, 'the old default yields as soon as DSH has an override');
+  assert.equal(key(win, 'KeyJ', { ctrlKey: true, shiftKey: true }), false, 'the host owns the new chord');
+  await h.preferences.set(COMMAND_IDS.focusInput, null);
+  assert.equal(key(win, 'KeyI', alt), false);
+  await h.preferences.reset(COMMAND_IDS.focusInput);
+  assert.equal(key(win, 'KeyI', alt), true);
+  doc.activeElement = { closest: (selector) => selector === '.xterm' ? {} : null };
+  assert.equal(key(win, 'KeyI', alt), false);
+  doc.activeElement = null;
+  await h.preferences.recording(true);
+  assert.equal(key(win, 'KeyI', alt), false);
+  assert.equal(h.shortcuts.get(COMMAND_IDS.focusInput).resolve({ region: 'editable' }).status, 'pass');
+  await h.preferences.recording(false);
+  const command = h.shortcuts.get(COMMAND_IDS.prevSession);
+  assert.equal(command.resolve({ region: 'terminal' }).status, 'pass');
+  assert.equal(command.resolve({ region: 'page', modal: 'settings' }).status, 'pass');
+  assert.equal(key(win, 'KeyI', { ...alt, isComposing: true }), false);
+  assert.deepEqual(h.focuses, ['focus', 'focus']);
+  h.dispose();
+  assert.equal(key(win, 'ArrowUp', ctrl), false);
+});
+
+test('the model menu uses fixed digits and returns focus on native Escape', async (t) => {
+  const { doc, key } = makeKeyboard(t);
+  const shortcuts = createShortcuts();
+  const controller = createController({ 2: preset(2) });
+  const picked = [];
+  const focused = [];
+  let recording = false;
+  let open = true;
+  let owner = 'source';
+  const row = { disabled: false, click: () => picked.push(2) };
+  const section = {
+    closest: () => ({}), getAttribute: () => owner,
+    querySelector: (selector) => selector === '[data-preset-slot="2"]' ? row : null,
+  };
+  doc.querySelector = () => open ? section : null;
+  controller.currentSessionId = () => 'main';
+  controller.focusComposer = (id) => focused.push(id);
+  const preferences = {
+    isRecording: () => recording,
+    entry: () => assert.fail('fixed menu keys must not look up shortcut bindings'),
+  };
+  t.after(registerPresetShortcuts(shortcuts, controller, (value) => value, preferences));
+
+  assert.equal(key(doc, 'Digit2', { key: '2' }), true);
+  assert.equal(key(doc, 'Digit1', { key: '1' }), false, 'a missing slot leaves its digit free');
+  row.disabled = true;
+  assert.equal(key(doc, 'Digit2', { key: '2' }), false);
+  row.disabled = false;
+  assert.equal(key(doc, 'Digit2', { key: '2', repeat: true }), false);
+  assert.equal(key(doc, 'KeyS', { key: 's' }), false);
+  assert.equal(key(doc, 'KeyP', { key: 'P', shiftKey: true }), false);
+  for (const nativeKey of ['ArrowUp', 'ArrowDown', 'Enter']) {
+    assert.equal(key(doc, nativeKey, { key: nativeKey }), false, `${nativeKey} reaches the native menu`);
+  }
+
+  recording = true;
+  assert.equal(key(doc, 'Digit2', { key: '2' }), false);
+  assert.equal(key(doc, 'Escape', { key: 'Escape' }), false);
+  recording = false;
+  open = false;
+  assert.equal(key(doc, 'Digit2', { key: '2' }), false);
+  assert.equal(key(doc, 'Escape', { key: 'Escape' }), false);
+  open = true;
+  assert.equal(key(doc, 'Escape', { key: 'Escape' }), false, 'the native menu still receives Escape');
+  owner = 'other';
+  await tick();
+  assert.deepEqual(picked, [2]);
+  assert.deepEqual(focused, ['source']);
+});
+
+test('a global model pick hands the original Session to the shared focus operation after selection', async () => {
+  const shortcuts = createShortcuts();
+  const controller = createController({ 2: preset(2) });
+  let current = 'original';
+  let settle;
+  const focused = [];
+  controller.currentSessionId = () => current;
+  controller.applySlot = () => new Promise((resolve) => { settle = resolve; });
+  controller.focusComposer = (id) => focused.push(id);
+  const dispose = registerPresetShortcuts(shortcuts, controller, (key) => key);
+  const task = shortcuts.get(presetCommandId(2)).resolve({ region: 'editable' }).run();
+  current = 'new';
+  settle(true);
+  await task;
+  assert.deepEqual(focused, ['original']);
+  dispose();
+});
+
+test('a two-key custom slot binding that starts with its position follows the preset on reorder', async (t) => {
+  const shortcuts = createShortcuts();
+  const pair = { code: 'Digit1', secondCode: 'KeyC', modifiers: ['alt', 'shift'] };
+  shortcuts.catalog = { getSnapshot: () => [{ id: presetCommandId(1), binding: pair }, { id: presetCommandId(2), binding: null }] };
+  const controller = createPresetController({ ctx: { get: () => shortcuts }, t: (key) => key });
+  t.after(() => controller.dispose());
+  controller.addSlot({ provider: 'p', model: 'a' });
+  controller.addSlot({ provider: 'p', model: 'b' });
+  shortcuts.edits.length = 0;
+  controller.moveSlotTo(1, 2);
+  await tick();
+  assert.deepEqual(shortcuts.edits.map(({ edit }) => edit), [
+    { type: 'set', id: presetCommandId(1), binding: null },
+    { type: 'set', id: presetCommandId(2), binding: pair },
+  ]);
 });

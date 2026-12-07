@@ -1,4 +1,5 @@
 /** Stable ids of the tools this bundle exposes. Never reuse one for another feature. */
+export const TOOL_BASIC = 'basic';
 export const TOOL_NAV = 'nav-history';
 export const TOOL_PRESETS = 'model-presets';
 export const TOOL_MARKS = 'session-marks';

@@ -1,6 +1,6 @@
 export const NS = 'nav-history';
 export const PKG = 'dsh-nav-history';
-export const VERSION = '1.3.0';
+export const VERSION = '1.4.0';
 /** Prefix every shortcut title so the commands are easy to find in the shortcut list. */
 export const LABEL_PREFIX = 'Nav History: ';
 export const LIMIT = 100;
@@ -30,8 +30,10 @@ export const COMMAND_IDS = {
   forward: 'nav-history.history.forward',
   prevMessage: 'nav-history.history.prev-message',
   nextMessage: 'nav-history.history.next-message',
+  // Keep the original session ids so existing device bindings keep applying.
   prevSession: 'nav-history.session.prev',
   nextSession: 'nav-history.session.next',
+  focusInput: 'nav-history.basic.focus-input',
 };
 
 /** Ids used before the per-tool prefix: their stored overrides are migrated once. */

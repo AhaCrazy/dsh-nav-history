@@ -1,140 +1,184 @@
-/**
- * Composer caret memory: the model menu takes focus, so the plugin remembers the
- * native selection while it is inside a composer and re-applies it when the
- * keyboard returns.
- */
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { createComposerFocus } from '../src/basic/composer-focus.js';
 
-import { installCaretTracking, restoreCaret, returnToComposer } from '../src/model-presets/caret.js';
+const EDITOR = '[data-composer-card] [data-composer-input][contenteditable="true"]';
 
-const CARD = '[data-composer-card]';
-const EDITOR = '[contenteditable="true"]';
-const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
-
-function makeComposer() {
-  const card = { nodeType: 1 };
-  const editor = {
-    nodeType: 1,
-    isConnected: true,
-    contains: (element) => element === editor,
-    closest: (selector) => (selector === EDITOR ? editor : selector === CARD ? card : null),
-  };
-  const text = { nodeType: 3, parentElement: editor };
-  const outside = { nodeType: 1, closest: () => null };
-  const outsideText = { nodeType: 3, parentElement: outside };
-  return { card, editor, text, outsideText };
-}
-
-function makeDom(composer) {
+function makeHarness(t) {
+  const editors = [];
   const listeners = new Map();
-  let currentRange = null;
-  let added = null;
-  const selection = {
-    rangeCount: 1,
-    getRangeAt: () => currentRange,
-    removeAllRanges() {},
-    addRange(range) { added = range; },
-  };
-  const document = {
-    activeElement: composer.editor,
-    addEventListener: (type, listener) => { listeners.set(type, listener); },
-    removeEventListener: (type) => { listeners.delete(type); },
-  };
-  const window = { getSelection: () => selection };
-  const rangeOf = (start, end = start) => ({
-    startContainer: start,
-    endContainer: end,
-    cloneRange() {
-      return { startContainer: start, endContainer: end, cloned: true };
-    },
-  });
-  return {
-    document,
-    window,
-    selection,
-    listeners,
-    rangeOf,
-    setRange(range) { currentRange = range; },
-    added: () => added,
-    resetAdded() { added = null; },
-  };
-}
-
-function withDom(dom, run) {
+  const restoreCalls = [];
+  const scopeCalls = [];
   const previousDocument = globalThis.document;
-  const previousWindow = globalThis.window;
-  globalThis.document = dom.document;
-  globalThis.window = dom.window;
-  try {
-    return run();
-  } finally {
+  const selection = {
+    rangeCount: 0,
+    setBaseAndExtent: (...positions) => { restoreCalls.push(positions); },
+  };
+  const doc = {
+    activeElement: null,
+    getSelection: () => selection,
+    querySelectorAll: (selector) => selector === EDITOR ? editors.filter((el) => el.editable) : [],
+    addEventListener: (type, listener) => listeners.set(type, listener),
+    removeEventListener: (type) => listeners.delete(type),
+  };
+  globalThis.document = doc;
+  t.after(() => {
     if (previousDocument === undefined) delete globalThis.document;
     else globalThis.document = previousDocument;
-    if (previousWindow === undefined) delete globalThis.window;
-    else globalThis.window = previousWindow;
+  });
+
+  const state = { sessionId: 's1', panelId: null };
+  const ctx = {
+    uiWorkspace: { selection: { getSnapshot: () => ({ sessionId: state.sessionId }) } },
+    layout: { panelInfo: { getSnapshot: () => ({ activePanelId: state.panelId }) } },
+    sessions: {
+      scope(sessionId) {
+        scopeCalls.push(sessionId);
+        const scope = {
+          get(name) {
+            assert.equal(name, 'conversation');
+            return { input: { for(owner) {
+              assert.equal(owner, scope);
+              return { focus() { doc.activeElement = editors.find((el) => el.sessionId === sessionId); } };
+            } } };
+          },
+        };
+        return scope;
+      },
+    },
+  };
+  const composer = createComposerFocus(ctx);
+  const dispose = composer.install();
+  t.after(dispose);
+
+  function addEditor(sessionId) {
+    const editor = {
+      sessionId,
+      nodeType: 1,
+      isConnected: true,
+      editable: true,
+      visible: true,
+      domFocuses: 0,
+      focus(options) {
+        assert.equal(options.preventScroll, true);
+        this.domFocuses++;
+        doc.activeElement = this;
+      },
+      closest(selector) {
+        if (selector === EDITOR) return this.editable ? this : null;
+        if (selector === '[data-conversation-session]') return { getAttribute: () => this.sessionId };
+        return null;
+      },
+      getClientRects() { return this.visible ? [{}] : []; },
+    };
+    editor.text = { nodeType: 3, parentElement: editor };
+    editors.push(editor);
+    return editor;
   }
+
+  function remember(editor, anchor, focus) {
+    doc.activeElement = editor;
+    Object.assign(selection, {
+      rangeCount: 1, anchorNode: editor.text, anchorOffset: anchor, focusNode: editor.text, focusOffset: focus,
+    });
+    listeners.get('selectionchange')?.();
+  }
+
+  function blur() {
+    doc.activeElement = null;
+    Object.assign(selection, { rangeCount: 0, anchorNode: null, focusNode: null });
+    listeners.get('selectionchange')?.();
+  }
+  return { addEditor, remember, blur, composer, ctx, doc, dispose, listeners, restoreCalls, scopeCalls, state };
 }
 
-test('a composer selection is remembered and re-applied on restore', () => {
-  const composer = makeComposer();
-  const dom = makeDom(composer);
-  let dispose = () => {};
-  withDom(dom, () => {
-    dispose = installCaretTracking();
-    dom.setRange(dom.rangeOf(composer.text));
-    dom.listeners.get('selectionchange')();
-    // A selection outside the composer must not replace the remembered one.
-    dom.setRange(dom.rangeOf(composer.outsideText));
-    dom.listeners.get('selectionchange')();
-    assert.equal(restoreCaret(), true);
-    assert.ok(dom.added() && dom.added().cloned === true);
-  });
-  dispose();
+test('the scoped input restores its own backwards selection after another composer and an empty selection', async (t) => {
+  const h = makeHarness(t);
+  const sidebar = h.addEditor('sidebar');
+  const main = h.addEditor('s1');
+  h.remember(main, 8, 3);
+  h.remember(sidebar, 2, 2);
+  h.blur();
+  assert.equal(h.composer.focus(), true);
+  assert.deepEqual(h.scopeCalls, ['s1']);
+  assert.equal(h.doc.activeElement, main);
+  assert.equal(main.domFocuses + sidebar.domFocuses, 0, 'the host focused the addressed Session');
+  assert.deepEqual(h.restoreCalls, [[main.text, 8, main.text, 3]]);
+  await Promise.resolve();
+  assert.deepEqual(h.restoreCalls[1], [main.text, 8, main.text, 3]);
 });
 
-test('restore only applies while the remembered editor holds focus', () => {
-  const composer = makeComposer();
-  const dom = makeDom(composer);
-  let dispose = () => {};
-  withDom(dom, () => {
-    dispose = installCaretTracking();
-    dom.setRange(dom.rangeOf(composer.text));
-    dom.listeners.get('selectionchange')();
-    dom.document.activeElement = {};
-    assert.equal(restoreCaret(), false);
-    assert.equal(dom.added(), null);
-  });
-  dispose();
+test('a recycled composer and late menu callback cannot apply the previous session’s caret', async (t) => {
+  const h = makeHarness(t);
+  const editor = h.addEditor('s1');
+  h.remember(editor, 4, 4);
+  h.blur();
+  assert.equal(h.composer.focus('s1'), true);
+  h.state.sessionId = editor.sessionId = 's2';
+  h.blur();
+  assert.equal(h.composer.focus('s1'), false);
+  assert.equal(h.composer.focus('s2'), true);
+  await Promise.resolve();
+  assert.equal(h.restoreCalls.length, 1);
+  assert.deepEqual(h.scopeCalls, ['s1', 's2']);
 });
 
-test('the disposer drops the listener and the remembered selection', () => {
-  const composer = makeComposer();
-  const dom = makeDom(composer);
-  withDom(dom, () => {
-    const dispose = installCaretTracking();
-    dom.setRange(dom.rangeOf(composer.text));
-    dom.listeners.get('selectionchange')();
-    dispose();
-    assert.equal(dom.listeners.has('selectionchange'), false);
-    assert.equal(restoreCaret(), false);
-  });
+test('an absent scoped service falls back to the unique visible draft of the current session', (t) => {
+  const h = makeHarness(t);
+  h.ctx.sessions.scope = () => { throw new Error('session service disposed'); };
+  const other = h.addEditor('other');
+  const hidden = h.addEditor('s1');
+  hidden.visible = false;
+  const mine = h.addEditor('s1');
+  assert.equal(h.composer.focus(), true);
+  assert.equal(mine.domFocuses, 1);
+  assert.equal(hidden.domFocuses + other.domFocuses, 0);
+  h.blur();
+  hidden.visible = true;
+  assert.equal(h.composer.focus(), false, 'two visible targets cannot be disambiguated without the host');
 });
 
-test('returnToComposer focuses the composer and then restores the caret', async () => {
-  const composer = makeComposer();
-  const dom = makeDom(composer);
-  let dispose = () => {};
-  await withDom(dom, async () => {
-    dispose = installCaretTracking();
-    dom.setRange(dom.rangeOf(composer.text));
-    dom.listeners.get('selectionchange')();
-    const focuses = [];
-    const controller = { focusComposer: () => { focuses.push('focus'); return true; } };
-    assert.equal(returnToComposer(controller), true);
-    assert.deepEqual(focuses, ['focus']);
-    assert.ok(dom.added() && dom.added().cloned === true);
-    await tick();
-  });
-  dispose();
+test('a missing or disabled composer, an absent session, or a whole-page panel leaves focus alone', (t) => {
+  const h = makeHarness(t);
+  const other = h.addEditor('other');
+  h.doc.activeElement = other;
+  assert.equal(h.composer.focus(), false);
+  const target = h.addEditor('s1');
+  target.editable = false;
+  assert.equal(h.composer.focus(), false);
+  target.editable = true;
+  h.state.panelId = 'plugins';
+  assert.equal(h.composer.focus(), false);
+  h.state.panelId = null;
+  h.state.sessionId = null;
+  assert.equal(h.composer.focus(), false);
+  assert.equal(h.doc.activeElement, other);
+  assert.deepEqual(h.scopeCalls, []);
+});
+
+test('an already focused draft keeps its live caret, and detached text is never restored', async (t) => {
+  const h = makeHarness(t);
+  const editor = h.addEditor('s1');
+  h.remember(editor, 3, 4);
+  assert.equal(h.composer.focus(), true);
+  assert.deepEqual(h.scopeCalls, []);
+  editor.text.parentElement = null;
+  h.blur();
+  assert.equal(h.composer.focus(), true);
+  await Promise.resolve();
+  assert.equal(h.restoreCalls.length, 0);
+});
+
+test('disposal retires the tracking listener and pending caret restoration', async (t) => {
+  const h = makeHarness(t);
+  const editor = h.addEditor('s1');
+  h.remember(editor, 7, 7);
+  h.blur();
+  assert.equal(h.composer.focus(), true);
+  h.dispose();
+  assert.equal(h.listeners.has('selectionchange'), false);
+  h.blur();
+  assert.equal(h.composer.focus(), false);
+  await Promise.resolve();
+  assert.equal(h.restoreCalls.length, 1);
 });

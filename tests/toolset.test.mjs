@@ -14,14 +14,14 @@ import {
   statusLabelKey,
 } from '../src/toolset/routing.js';
 import { createToolStore } from '../src/toolset/store.js';
-import { TOOL_NAV, TOOL_PRESETS, TOOLS_KEY } from '../src/toolset/constants.js';
+import { TOOL_BASIC, TOOL_MARKS, TOOL_NAV, TOOL_PRESETS, TOOLS_KEY } from '../src/toolset/constants.js';
 import { toolEn, toolZh } from '../src/toolset/locales.js';
 import { zh, en } from '../src/locales.js';
 import { mpEn, mpZh } from '../src/model-presets/locales.js';
 import { createNavBar, createNavHistorySettings } from '../src/view.js';
 import { createToolGate, createToolsetCard } from '../src/toolset/view.js';
 import { createHookRuntime } from './hook-harness.mjs';
-import { ReactStub, documentStub, findAll, resetStorage, storage } from './support.mjs';
+import { ReactStub, findAll, resetStorage, storage, windowStub } from './support.mjs';
 
 /** Collect every rendered text node (i18n leaks show up here as raw keys). */
 function texts(tree, out = []) {
@@ -136,6 +136,22 @@ test('the tool store defaults to enabled and persists a toggle', () => {
   assert.equal(second.getEnabled(TOOL_PRESETS), false);
   second.dispose();
   first.dispose();
+});
+
+test('basic stays on with stale settings, all other tools off and external writes', () => {
+  resetStorage();
+  const ids = [TOOL_BASIC, TOOL_NAV, TOOL_PRESETS, TOOL_MARKS];
+  const off = Object.fromEntries(ids.map((id) => [id, false]));
+  storage.set(TOOLS_KEY, JSON.stringify(off));
+  const store = createToolStore(ids);
+  assert.deepEqual(store.snapshot(), { ...off, [TOOL_BASIC]: true });
+  store.setEnabled(TOOL_BASIC, false);
+  assert.equal(store.enabledCount(), 1);
+  storage.set(TOOLS_KEY, JSON.stringify({ ...off, [TOOL_BASIC]: 'false', [TOOL_NAV]: true }));
+  windowStub.dispatch('storage', { key: TOOLS_KEY });
+  assert.equal(store.getEnabled(TOOL_NAV), true);
+  assert.equal(store.getEnabled(TOOL_BASIC), true);
+  store.dispose();
 });
 
 test('the store normalises a stale map and ignores unknown ids', () => {
@@ -323,30 +339,25 @@ test('the card opens a tool page and comes back to the list', () => {
   runtime.unmount();
 });
 
-test('Esc leaves a tool page, but not while composing or editing text', () => {
+test('a tool page lets its controls consume Escape before navigating back', () => {
   const runtime = createHookRuntime();
   runtime.mount(buildCard(runtime), { initialView: { kind: 'tool', id: 'alpha' } });
-  assert.equal(runtime.tree[1]['data-view'], 'tool');
-  assert.equal(documentStub.listenerCount('keydown'), 1, 'only a real tool page binds Esc');
-
-  const event = (extra) => ({
+  const bubble = (extra) => runtime.tree[1].onKeyDown({
     key: 'Escape',
-    defaultPrevented: false,
-    isComposing: false,
-    target: { closest: () => ({}), blur() {} },
     preventDefault() {},
     stopPropagation() {},
     ...extra,
   });
 
-  documentStub.dispatch('keydown', event({ isComposing: true }));
-  assert.equal(runtime.tree[1]['data-view'], 'tool', 'an IME composition keeps Esc');
+  bubble({ nativeEvent: { isComposing: true } });
+  assert.equal(runtime.tree[1]['data-view'], 'tool', 'IME composition keeps Escape');
+  bubble({ defaultPrevented: true });
+  assert.equal(runtime.tree[1]['data-view'], 'tool', 'closing a nested picker keeps the tool page open');
 
   let blurred = false;
-  documentStub.dispatch('keydown', event({ target: { closest: () => ({}), blur() { blurred = true; } } }));
-  assert.equal(blurred, true, 'an editable field is blurred so its edit commits');
+  bubble({ target: { closest: () => ({}), blur() { blurred = true; } } });
+  assert.equal(blurred, true, 'the field commits before leaving the page');
   assert.equal(runtime.tree[1]['data-view'], 'list');
-
+  assert.equal(runtime.tree[1].onKeyDown, undefined, 'the tools list leaves Escape to the host');
   runtime.unmount();
-  assert.equal(documentStub.listenerCount('keydown'), 0, 'the listener goes away with the page');
 });

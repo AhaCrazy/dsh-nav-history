@@ -1,206 +1,59 @@
 /** React surfaces for session marks: settings page, row controls and toast. */
-import { pickerNumberIndex } from './engine.js';
+import { SM_ATTENTION_ID, SM_TOGGLE_ID } from './constants.js';
+import { fixedPageKey, pageOwnsKeys, useFixedPageKeys } from '../toolset/context-keys.js';
+import { createSettingsSwitch, settingsField, settingsSection } from '../toolset/settings.js';
+import { useShortcutEditor } from '../toolset/shortcut-editor.js';
 
-function useMarked(React, controller, sessionId) {
-  const [marked, setMarked] = React.useState(() => controller.isMarked(sessionId));
+function useMarked(React, controller, sessionId, hideWithoutButton = false) {
+  // null hides the hover action. The trailing indicator only follows the mark.
+  const readMark = () => hideWithoutButton && !controller.showRowButton() ? null : controller.isMarked(sessionId);
+  const [marked, setMarked] = React.useState(readMark);
   React.useEffect(() => {
-    const unsubscribe = controller.subscribe(() => setMarked(controller.isMarked(sessionId)));
-    setMarked(controller.isMarked(sessionId));
+    const sync = () => setMarked(readMark());
+    const unsubscribe = controller.subscribe(sync);
+    sync();
     return unsubscribe;
-  }, [sessionId]);
+  }, [sessionId, hideWithoutButton]);
   return marked;
 }
 
-/** The tool page: completion switch, current-session toggle, marked list, shortcuts. */
-function createSessionMarksSettings(React, controller, t, SwitchComponent) {
+/** Settings for the sidebar action, attention-list position and shortcut bindings. */
+function createSessionMarksSettings(React, controller, t) {
   const h = React.createElement;
-  const Switch = typeof SwitchComponent === 'function'
-    ? SwitchComponent
-    : function EmptySwitch() { return null; };
-  const shortcutLabelKeys = {
-    'nav-history.marks.toggle': 'shortcut.toggle',
-    'nav-history.marks.attention': 'shortcut.attention',
-  };
+  const Switch = createSettingsSwitch(React);
 
   return function SessionMarksSettings(props) {
     const tr = props && typeof props.t === 'function' ? props.t : t;
     const [, bump] = React.useState(0);
-    const [recording, setRecording] = React.useState(null);
-    const [recordError, setRecordError] = React.useState('');
+    const shortcutDisabledHint = props?.shortcutDisabledHint;
+    const editor = useShortcutEditor(React, props?.shortcutPreferences, shortcutDisabledHint, props?.shortcutT || tr);
     React.useEffect(() => controller.subscribe(() => bump((value) => value + 1)), []);
-    React.useEffect(() => controller.subscribeShortcuts(() => bump((value) => value + 1)), []);
 
-    React.useEffect(() => {
-      if (recording === null) return undefined;
-      const commandId = recording;
-      const stop = () => {
-        setRecording(null);
-        setRecordError('');
-      };
-      controller.beginShortcutRecording();
-      const onKeyDown = (event) => {
-        if (!event || typeof event !== 'object') return;
-        const code = typeof event.code === 'string' ? event.code : '';
-        if (event.key === 'Escape') {
-          if (event.preventDefault) event.preventDefault();
-          if (event.stopPropagation) event.stopPropagation();
-          stop();
-          return;
-        }
-        if (!code || /^(Control|Alt|Shift|Meta)(Left|Right)$/.test(code)) return;
-        if (event.isComposing || event.defaultPrevented) return;
-        if (event.preventDefault) event.preventDefault();
-        if (event.stopPropagation) event.stopPropagation();
-        const modifiers = [];
-        if (event.ctrlKey) modifiers.push('control');
-        if (event.altKey) modifiers.push('alt');
-        if (event.shiftKey) modifiers.push('shift');
-        if (event.metaKey) modifiers.push('meta');
-        if (modifiers.length === 0) {
-          setRecordError(tr('shortcut.needModifier'));
-          return;
-        }
-        const info = controller.describeShortcut({ code, modifiers });
-        if (!info || !info.binding) {
-          setRecordError(tr('shortcut.unavailable'));
-          return;
-        }
-        if (info.issue) {
-          setRecordError(tr(`shortcut.issue.${info.issue}`) === `shortcut.issue.${info.issue}`
-            ? tr('shortcut.issue')
-            : tr(`shortcut.issue.${info.issue}`));
-          return;
-        }
-        const conflicts = Array.isArray(info.conflicts) ? info.conflicts : [];
-        if (conflicts.length > 0) {
-          setRecordError(String(tr('shortcut.conflict')).replace('{names}', conflicts.join(', ')));
-          return;
-        }
-        stop();
-        const task = controller.setShortcut(commandId, info.binding);
-        if (task && typeof task.then === 'function') {
-          task.then((result) => {
-            if (!result || result.status !== 'saved') controller.notify(tr('shortcut.failed'));
-          }, () => controller.notify(tr('shortcut.failed')));
-        }
-      };
-      const onBlur = () => stop();
-      const dom = typeof document !== 'undefined' ? document : null;
-      const win = typeof window !== 'undefined' ? window : null;
-      if (dom && typeof dom.addEventListener === 'function') dom.addEventListener('keydown', onKeyDown, true);
-      if (win && typeof win.addEventListener === 'function') win.addEventListener('blur', onBlur);
-      return () => {
-        if (dom && typeof dom.removeEventListener === 'function') dom.removeEventListener('keydown', onKeyDown, true);
-        if (win && typeof win.removeEventListener === 'function') win.removeEventListener('blur', onBlur);
-        controller.endShortcutRecording();
-      };
-    }, [recording]);
+    const anchor = controller.anchor();
+    const positions = h('div', { className: 'dnt-segments', role: 'group', 'aria-label': tr('config.anchor') },
+      ...['top', 'bottom'].map((position) => h('button', {
+        key: position,
+        type: 'button',
+        className: 'dnt-segment',
+        'aria-pressed': anchor === position,
+        onClick: () => controller.setAnchor(position),
+      }, tr(position === 'top' ? 'config.anchorTop' : 'config.anchorBottom'))),
+    );
 
-    const shortcutRows = controller.shortcutEntries().map((entry) => {
-      const isRecording = recording === entry.id;
-      const keys = Array.isArray(entry.keys) ? entry.keys.join('') : '';
-      const bound = keys !== '' || entry.binding !== null;
-      const children = [
-        h('button', {
-          key: 'keys',
-          type: 'button',
-          className: `dmp-key${isRecording ? ' dmp-key-recording' : ''}`,
-          title: isRecording ? tr('shortcut.recordingHint') : tr('shortcut.record'),
-          'aria-label': tr('shortcut.record'),
-          'aria-pressed': isRecording ? 'true' : undefined,
-          onClick: () => {
-            setRecordError('');
-            setRecording(isRecording ? null : entry.id);
-          },
-        }, isRecording ? tr('shortcut.recording') : (keys !== '' ? keys : (bound ? tr('shortcut.bound') : tr('shortcut.unbound')))),
-      ];
-      if (bound && !isRecording) {
-        children.push(h('button', {
-          key: 'clear',
-          type: 'button',
-          className: 'dmp-icon-btn',
-          title: tr('shortcut.clear'),
-          'aria-label': tr('shortcut.clear'),
-          onClick: () => {
-            const task = controller.clearShortcut(entry.id);
-            if (task && typeof task.catch === 'function') task.catch(() => {});
-          },
-        }, '✕'));
-      }
-      if (entry.modified && !isRecording) {
-        children.push(h('button', {
-          key: 'reset',
-          type: 'button',
-          className: 'dmp-icon-btn',
-          title: tr('shortcut.reset'),
-          'aria-label': tr('shortcut.reset'),
-          onClick: () => {
-            const task = controller.resetShortcut(entry.id);
-            if (task && typeof task.catch === 'function') task.catch(() => {});
-          },
-        }, '↺'));
-      }
-      return h('div', { key: entry.id, className: 'smk-shortcut-row' }, [
-        h('span', { key: 'label', className: 'smk-shortcut-label' }, tr(shortcutLabelKeys[entry.id] || 'config.shortcuts')),
-        h('span', { key: 'keys', className: 'smk-shortcut-keys' }, children),
-      ]);
-    });
-
-    return h('div', { className: 'smk-settings', 'data-dsh-nav-history': 'session-marks' }, [
-      h('section', { key: 'general', className: 'smk-card' }, [
-        h('div', { key: 'head', className: 'smk-card-head' }, [
-          h('span', { key: 'title', className: 'smk-card-title' }, tr('config.general')),
-          h('span', { key: 'hint', className: 'smk-card-sub' }, tr('config.hint')),
-        ]),
-        h('div', { key: 'row-button', className: 'smk-field-row' }, [
-          h('div', { key: 'copy', className: 'smk-field-copy' }, [
-            h('span', { key: 'label', className: 'smk-field-label' }, tr('config.showRowButton')),
-            h('span', { key: 'desc', className: 'smk-field-desc' }, tr('config.showRowButtonHint')),
-          ]),
-          h('div', { key: 'control', className: 'smk-field-control' }, h(Switch, {
-            key: 'switch',
-            checked: controller.showRowButton(),
-            label: tr('config.showRowButton'),
-            onChange: (value) => controller.setShowRowButton(value),
-          })),
-        ]),
-        h('div', { key: 'anchor', className: 'smk-field-row' }, [
-          h('div', { key: 'copy', className: 'smk-field-copy' }, [
-            h('span', { key: 'label', className: 'smk-field-label' }, tr('config.anchor')),
-            h('span', { key: 'desc', className: 'smk-field-desc' }, tr('config.anchorHint')),
-          ]),
-          h('div', { key: 'control', className: 'smk-field-control' }, h('span', {
-            key: 'options',
-            className: 'smk-anchor-options',
-            role: 'group',
-            'aria-label': tr('config.anchor'),
-          }, [
-            h('button', {
-              key: 'top',
-              type: 'button',
-              className: `smk-anchor-option${controller.anchor() === 'top' ? ' is-active' : ''}`,
-              'aria-pressed': controller.anchor() === 'top' ? 'true' : 'false',
-              onClick: () => controller.setAnchor('top'),
-            }, tr('config.anchorTop')),
-            h('button', {
-              key: 'bottom',
-              type: 'button',
-              className: `smk-anchor-option${controller.anchor() === 'bottom' ? ' is-active' : ''}`,
-              'aria-pressed': controller.anchor() === 'bottom' ? 'true' : 'false',
-              onClick: () => controller.setAnchor('bottom'),
-            }, tr('config.anchorBottom')),
-          ])),
-        ]),
-      ]),
-      h('section', { key: 'shortcuts', className: 'smk-card' }, [
-        h('div', { key: 'head', className: 'smk-card-head' }, [
-          h('span', { key: 'title', className: 'smk-card-title' }, tr('config.shortcuts')),
-          h('span', { key: 'hint', className: 'smk-card-sub' }, tr('config.shortcutHint')),
-        ]),
-        h('div', { key: 'list', className: 'smk-shortcut-list' }, shortcutRows),
-        recordError ? h('p', { key: 'error', className: 'smk-error', role: 'status' }, recordError) : null,
-      ]),
-    ]);
+    return h('div', { className: 'dnt-settings', 'data-dsh-nav-history': 'session-marks' },
+      settingsSection(h, 'general', tr('config.general'), null,
+        settingsField(h, 'row-button', tr('config.showRowButton'), tr('config.showRowButtonHint'), h(Switch, {
+          checked: controller.showRowButton(),
+          label: tr('config.showRowButton'),
+          onChange: (value) => controller.setShowRowButton(value),
+        })),
+        settingsField(h, 'anchor', tr('config.anchor'), tr('config.anchorHint'), positions),
+      ),
+      settingsSection(h, 'shortcuts', tr('config.shortcuts'), shortcutDisabledHint || tr('config.shortcutHint'),
+        editor.row(SM_TOGGLE_ID, tr('shortcut.toggle')),
+        editor.row(SM_ATTENTION_ID, tr('shortcut.attention')),
+      ),
+    );
   };
 }
 
@@ -210,8 +63,8 @@ function createSessionMarkRowButton(React, controller, t) {
 
   return function SessionMarkRowButton(props) {
     const sessionId = props && typeof props.sessionId === 'string' ? props.sessionId : null;
-    const marked = useMarked(React, controller, sessionId);
-    if (!controller.showRowButton()) return null;
+    const marked = useMarked(React, controller, sessionId, true);
+    if (marked === null) return null;
     const label = marked ? t('row.unmark') : t('row.mark');
     return h('button', {
       type: 'button',
@@ -278,8 +131,9 @@ function createSessionMarkToast(React, controller) {
 }
 
 /** Compact attention dock: the unified detail list expands above it. */
-function createSessionAttentionHud(React, controller, t) {
+function createSessionAttentionHud(React, controller, t, preferences, shortcuts) {
   const h = React.createElement;
+  const useLayoutEffect = React.useLayoutEffect ?? React.useEffect;
   const runningSpinner = (key, size) => h('svg', {
     key,
     className: 'smk-running-spinner',
@@ -305,10 +159,46 @@ function createSessionAttentionHud(React, controller, t) {
     const [left, setLeft] = React.useState(12);
     const [bottom, setBottom] = React.useState(48);
     const rootRef = React.useRef(null);
+    const panelRef = React.useRef(null);
+    const toggleRef = React.useRef(null);
+    const previousFocus = React.useRef(null);
+    const restoreOnClose = React.useRef(true);
+    const hintId = React.useId();
     React.useEffect(() => controller.subscribe(() => bump((value) => value + 1)), []);
     const picker = controller.getMarkPicker();
     const open = picker !== null;
+    const panelItems = picker?.items ?? [];
+    const panelIndex = picker?.index ?? 0;
     const anchor = controller.anchor();
+    useFixedPageKeys(React, shortcuts, 'attention', panelItems.length, t, panelRef);
+
+    useLayoutEffect(() => {
+      const panel = panelRef.current;
+      if (!open || !panel || !pageOwnsKeys(panel)) return undefined;
+      const doc = panel.ownerDocument;
+      if (!panel.contains(doc.activeElement)) previousFocus.current = doc.activeElement;
+      const previous = previousFocus.current;
+      restoreOnClose.current = true;
+      panel.focus({ preventScroll: true });
+      return () => {
+        // The dock button mounts again after the dialog leaves the DOM.
+        queueMicrotask(() => {
+          if (!restoreOnClose.current || panelRef.current) return;
+          const active = doc.activeElement;
+          if (active && active !== doc.body && !panel.contains(active)) return;
+          const target = previous?.isConnected && previous !== doc.body ? previous : toggleRef.current;
+          target?.focus?.({ preventScroll: true });
+        });
+      };
+    }, [open]);
+
+    const openRow = (index) => {
+      const current = controller.getMarkPicker();
+      const row = index ?? current?.index;
+      if (!current?.items[row]) return false;
+      restoreOnClose.current = false;
+      return controller.confirmMarkPicker(row);
+    };
 
     React.useEffect(() => {
       const dom = typeof document !== 'undefined' ? document : null;
@@ -416,6 +306,7 @@ function createSessionAttentionHud(React, controller, t) {
         const root = rootRef.current;
         const target = event && event.target;
         if (root && target && typeof root.contains === 'function' && root.contains(target)) return;
+        restoreOnClose.current = false;
         controller.closeMarkPicker();
       };
       dom.addEventListener('pointerdown', onPointerDown, true);
@@ -423,58 +314,47 @@ function createSessionAttentionHud(React, controller, t) {
     }, [open]);
 
     React.useEffect(() => {
-      if (!picker) return undefined;
+      if (!open) return undefined;
       const dom = typeof document !== 'undefined' ? document : null;
       if (dom === null || typeof dom.addEventListener !== 'function') return undefined;
       const onKeyDown = (event) => {
-        if (!event || event.defaultPrevented || event.isComposing) return;
-        const plain = !event.ctrlKey && !event.altKey && !event.metaKey;
-        if (event.key === 'Escape') {
-          event.preventDefault();
-          event.stopPropagation();
-          controller.closeMarkPicker();
-          return;
+        const key = fixedPageKey(event);
+        const panel = panelRef.current;
+        if (!key || preferences?.isRecording?.() || !pageOwnsKeys(panel, event)) return;
+        switch (key) {
+          case 'ArrowUp':
+          case 'ArrowDown': {
+            if (!controller.moveMarkPicker(key === 'ArrowUp' ? -1 : 1)) return;
+            const selected = controller.getMarkPicker()?.index;
+            panel?.querySelectorAll('[role="option"]')[selected]?.focus();
+            break;
+          }
+          case 'Enter': {
+            const button = event.target?.closest?.('button');
+            if (button && panel?.contains(button)) return;
+            if (!openRow()) return;
+            break;
+          }
+          case 'Escape':
+            if (!controller.closeMarkPicker()) return;
+            break;
+          case 's':
+            if (!controller.toggleMarkPickerItem()) return;
+            // Unmarking may remove the focused row while the dialog stays open.
+            panel?.focus({ preventScroll: true });
+            break;
+          default:
+            if (!openRow(Number(key) - 1)) return;
         }
-        if (event.key === 'ArrowUp') {
-          event.preventDefault();
-          event.stopPropagation();
-          controller.moveMarkPicker(-1);
-          return;
-        }
-        if (event.key === 'ArrowDown') {
-          event.preventDefault();
-          event.stopPropagation();
-          controller.moveMarkPicker(1);
-          return;
-        }
-        if (!plain) return;
-        if ((event.key === 's' || event.key === 'S') && !event.shiftKey) {
-          event.preventDefault();
-          event.stopPropagation();
-          controller.toggleMarkPickerItem();
-          return;
-        }
-        const numberIndex = pickerNumberIndex(event.key);
-        if (numberIndex !== null) {
-          event.preventDefault();
-          event.stopPropagation();
-          if (numberIndex < picker.items.length) controller.confirmMarkPickerNumber(event.key);
-          return;
-        }
-        if (event.key === 'Enter') {
-          event.preventDefault();
-          event.stopPropagation();
-          controller.confirmMarkPicker();
-        }
+        event.preventDefault();
+        event.stopPropagation();
       };
       dom.addEventListener('keydown', onKeyDown, true);
       return () => dom.removeEventListener('keydown', onKeyDown, true);
-    }, [picker ? `${picker.index}:${picker.items.length}` : 'closed']);
+    }, [open]);
 
     const entries = controller.attentionEntries();
     if (entries.length === 0 && !open) return null;
-    const panelItems = picker ? picker.items : [];
-    const panelIndex = picker ? picker.index : 0;
     const filterRow = h('div', { key: 'filters', className: 'smk-attn-filters' }, [
       h('button', {
         key: 'running',
@@ -507,14 +387,15 @@ function createSessionAttentionHud(React, controller, t) {
         key: entry.sessionId,
         type: 'button',
         role: 'option',
+        tabIndex: index === panelIndex ? 0 : -1,
         'aria-selected': index === panelIndex ? 'true' : 'false',
         className: `smk-picker-item${index === panelIndex ? ' smk-picker-item-active' : ''}`,
         onPointerDown: (event) => {
           if (event && typeof event.preventDefault === 'function') event.preventDefault();
         },
-        onClick: () => controller.confirmMarkPicker(index),
+        onClick: () => openRow(index),
       }, [
-        h('span', { key: 'badge', className: 'smk-picker-badge' }, String(index + 1)),
+        index < 9 ? h('span', { key: 'badge', className: 'smk-picker-badge' }, String(index + 1)) : null,
         h('span', { key: 'title', className: 'smk-picker-item-title' }, entry.title || entry.sessionId),
         entry.marked ? h('span', {
           key: 'marked',
@@ -562,6 +443,7 @@ function createSessionAttentionHud(React, controller, t) {
     }, [
       open ? null : h('button', {
         key: 'toggle',
+        ref: toggleRef,
         type: 'button',
         className: 'smk-attn-toggle',
         title: summary,
@@ -574,9 +456,19 @@ function createSessionAttentionHud(React, controller, t) {
       ]),
       open ? h('div', {
         key: 'panel',
+        ref: panelRef,
         className: 'smk-attn-panel',
+        tabIndex: -1,
         role: 'dialog',
         'aria-label': t('picker.title'),
+        'aria-describedby': hintId,
+        onBlur: (event) => {
+          const next = event.relatedTarget;
+          if (!next || event.currentTarget.contains(next)) return;
+          restoreOnClose.current = false;
+          controller.closeMarkPicker();
+        },
+        'data-shortcut-modal': SM_ATTENTION_ID,
         'data-dsh-nav-history': 'attention-list',
       }, [
         h('div', { key: 'head', className: 'smk-picker-head' }, [
@@ -584,7 +476,8 @@ function createSessionAttentionHud(React, controller, t) {
           filterRow,
         ]),
         list,
-        h('div', { key: 'hint', className: 'smk-picker-hint' }, t('picker.hint')),
+        h('div', { key: 'hint', id: hintId, className: 'smk-picker-hint' },
+          t(panelItems.length ? 'picker.hint' : 'picker.emptyHint')),
       ]) : null,
     ]);
   };

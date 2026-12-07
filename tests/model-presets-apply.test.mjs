@@ -7,6 +7,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { documentStub, findAll, loadBundle, renderComponent, renderNode, resetStorage, storage } from './support.mjs';
+import { createHookRuntime } from './hook-harness.mjs';
 
 const groups = [{
   id: 'p',
@@ -128,6 +129,12 @@ function makeContext(initial) {
       describeBinding: (binding) => ({ binding, keys: ['Alt', '+', 'X'], issue: null, conflicts: [] }),
       edit: async (edit, revision) => {
         shortcutEdits.push({ edit, revision });
+        const row = shortcutRows.find((item) => item.id === edit.id);
+        if (row) {
+          row.modified = edit.type === 'set';
+          row.binding = row.modified ? edit.binding : registeredShortcuts.find((item) => item.id === edit.id)?.defaults?.['desktop:windows'] || null;
+          row.keys = [];
+        }
         return { status: 'saved', snapshot: {} };
       },
       recording: async (active) => {
@@ -209,8 +216,8 @@ function makeContext(initial) {
   return { ctx, selections, openedSessions, selectionState, composerFocuses, registeredSlots, registeredShortcuts, contextMenuContributions, effectLabels, store, shortcutEdits, shortcutRecordings, shortcutRows, setStatuses, setArchived };
 }
 
-function applyBundle(initial) {
-  const { plugin, window: bundleWindow } = loadBundle();
+function applyBundle(initial, React) {
+  const { plugin, window: bundleWindow } = loadBundle(React);
   const harness = makeContext(initial || readySnapshot({ provider: 'p', model: 'm2', reasoningEffort: 'low' }));
   plugin.apply(harness.ctx);
   harness.bundleWindow = bundleWindow;
@@ -225,7 +232,15 @@ function shortcut(harness, id) {
 
 const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
 
-test('the bundle registers all three capabilities and the preset surfaces', () => {
+function mountToolSettings(runtime, harness, id) {
+  const config = harness.registeredSlots.find((item) => item.options.name === 'plugins.bundle.config');
+  const page = runtime.mount(config.component, { initialView: { kind: 'tool', id } });
+  const settings = findAll(page, (node) => node[1]?.toolId === id)[0];
+  runtime.unmount();
+  return runtime.mount(settings[0], settings[1]);
+}
+
+test('the bundle registers the toolset and the preset surfaces', () => {
   resetStorage();
   const harness = applyBundle();
   const names = harness.registeredSlots.map((item) => item.options.name).sort();
@@ -410,6 +425,120 @@ test('the plugin-detail card carries the preset settings block', () => {
   assert.ok(list, 'a saved preset renders a list row');
 });
 
+test('add a preset from the settings picker using the keyboard', () => {
+  resetStorage();
+  const runtime = createHookRuntime();
+  const harness = applyBundle(readySnapshot({ provider: 'p', model: 'm' }), runtime.React);
+  mountToolSettings(runtime, harness, 'model-presets');
+  const button = (text) => findAll(runtime.tree, (node) => node[0] === 'button' && node[2] === text)[0];
+  const search = () => findAll(runtime.tree, (node) => node[1]?.role === 'combobox')[0];
+  const option = (name) => findAll(runtime.tree, (node) => node[1]?.role === 'option' && node[2] === name)[0];
+  const modelButton = () => findAll(runtime.tree, (node) => node[1]?.['aria-haspopup'] === 'listbox')[0];
+  try {
+    button('config.addSlot')[1].onClick();
+    modelButton()[1].onClick();
+    const picker = findAll(runtime.tree, (node) => node[1]?.className === 'dmp-picker')[0];
+    let consumed = false;
+    picker[1].onKeyDown({ key: 'Escape', preventDefault() { consumed = true; } });
+    assert.ok(consumed && modelButton()[1].autoFocus, 'Escape closes the picker and returns focus inside the form');
+    modelButton()[1].onClick();
+    const list = findAll(runtime.tree, (node) => node[1]?.role === 'listbox')[0];
+    assert.ok(list[1].id);
+    assert.equal(search()[1]['aria-controls'], list[1].id);
+    assert.equal(search()[1]['aria-activedescendant'], option('Model')[1].id);
+    search()[1].onKeyDown({ key: 'ArrowDown', preventDefault() {} });
+    assert.equal(search()[1]['aria-activedescendant'], option('Model 2')[1].id);
+    search()[1].onKeyDown({ key: 'Enter', preventDefault() {} });
+    assert.equal(search(), undefined);
+    const effort = findAll(runtime.tree, (node) => node[0] === 'select')[0];
+    effort[1].onChange({ currentTarget: { value: 'high' } });
+    button('config.addConfirm')[1].onClick();
+    const saved = JSON.parse(storage.get('dsh.model-presets.v1')).slots['1'];
+    assert.equal(saved.provider, 'p');
+    assert.equal(saved.model, 'm2');
+    assert.equal(saved.effort, 'high');
+  } finally {
+    runtime.unmount();
+  }
+});
+
+test('a navigation shortcut can be recorded, cleared and restored on its own settings page', async () => {
+  resetStorage();
+  const runtime = createHookRuntime();
+  const harness = applyBundle(undefined, runtime.React);
+  mountToolSettings(runtime, harness, 'nav-history');
+  const control = () => findAll(runtime.tree, (node) => node[1]?.['data-shortcut-id'] === 'nav-history.history.prev-message')[0];
+  const action = (name) => findAll(control(), (node) => node[1]?.['data-shortcut-action'] === name)[0];
+  const gesture = () => ({ code: 'PageDown', key: 'PageDown', ctrlKey: true, shiftKey: true, preventDefault() {}, stopPropagation() {} });
+  try {
+    assert.equal(action('record')[2], 'Ctrl+PgUp');
+    action('record')[1].onClick();
+    await tick();
+    documentStub.dispatch('keydown', gesture());
+    documentStub.dispatch('keyup', gesture());
+    await tick();
+    assert.equal(action('record')[2], 'Ctrl+Shift+PgDn');
+    assert.deepEqual(harness.shortcutRecordings, [true, false]);
+    action('clear')[1].onClick();
+    await tick();
+    assert.deepEqual(harness.shortcutEdits.at(-1).edit, { type: 'set', id: 'nav-history.history.prev-message', binding: null });
+    assert.equal(action('record')[2], 'keys.unbound');
+    action('reset')[1].onClick();
+    await tick();
+    assert.equal(action('record')[2], 'Ctrl+PgUp');
+  } finally {
+    runtime.unmount();
+  }
+});
+
+test('record Back and Forward directly on the tool page and show the new keys on the history bar', async () => {
+  resetStorage();
+  const runtime = createHookRuntime();
+  const harness = applyBundle(undefined, runtime.React);
+  mountToolSettings(runtime, harness, 'nav-history');
+  const commands = [['back', 'KeyJ'], ['forward', 'KeyK']];
+  try {
+    for (const [action, code] of commands) {
+      const id = `nav-history.history.${action}`;
+      const group = findAll(runtime.tree, (node) => node[1]?.['data-shortcut-id'] === id)[0];
+      findAll(group, (node) => node[1]?.['data-shortcut-action'] === 'record')[0][1].onClick();
+      await tick();
+      assert.equal(shortcut(harness, 'nav-history.marks.toggle').resolve({ region: 'page' }).status, 'pass');
+      const event = { key: code.slice(-1), code, ctrlKey: true, altKey: true, preventDefault() {}, stopPropagation() {} };
+      documentStub.dispatch('keydown', event);
+      documentStub.dispatch('keyup', event);
+      await tick();
+      assert.deepEqual(harness.shortcutEdits.at(-1).edit, { type: 'set', id, binding: { code, modifiers: ['control', 'alt'] } });
+    }
+    runtime.unmount();
+    const bar = harness.registeredSlots.find((item) => item.options.name === 'shell.bottom');
+    runtime.mount(bar.component, {});
+    for (const [action, code] of commands) {
+      const button = findAll(runtime.tree, (node) => node[1]?.['aria-label'] === action)[0];
+      assert.equal(button[1].title, `${action} (Ctrl+Alt+${code.slice(-1)})`);
+    }
+  } finally {
+    runtime.unmount();
+  }
+});
+
+test('disabled tools explain why shortcut editing is unavailable', () => {
+  resetStorage();
+  const toolIds = ['model-presets', 'session-marks'];
+  storage.set('dsh.nav-history.tools.v1', JSON.stringify(Object.fromEntries(toolIds.map((id) => [id, false]))));
+  storage.set('dsh.model-presets.v1', JSON.stringify({ version: 1, slots: { 1: { provider: 'p', model: 'm' } } }));
+  const harness = applyBundle();
+  const config = harness.registeredSlots.find((item) => item.options.name === 'plugins.bundle.config');
+  for (const id of toolIds) {
+    const page = config.component({ initialView: { kind: 'tool', id } });
+    const settings = renderNode(findAll(page, (node) => node[1]?.toolId === id)[0]);
+    const recordButtons = findAll(settings, (node) => node[1]?.className === 'dnt-key');
+    assert.ok(recordButtons.length > 0);
+    assert.ok(recordButtons.every((button) => button[1].disabled === true));
+    assert.ok(findAll(settings, (node) => node[2] === 'tools.disabledShortcuts').length > 0);
+  }
+});
+
 test('a disabled preset tool keeps remembering but never restores', async () => {
   resetStorage();
   storage.set('dsh.nav-history.tools.v1', JSON.stringify({ 'nav-history': true, 'model-presets': false }));
@@ -458,6 +587,8 @@ test('the composer model menu renders the preset section', () => {
   const tree = renderComponent(menu.component, { t: (key) => key, sessionId: 's1', dismiss() {}, locked: false });
   assert.equal(tree[0], 'div');
   assert.equal(tree[1].className, 'dmp-section');
+  const heading = findAll(tree, (node) => node[1]?.className === 'dmp-head')[0];
+  assert.match(heading.slice(2).join(''), /presets\.numberHint/);
   let children = tree.slice(2);
   if (children.length === 1 && Array.isArray(children[0])) children = children[0];
   const row = children.find((child) => Array.isArray(child) && child[1] && String(child[1].className || '').includes('dmp-row'));
@@ -508,8 +639,12 @@ test('the model-menu shortcut activates the native composer trigger', () => {
   }
 });
 
-test('bare digits pick preset rows while the menu is open', () => {
+test('bare digits pick open preset rows even with a previously saved menu override', () => {
   resetStorage();
+  storage.set('dsh.nav-history.shortcuts.v1.desktop:windows.nav-history.presets.menu-slot2', JSON.stringify({ code: 'KeyP', modifiers: [] }));
+  storage.set('dsh.model-presets.v1', JSON.stringify({ version: 1, slots: {
+    1: { provider: 'p', model: 'm' }, 2: { provider: 'p', model: 'm2' },
+  } }));
   applyBundle();
   const clicks = [];
   const row = { click: () => { clicks.push('row'); } };
@@ -533,6 +668,9 @@ test('bare digits pick preset rows while the menu is open', () => {
     stopPropagation() {},
   };
   try {
+    const oldKey = { ...event, code: 'KeyP' };
+    documentStub.dispatch('keydown', oldKey);
+    assert.equal(oldKey.defaultPrevented, false);
     documentStub.dispatch('keydown', event);
   } finally {
     if (originalQuerySelector === undefined) delete globalThis.document.querySelector;
@@ -674,9 +812,17 @@ test('the tool settings page renders reorder and shortcut controls', () => {
   assert.equal(settingsNodes.length, 1, 'the presets settings page is mounted');
   const panel = renderNode(settingsNodes[0]);
 
-  const chips = findAll(panel, (node) => Array.isArray(node) && node[1] && String(node[1].className || '').includes('dmp-key'));
-  assert.equal(chips.length, 2, 'every slot row renders a shortcut chip');
-  assert.deepEqual(chips.map((node) => node[2]), ['Alt+Shift+1', 'config.unbound']);
+  const controls = findAll(panel, (node) => node[1]?.['data-shortcut-id']);
+  const getAction = (id, action) => findAll(controls.find((node) => node[1]['data-shortcut-id'] === id),
+    (node) => node[1]?.['data-shortcut-action'] === action)[0];
+  const first = 'nav-history.presets.slot1';
+  const second = 'nav-history.presets.slot2';
+  assert.equal(getAction(first, 'record')[2], 'Alt+Shift+1');
+  assert.equal(getAction(second, 'record')[2], 'keys.unbound');
+  assert.ok(getAction('nav-history.presets.model-menu', 'record'));
+  assert.ok(getAction('nav-history.presets.effort.up', 'record'));
+  assert.ok(getAction('nav-history.presets.effort.down', 'record'));
+  assert.equal(controls.length, 5, 'only the two global slots, menu opener and effort commands are editable');
 
   const grips = findAll(panel, (node) => Array.isArray(node) && node[1] && node[1].className === 'dmp-grip');
   assert.equal(grips.length, 2, 'each row exposes a drag handle');
@@ -691,25 +837,29 @@ test('the tool settings page renders reorder and shortcut controls', () => {
   assert.deepEqual(names.map((node) => node[2]), ['Model High', 'Model 2 Low'],
     'the slot title mirrors the DSH model + effort composition');
 
-  const addButtons = findAll(panel, (node) => Array.isArray(node) && node[1] && node[1].className === 'dmp-primary');
+  const addButtons = findAll(panel, (node) => Array.isArray(node) && node[1] && String(node[1].className || '').split(' ').includes('dnt-primary'));
   assert.equal(addButtons.length, 1, 'the settings page offers an add-slot control');
   assert.equal(addButtons[0][2], 'config.addSlot');
   assert.equal(addButtons[0][1].disabled, false);
-  const clears = findAll(panel, (node) => Array.isArray(node) && node[1] && node[1].className === 'dmp-icon-btn' && node[2] === '✕');
-  assert.equal(clears.length, 1, 'only the bound slot offers a clear control');
-  const follows = findAll(panel, (node) => Array.isArray(node) && node[1] && node[1].className === 'dmp-icon-btn' && node[2] === '↺');
-  assert.equal(follows.length, 1, 'an unbound slot can opt into following its slot number');
-  follows[0][1].onClick();
+  assert.ok(getAction(first, 'reset'));
+  assert.ok(getAction(first, 'clear'));
+  assert.equal(getAction(second, 'clear'), undefined);
+  assert.equal(getAction(first, 'assign'), undefined);
+  getAction(second, 'assign')[1].onClick();
   const followEdit = harness.shortcutEdits[harness.shortcutEdits.length - 1];
   assert.deepEqual(followEdit.edit, {
     type: 'set',
     id: 'nav-history.presets.slot2',
     binding: { code: 'Digit2', modifiers: ['alt', 'shift'] },
   });
-  clears[0][1].onClick();
+  getAction(first, 'clear')[1].onClick();
   const edit = harness.shortcutEdits[harness.shortcutEdits.length - 1];
   assert.deepEqual(edit.edit, { type: 'set', id: 'nav-history.presets.slot1', binding: null });
   assert.equal(edit.revision, 'rev-1');
+
+  grips[0][1].onKeyDown({ key: 'ArrowDown', preventDefault() {}, stopPropagation() {} });
+  const reordered = JSON.parse(storage.get('dsh.model-presets.v1')).slots;
+  assert.deepEqual([reordered['1'].model, reordered['2'].model], ['m2', 'm']);
 });
 
 test('session marks toggle from the native menu and row, open the chooser, and render settings', async () => {
@@ -761,10 +911,12 @@ test('session marks toggle from the native menu and row, open the chooser, and r
   const settings = renderNode(settingsNode);
   assert.equal(findAll(settings, (node) => Array.isArray(node) && node[1] && node[1]['data-session-mark']).length, 0,
     'the settings page no longer lists marked sessions');
-  assert.equal(findAll(settings, (node) => Array.isArray(node) && node[1] && node[1].className === 'dmp-primary').length, 0,
+  assert.equal(findAll(settings, (node) => Array.isArray(node) && node[1] && String(node[1].className || '').split(' ').includes('dnt-primary')).length, 0,
     'the settings page no longer has mark/clear actions');
-  assert.equal(findAll(settings, (node) => Array.isArray(node) && node[1] && String(node[1].className || '').includes('dmp-key')).length, 2,
-    'only the current-site mark shortcut and the attention-list shortcut remain');
+  const controls = findAll(settings, (node) => node[1]?.['data-shortcut-id']);
+  assert.deepEqual(controls.map((node) => node[1]['data-shortcut-id']), [
+    'nav-history.marks.toggle', 'nav-history.marks.attention',
+  ]);
 });
 
 test('workspace session shortcuts follow the current workspace order', () => {
@@ -772,8 +924,8 @@ test('workspace session shortcuts follow the current workspace order', () => {
   const harness = applyBundle();
   const next = shortcut(harness, 'nav-history.session.next');
   const prev = shortcut(harness, 'nav-history.session.prev');
-  assert.deepEqual(next.defaults['desktop:windows'], { code: 'ArrowDown', modifiers: ['alt'] });
-  assert.deepEqual(prev.defaults['desktop:windows'], { code: 'ArrowUp', modifiers: ['alt'] });
+  assert.deepEqual(next.defaults['desktop:windows'], { code: 'ArrowDown', modifiers: ['control'] });
+  assert.deepEqual(prev.defaults['desktop:windows'], { code: 'ArrowUp', modifiers: ['control'] });
   harness.selectionState.sessionId = 's1';
   next.resolve({ region: 'page' }).run();
   assert.deepEqual(harness.openedSessions, ['s2']);
@@ -846,9 +998,9 @@ test('session marks settings expose the two shortcuts and the row-button switch'
   )[0];
   const settings = renderNode(settingsNode);
 
-  const chips = findAll(settings, (node) => Array.isArray(node) && node[1] && String(node[1].className || '').includes('dmp-key'));
-  assert.equal(chips.length, 2, 'only the two remaining mark commands appear in the plugin page');
-  const labels = findAll(settings, (node) => Array.isArray(node) && node[1] && (node[1].className === 'smk-field-label' || node[1].className === 'smk-shortcut-label'))
+  const chips = findAll(settings, (node) => Array.isArray(node) && node[1] && node[1].className === 'dnt-key');
+  assert.equal(chips.length, 2, 'the settings page offers the two global mark commands');
+  const labels = findAll(settings, (node) => Array.isArray(node) && node[1] && node[1].className === 'dnt-label')
     .map((node) => node[2]);
   assert.ok(labels.includes('shortcut.toggle'));
   assert.ok(labels.includes('shortcut.attention'));
@@ -871,6 +1023,28 @@ test('session marks settings expose the two shortcuts and the row-button switch'
   assert.equal(JSON.parse(storage.get('dsh.nav-history.marks.v1')).showRowButton, false);
   const rowSlot = harness.registeredSlots.find((item) => item.options.name === 'sidebar.workspaces.session.row.action');
   assert.equal(renderComponent(rowSlot.component, { sessionId: 's1' }), null, 'the row hover button can be hidden');
+});
+
+test('changing the hover flag setting updates an already mounted session row', () => {
+  resetStorage();
+  const runtime = createHookRuntime();
+  const harness = applyBundle(undefined, runtime.React);
+  const form = mountToolSettings(runtime, harness, 'session-marks');
+  const toggle = findAll(form, (node) => node[1]?.label === 'config.showRowButton')[0][1].onChange;
+  runtime.unmount();
+  const rowSlot = harness.registeredSlots.find((item) => item.options.name === 'sidebar.workspaces.session.row.action');
+  const row = runtime.mount(rowSlot.component, { sessionId: 's1' });
+  runtime.unmount();
+  runtime.mount(row[0], row[1]);
+  try {
+    assert.equal(runtime.tree[0], 'button');
+    toggle(false);
+    assert.equal(runtime.tree, null);
+    toggle(true);
+    assert.equal(runtime.tree[0], 'button');
+  } finally {
+    runtime.unmount();
+  }
 });
 
 test('attention list number keys open the corresponding row', () => {
@@ -946,8 +1120,11 @@ test('attention anchor setting moves the dock between bottom-left and top-left',
   const hudSlot = harness.registeredSlots.find((item) => item.options.id === 'nav-history.session-marks.attention');
   assert.equal(renderComponent(hudSlot.component, {})[1]['data-anchor'], 'bottom');
 
-  const anchors = findAll(settings, (node) => Array.isArray(node) && node[1] && String(node[1].className || '').split(' ').includes('smk-anchor-option'));
+  const positionGroup = findAll(settings, (node) => node[1]?.role === 'group' && node[1]['aria-label'] === 'config.anchor')[0];
+  assert.ok(positionGroup);
+  const anchors = findAll(positionGroup, (node) => node[0] === 'button');
   assert.equal(anchors.length, 2);
+  assert.deepEqual(anchors.map((node) => node[1]['aria-pressed']), [false, true]);
   anchors[0][1].onClick();
   assert.equal(JSON.parse(storage.get('dsh.nav-history.marks.v1')).anchor, 'top');
   assert.equal(renderComponent(hudSlot.component, {})[1]['data-anchor'], 'top');
@@ -1003,24 +1180,62 @@ test('attention list hides archived sessions but keeps their marks', () => {
 
 
 
-test('S toggles the highlighted attention row without closing the list', () => {
+test('the open attention list always uses S and row numbers, including after a former local rebind', () => {
   resetStorage();
-  const harness = applyBundle();
+  const prefix = 'dsh.nav-history.shortcuts.v1.desktop:windows.nav-history.marks.';
+  storage.set(prefix + 'mark-row', 'null');
+  storage.set(prefix + 'open-row1', JSON.stringify({ code: 'KeyJ', modifiers: [] }));
+  const runtime = createHookRuntime();
+  const harness = applyBundle(undefined, runtime.React);
   const contribution = harness.contextMenuContributions.find((item) => item.id === 'nav-history.session-mark');
   contribution.resolve({ sessionId: 's1' })[0].run();
   harness.setStatuses(new Map([['s2', { completionUnread: true }]]));
   shortcut(harness, 'nav-history.marks.attention').resolve({ region: 'page' }).run();
   const marks = harness.bundleWindow.__dshNavHistory.marks;
-  assert.deepEqual(marks.picker().items.map((item) => item.sessionId), ['s1', 's2']);
-  assert.equal(marks.picker().items[0].marked, true);
-
-  assert.equal(marks.pickerMark(), true);
-  assert.ok(marks.picker(), 'the list stays open');
-  assert.deepEqual(marks.picker().items.map((item) => item.sessionId), ['s2'], 'unmarking removes a marked-only row');
-  assert.deepEqual(JSON.parse(storage.get('dsh.nav-history.marks.v1')).ids, []);
-
-  assert.equal(marks.pickerMark(), true);
-  assert.deepEqual(marks.picker().items.map((item) => item.sessionId), ['s2']);
-  assert.equal(marks.picker().items[0].marked, true, 'marking a completed row keeps it and adds the mark');
-  assert.deepEqual(JSON.parse(storage.get('dsh.nav-history.marks.v1')).ids, ['s2']);
+  const hud = harness.registeredSlots.find((item) => item.options.id === 'nav-history.session-marks.attention');
+  const surface = runtime.mount(hud.component, {});
+  runtime.unmount();
+  runtime.mount(surface[0], surface[1]);
+  const press = (code) => {
+    const event = { code, preventDefault() { this.defaultPrevented = true; }, stopPropagation() {} };
+    documentStub.dispatch('keydown', event);
+    return Boolean(event.defaultPrevented);
+  };
+  try {
+    assert.deepEqual(marks.picker().items.map((item) => item.sessionId), ['s1', 's2']);
+    const badges = findAll(runtime.tree, (node) => node[1]?.className === 'smk-picker-badge');
+    assert.deepEqual(badges.map((badge) => badge[2]), ['1', '2']);
+    const hint = () => findAll(runtime.tree, (node) => node[1]?.className === 'smk-picker-hint')[0][2];
+    assert.equal(hint(), 'picker.hint');
+    assert.equal(press('Digit9'), false, 'no ninth row to open');
+    assert.equal(press('KeyJ'), false, 'the old local shortcut is inactive');
+    assert.equal(press('KeyS'), true);
+    assert.deepEqual(marks.picker().items.map((item) => item.sessionId), ['s2'], 'unmarking removes a marked-only row');
+    assert.deepEqual(JSON.parse(storage.get('dsh.nav-history.marks.v1')).ids, []);
+    assert.equal(press('KeyS'), true);
+    assert.equal(marks.picker().items[0].marked, true);
+    assert.deepEqual(JSON.parse(storage.get('dsh.nav-history.marks.v1')).ids, ['s2']);
+    assert.equal(press('Digit1'), true);
+    assert.deepEqual(harness.openedSessions, ['s2']);
+    assert.equal(marks.picker(), null);
+    assert.equal(press('KeyS'), false, 'the closed list leaves S to its input owner');
+    harness.setStatuses(new Map());
+    contribution.resolve({ sessionId: 's2' })[0].run();
+    shortcut(harness, 'nav-history.marks.attention').resolve({ region: 'page' }).run();
+    assert.equal(marks.picker().items.length, 0);
+    assert.equal(hint(), 'picker.emptyHint');
+    press('Enter');
+    assert.ok(marks.picker(), 'Enter leaves the empty list open to change filters');
+    assert.equal(press('Escape'), true);
+    assert.equal(marks.picker(), null);
+    shortcut(harness, 'nav-history.marks.attention').resolve({ region: 'page' }).run();
+    const dialog = findAll(runtime.tree, (node) => node[1]?.role === 'dialog')[0][1];
+    assert.equal(dialog.tabIndex, -1);
+    dialog.onBlur({ currentTarget: { contains: () => true }, relatedTarget: {} });
+    assert.ok(marks.picker(), 'tabbing to a filter leaves the list open');
+    dialog.onBlur({ currentTarget: { contains: () => false }, relatedTarget: {} });
+    assert.equal(marks.picker(), null, 'tabbing to an outside input gives it back its plain keys');
+  } finally {
+    runtime.unmount();
+  }
 });

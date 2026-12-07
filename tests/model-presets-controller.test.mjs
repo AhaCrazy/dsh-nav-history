@@ -237,11 +237,17 @@ test('shortcut recording asks the host to suppress dispatch', async () => {
   controller.dispose();
 });
 
-test('describeShortcut delegates to the host validator', () => {
+test('shortcut editing excludes the current command and names remaining conflicts', () => {
   resetStorage();
-  const controller = makeController(createShortcutsStub().shortcuts);
-  const info = controller.describeShortcut({ code: 'KeyX', modifiers: ['alt'] });
-  assert.equal(info.binding.code, 'KeyX');
+  const { shortcuts, rows } = createShortcutsStub();
+  const self = presetCommandId(1);
+  rows.push({ id: 'test.next', label: 'Next session' });
+  shortcuts.fixedCatalog = { getSnapshot: () => [{ id: 'test.find', label: 'Find' }] };
+  shortcuts.describeBinding = (binding) => ({ binding, conflicts: [self, 'test.next', 'test.find'] });
+  const controller = makeController(shortcuts);
+  const binding = { code: 'KeyX', modifiers: ['alt'] };
+  assert.equal(controller.describeShortcut(binding).binding, binding);
+  assert.deepEqual(controller.describeShortcut(binding, self).conflicts, ['Next session', 'Find']);
   controller.dispose();
 });
 

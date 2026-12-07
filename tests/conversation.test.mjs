@@ -13,7 +13,15 @@ import {
   setMessageNavigationHost,
   turnAtAnchor,
 } from '../src/conversation.js';
-import { messagePageDirection, repeatDirection } from '../src/shortcuts.js';
+import { COMMAND_IDS } from '../src/constants.js';
+import {
+  installLocalShortcutKeys,
+  installPageMessageNavigation,
+  installRepeatNavigation,
+  messagePageDirection,
+  registerShortcuts,
+  repeatDirection,
+} from '../src/shortcuts.js';
 
 const rect = (top, bottom, width = 800, height = bottom - top) => ({
   top,
@@ -241,4 +249,216 @@ test('Ctrl+PageUp/PageDown are the message-navigation defaults', () => {
   assert.equal(messagePageDirection({ code: 'PageUp' }), null);
   assert.equal(messagePageDirection(gesture('PageUp', { defaultPrevented: true })), null);
   assert.equal(messagePageDirection(gesture('PageUp', { isComposing: true })), null);
+});
+
+function shortcutPage(t) {
+  const view = new EventTarget();
+  const previous = fakeMark(0);
+  const next = fakeMark(2);
+  const rail = fakeNav([previous, fakeMark(1, true), next]);
+  const doc = Object.assign(new EventTarget(), fakeDoc({ navs: [rail] }), {
+    activeElement: null,
+    overlay: false,
+    querySelector(selector) {
+      return this.overlay && selector.includes('[role="dialog"]') ? {} : null;
+    },
+  });
+  view.document = doc;
+  const oldWindow = globalThis.window;
+  const oldDocument = globalThis.document;
+  globalThis.window = view;
+  globalThis.document = doc;
+  t.after(() => {
+    if (oldWindow === undefined) delete globalThis.window;
+    else globalThis.window = oldWindow;
+    if (oldDocument === undefined) delete globalThis.document;
+    else globalThis.document = oldDocument;
+  });
+  const rows = new Map();
+  const preferences = { entry: (id) => rows.get(id), recording: false, isRecording() { return this.recording; } };
+  const bind = (id, binding, local = true, extra = {}) => rows.set(id, { binding, local, available: true, ...extra });
+  bind(COMMAND_IDS.prevMessage, { code: 'PageUp', modifiers: ['control'] });
+  bind(COMMAND_IDS.nextMessage, { code: 'PageDown', modifiers: ['control'] });
+  const press = (code, props = {}) => {
+    const event = Object.assign(new Event('keydown', { cancelable: true }), { code, ...props });
+    view.dispatchEvent(event);
+    return event.defaultPrevented;
+  };
+  return { view, doc, previous, next, preferences, bind, press };
+}
+
+test('message dispatch follows rebind, clear and reset without retaining the old Page shortcut', (t) => {
+  const { preferences, bind, press, previous, next } = shortcutPage(t);
+  const dispose = installPageMessageNavigation(preferences);
+  t.after(dispose);
+  assert.equal(press('PageUp', { ctrlKey: true }), true);
+  assert.equal(previous.clicked, 1);
+
+  const registered = new Map();
+  const shortcuts = { register(command) { registered.set(command.id, command); return () => registered.delete(command.id); } };
+  t.after(registerShortcuts({ shortcuts }, {}, (key) => key, preferences));
+  bind(COMMAND_IDS.prevMessage, { code: 'KeyK', modifiers: ['control', 'alt'] }, false);
+  assert.equal(press('PageUp', { ctrlKey: true }), false);
+  assert.equal(press('KeyK', { ctrlKey: true, altKey: true }), false);
+  assert.equal(previous.clicked, 1);
+  registered.get(COMMAND_IDS.prevMessage).resolve({ region: 'editable', modal: null }).run();
+  assert.equal(previous.clicked, 2);
+  assert.equal(press('PageDown', { ctrlKey: true }), true);
+  assert.equal(next.clicked, 1);
+
+  bind(COMMAND_IDS.prevMessage, { code: 'PageDown', modifiers: ['alt'] });
+  assert.equal(press('PageDown', { ctrlKey: true, altKey: true }), false);
+  assert.equal(press('PageDown', { altKey: true }), true);
+  bind(COMMAND_IDS.prevMessage, null);
+  assert.equal(press('PageUp', { ctrlKey: true }), false);
+  assert.equal(press('PageDown', { altKey: true }), false);
+  assert.equal(previous.clicked, 3);
+
+  bind(COMMAND_IDS.prevMessage, { code: 'PageUp', modifiers: ['control'] });
+  assert.equal(press('PageUp', { ctrlKey: true }), true);
+  assert.equal(previous.clicked, 4);
+  dispose();
+  assert.equal(press('PageUp', { ctrlKey: true }), false);
+});
+
+test('registered navigation and local keys respect recording, composition, terminal focus and open dialogs', (t) => {
+  const { preferences, press, doc, previous } = shortcutPage(t);
+  t.after(installPageMessageNavigation(preferences));
+  const commands = new Map();
+  const shortcuts = { register(command) { commands.set(command.id, command); return () => commands.delete(command.id); } };
+  t.after(registerShortcuts({ shortcuts }, {}, (key) => key, preferences));
+  assert.deepEqual([...commands.keys()], [COMMAND_IDS.back, COMMAND_IDS.forward, COMMAND_IDS.prevMessage, COMMAND_IDS.nextMessage]);
+  const back = commands.get(COMMAND_IDS.back);
+  const checkBlocked = () => {
+    assert.equal(press('PageUp', { ctrlKey: true }), false);
+    assert.equal(back.resolve({ region: 'page', modal: null }).status, 'pass');
+  };
+  preferences.recording = true;
+  checkBlocked();
+  preferences.recording = false;
+  doc.dispatchEvent(new Event('compositionstart'));
+  checkBlocked();
+  doc.dispatchEvent(new Event('compositionend'));
+  const terminal = { closest: (selector) => selector === '.xterm' ? {} : null };
+  doc.activeElement = { shadowRoot: { activeElement: terminal } };
+  checkBlocked();
+  doc.activeElement = null;
+  doc.overlay = true;
+  checkBlocked();
+  doc.overlay = false;
+  for (const props of [{ isComposing: true }, { keyCode: 229 }, { getModifierState: (key) => key === 'AltGraph' },
+    { key: 'Dead' }, {}, { composedPath: () => [terminal] }]) {
+    assert.equal(press('PageUp', { ctrlKey: true, ...props }), false);
+  }
+  assert.equal(back.resolve({ region: 'terminal' }).status, 'pass');
+  assert.equal(back.resolve({ region: 'editable', modal: 'shortcuts' }).status, 'pass');
+  assert.equal(back.resolve({ region: 'editable', modal: null }).status, 'handled');
+  assert.equal(previous.clicked, 0);
+  assert.equal(press('PageUp', { ctrlKey: true }), true);
+  assert.equal(previous.clicked, 1);
+});
+
+test('shared local keys run a basic command once and ignore disabled, conflicting or host-owned bindings', (t) => {
+  const { preferences, bind, press } = shortcutPage(t);
+  const id = COMMAND_IDS.prevSession;
+  const binding = { code: 'ArrowUp', modifiers: ['control'] };
+  let moves = 0;
+  let lookups = 0;
+  preferences.candidate = preferences.entry;
+  preferences.entry = (commandId) => { lookups += 1; return preferences.candidate(commandId); };
+  t.after(installLocalShortcutKeys(preferences, { [id]: () => { moves += 1; } }));
+  bind(id, binding);
+  assert.equal(press('KeyA'), false);
+  assert.equal(lookups, 0, 'ordinary typing skips the catalog conflict check');
+  assert.equal(press('ArrowUp', { ctrlKey: true }), true);
+  assert.equal(press('ArrowUp', { ctrlKey: true, repeat: true }), true);
+  assert.equal(press('ArrowUp', { ctrlKey: true, shiftKey: true }), false);
+  for (const extra of [{ available: false }, { issue: 'reserved' }, { conflicts: ['another.command'] }, { local: false }]) {
+    bind(id, binding, true, extra);
+    assert.equal(press('ArrowUp', { ctrlKey: true }), false);
+  }
+  bind(id, null);
+  assert.equal(press('ArrowUp', { ctrlKey: true }), false);
+  assert.equal(moves, 1);
+});
+
+test('native repeats check the live binding and revision, and never replay a local Page key', (t) => {
+  const { preferences, bind, press, view, doc, previous } = shortcutPage(t);
+  let nativeInput;
+  view.dshDesktop = { keyboard: { subscribe(fn) { nativeInput = fn; return () => { nativeInput = null; }; } } };
+  const shortcuts = { runtime: 'desktop', platform: 'windows', config: { getSnapshot: () => ({ revision: 'current', status: 'ready' }) } };
+  let time = 1000;
+  t.mock.method(Date, 'now', () => time);
+  t.after(installPageMessageNavigation(preferences));
+  const dispose = installRepeatNavigation({ shortcuts }, preferences);
+  t.after(dispose);
+  const send = (code, props = {}) => nativeInput({ kind: 'keyboard', repeat: true, revision: 'current', code, control: true, ...props });
+  press('PageUp', { ctrlKey: true });
+  for (const elapsed of [20, 100]) {
+    time += elapsed;
+    press('PageUp', { ctrlKey: true, repeat: true });
+    send('PageUp');
+  }
+  assert.equal(previous.clicked, 2);
+  const binding = { code: 'KeyJ', modifiers: ['control'] };
+  bind(COMMAND_IDS.prevMessage, binding, false);
+  send('PageUp');
+  send('KeyJ', { revision: 'earlier' });
+  send('KeyJ', { repeat: false });
+  send('KeyJ', { alt: true });
+  send('KeyJ', { kind: 'menu' });
+  preferences.recording = true;
+  send('KeyJ');
+  preferences.recording = false;
+  doc.dispatchEvent(new Event('compositionstart'));
+  send('KeyJ');
+  doc.dispatchEvent(new Event('compositionend'));
+  doc.activeElement = { closest: () => ({}) };
+  send('KeyJ');
+  doc.activeElement = null;
+  doc.overlay = true;
+  send('KeyJ');
+  doc.overlay = false;
+  assert.equal(previous.clicked, 2);
+  send('KeyJ');
+  send('KeyJ');
+  assert.equal(previous.clicked, 3);
+  time += 100;
+  bind(COMMAND_IDS.prevMessage, { ...binding, secondCode: 'KeyK' }, false);
+  send('KeyJ');
+  send('KeyK', { secondCode: 'KeyJ' });
+  assert.equal(previous.clicked, 4);
+  time += 100;
+  bind(COMMAND_IDS.prevMessage, null, false);
+  send('KeyK', { secondCode: 'KeyJ' });
+  assert.equal(previous.clicked, 4);
+  dispose();
+  assert.equal(nativeInput, null);
+});
+
+test('Web host repeats respect the focused control, current preferences and modal context', (t) => {
+  const { preferences, bind, next } = shortcutPage(t);
+  let listener;
+  let consumed = 0;
+  const shortcuts = { runtime: 'web', platform: 'windows', observeFixedInput(fn) { listener = fn; return () => { listener = null; }; } };
+  const dispose = installRepeatNavigation({ shortcuts }, preferences);
+  t.after(dispose);
+  bind(COMMAND_IDS.nextMessage, { code: 'KeyN', modifiers: ['control', 'alt'] }, false);
+  const send = (props = {}, context = {}) => listener({ type: 'keydown',
+    gesture: { code: 'KeyN', control: true, alt: true, repeat: true, ...props }, context, consume() { consumed += 1; } });
+  listener({ type: 'reset' });
+  send({ repeat: false });
+  send({ composing: true });
+  send({ defaultPrevented: true });
+  send({}, { region: 'terminal' });
+  send({}, { modal: 'confirmation' });
+  assert.equal(consumed, 0);
+  send({}, { region: 'editable', modal: null });
+  assert.equal(consumed, 1);
+  assert.equal(next.clicked, 1);
+  bind(COMMAND_IDS.nextMessage, null, false);
+  send();
+  assert.equal(consumed, 1);
+  dispose();
+  assert.equal(listener, null);
 });

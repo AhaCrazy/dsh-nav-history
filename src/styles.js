@@ -107,56 +107,26 @@ const CSS = `
     font-variant-numeric: tabular-nums;
     opacity: 0.6;
   }
-  .dnh-cfg-choices {
-    display: inline-flex;
-    align-items: center;
-    gap: 2px;
-    padding: 2px;
-    border: 1px solid var(--dsw-alias-border-l1);
-    border-radius: 8px;
-    background: var(--dsw-alias-bg-base);
-  }
-  .dnh-choice {
-    appearance: none;
-    width: 28px;
-    height: 26px;
-    padding: 0;
-    border: 0;
-    border-radius: 6px;
-    background: transparent;
-    color: var(--dsw-alias-label-secondary);
-    font: inherit;
-    font-size: 12px;
-    line-height: 1;
-    cursor: pointer;
-    font-variant-numeric: tabular-nums;
-  }
-  .dnh-choice:hover {
-    background: var(--dsw-alias-bg-layer-2);
-    color: var(--dsw-alias-label-primary);
-  }
-  .dnh-choice-active {
-    background: var(--dsw-alias-bg-layer-2);
-    color: var(--dsw-alias-label-primary);
-    font-weight: 650;
-  }
-  .dnh-choice:focus-visible {
-    outline: 2px solid var(--dsw-alias-brand-primary);
-    outline-offset: 1px;
-  }
   .dnh-cfg-width {
-    display: inline-flex;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
     align-items: center;
-    gap: 10px;
+    gap: 8px;
+    width: 14rem;
+    max-width: 100%;
+    min-width: 0;
   }
   .dnh-cfg-width input[type='range'] {
-    width: 170px;
+    width: 100%;
+    min-width: 0;
+    margin: 0;
     accent-color: var(--dsw-alias-brand-primary);
     cursor: pointer;
   }
   .dnh-cfg-value {
-    min-width: 54px;
-    text-align: right;
+    min-width: 6ch;
+    text-align: end;
+    white-space: nowrap;
     font-size: 12px;
     font-variant-numeric: tabular-nums;
     color: var(--dsw-alias-label-secondary);

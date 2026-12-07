@@ -16,17 +16,18 @@ const zh = {
   nextMessage: '下一条用户消息',
   prevSession: '工作区上一个会话',
   nextSession: '工作区下一个会话',
+  focusInput: '聚焦会话输入框',
 
   'config.title': '导航历史',
   'config.groupDisplay': '显示',
   'config.groupShortcuts': '快捷键',
   'config.reset': '恢复默认',
   'config.maxVisible': '最多显示条目数',
-  'config.hint': '设为 1 时只显示当前页面；大于 1 时显示当前页面前后的页面，可直接点击跳转。可选范围 1–7。',
-  'config.entryWidth': '每个页面的最大宽度',
+  'config.hint': '选 1 只显示当前页。增加条数后可点击相邻页面跳转。',
+  'config.entryWidth': '条目最大宽度',
   'config.widthValue': '{width} px',
-  'config.widthHint': '限制每个页面记录在导航条中的最大宽度，超出部分省略。可选范围 64–320 像素。',
-  'config.shortcuts': '「后退 / 前进 / 工作区会话切换」快捷键可在 设置 → 通用 → 快捷键 中查看和修改；上一条 / 下一条用户消息默认使用 Ctrl+PgUp / Ctrl+PgDn（桌面插件内置，Web 浏览器可能保留该组合键）。',
+  'config.widthHint': '范围为 {min}–{max} 像素，超长标题以省略号显示。',
+  'config.messageHint': '点击按键即可修改。部分浏览器会用 Ctrl+PgUp/PgDn 切换标签页，可在这里为消息定位换键。',
 };
 
 const en = {
@@ -39,17 +40,18 @@ const en = {
   nextMessage: 'Next user message',
   prevSession: 'Previous workspace session',
   nextSession: 'Next workspace session',
+  focusInput: 'Focus the session message box',
 
   'config.title': 'Navigation history',
   'config.groupDisplay': 'Display',
   'config.groupShortcuts': 'Shortcuts',
   'config.reset': 'Restore defaults',
   'config.maxVisible': 'Maximum visible entries',
-  'config.hint': 'Set to 1 to show only the current page. Above 1 the strip also shows neighbouring pages you can click. Allowed range: 1–7.',
-  'config.entryWidth': 'Maximum width per page',
+  'config.hint': 'Choose 1 to show only the current page. Higher values include nearby pages you can click.',
+  'config.entryWidth': 'Maximum entry width',
   'config.widthValue': '{width} px',
-  'config.widthHint': 'Caps how wide one page entry may grow in the strip; longer titles are truncated. Allowed range: 64–320 px.',
-  'config.shortcuts': 'Back / Forward / workspace session switching can be viewed and rebound in Settings → General → Shortcuts; Previous/Next user message default to Ctrl+PgUp / Ctrl+PgDn (desktop plugin layer; web browsers may reserve that chord).',
+  'config.widthHint': 'Choose {min}–{max} px. Longer titles end in an ellipsis.',
+  'config.messageHint': 'Select a shortcut to change it. If your browser uses Ctrl+PgUp/PgDn to switch tabs, choose other keys for message navigation here.',
 };
 
 export { zh, en };

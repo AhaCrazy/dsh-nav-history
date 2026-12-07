@@ -10,6 +10,7 @@
  * only the mounted component's own hooks are tracked. That is enough for the
  * gate and bottom-bar surfaces, which render plain elements below themselves.
  */
+let nextHookId = 0;
 export function createHookRuntime() {
   let slots = [];
   let cursor = 0;
@@ -72,6 +73,9 @@ export function createHookRuntime() {
 
   const React = {
     createElement: (...args) => args,
+    useId() {
+      return React.useState(() => `hook-${++nextHookId}`)[0];
+    },
     useState(initial) {
       const index = cursor;
       cursor += 1;
@@ -82,7 +86,9 @@ export function createHookRuntime() {
       return [
         hook.value,
         (next) => {
-          hook.value = typeof next === 'function' ? next(hook.value) : next;
+          const value = typeof next === 'function' ? next(hook.value) : next;
+          if (Object.is(value, hook.value)) return;
+          hook.value = value;
           requestRender();
         },
       ];
@@ -116,10 +122,10 @@ export function createHookRuntime() {
       return render();
     },
     unmount() {
-      for (const job of jobs) {
-        if (typeof job.hook.cleanup === 'function') {
+      for (const hook of slots) {
+        if (typeof hook.cleanup === 'function') {
           try {
-            job.hook.cleanup();
+            hook.cleanup();
           } catch (error) {
             // ignore
           }

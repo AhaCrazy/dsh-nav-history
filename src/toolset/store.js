@@ -1,4 +1,4 @@
-import { TOOLS_KEY } from './constants.js';
+import { TOOL_BASIC, TOOLS_KEY } from './constants.js';
 import { loadToolState, saveToolState } from './storage.js';
 
 /**
@@ -20,7 +20,7 @@ export function createToolStore(toolIds) {
     const next = {};
     for (const id of ids) {
       const stored = raw && Object.prototype.hasOwnProperty.call(raw, id) ? raw[id] : undefined;
-      next[id] = stored === false || stored === 'false' ? false : true;
+      next[id] = id === TOOL_BASIC || (stored !== false && stored !== 'false');
     }
     return next;
   }
@@ -47,7 +47,7 @@ export function createToolStore(toolIds) {
   }
 
   function setEnabled(id, value) {
-    if (!has(id)) return;
+    if (id === TOOL_BASIC || !has(id)) return;
     const next = Boolean(value);
     if (state[id] === next) return;
     state = { ...state, [id]: next };

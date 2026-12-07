@@ -5,7 +5,7 @@ window.__ModuleLoader__.load({
     const React = require('react');
   const NS = 'nav-history';
   const PKG = 'dsh-nav-history';
-  const VERSION = '1.3.0';
+  const VERSION = '1.4.0';
   /** Prefix every shortcut title so the commands are easy to find in the shortcut list. */
   const LABEL_PREFIX = 'Nav History: ';
   const LIMIT = 100;
@@ -35,8 +35,10 @@ window.__ModuleLoader__.load({
     forward: 'nav-history.history.forward',
     prevMessage: 'nav-history.history.prev-message',
     nextMessage: 'nav-history.history.next-message',
+    // Keep the original session ids so existing device bindings keep applying.
     prevSession: 'nav-history.session.prev',
     nextSession: 'nav-history.session.next',
+    focusInput: 'nav-history.basic.focus-input',
   };
 
   /** Ids used before the per-tool prefix: their stored overrides are migrated once. */
@@ -65,17 +67,18 @@ window.__ModuleLoader__.load({
     nextMessage: '下一条用户消息',
     prevSession: '工作区上一个会话',
     nextSession: '工作区下一个会话',
+    focusInput: '聚焦会话输入框',
 
     'config.title': '导航历史',
     'config.groupDisplay': '显示',
     'config.groupShortcuts': '快捷键',
     'config.reset': '恢复默认',
     'config.maxVisible': '最多显示条目数',
-    'config.hint': '设为 1 时只显示当前页面；大于 1 时显示当前页面前后的页面，可直接点击跳转。可选范围 1–7。',
-    'config.entryWidth': '每个页面的最大宽度',
+    'config.hint': '选 1 只显示当前页。增加条数后可点击相邻页面跳转。',
+    'config.entryWidth': '条目最大宽度',
     'config.widthValue': '{width} px',
-    'config.widthHint': '限制每个页面记录在导航条中的最大宽度，超出部分省略。可选范围 64–320 像素。',
-    'config.shortcuts': '「后退 / 前进 / 工作区会话切换」快捷键可在 设置 → 通用 → 快捷键 中查看和修改；上一条 / 下一条用户消息默认使用 Ctrl+PgUp / Ctrl+PgDn（桌面插件内置，Web 浏览器可能保留该组合键）。',
+    'config.widthHint': '范围为 {min}–{max} 像素，超长标题以省略号显示。',
+    'config.messageHint': '点击按键即可修改。部分浏览器会用 Ctrl+PgUp/PgDn 切换标签页，可在这里为消息定位换键。',
   };
 
   const en = {
@@ -88,17 +91,18 @@ window.__ModuleLoader__.load({
     nextMessage: 'Next user message',
     prevSession: 'Previous workspace session',
     nextSession: 'Next workspace session',
+    focusInput: 'Focus the session message box',
 
     'config.title': 'Navigation history',
     'config.groupDisplay': 'Display',
     'config.groupShortcuts': 'Shortcuts',
     'config.reset': 'Restore defaults',
     'config.maxVisible': 'Maximum visible entries',
-    'config.hint': 'Set to 1 to show only the current page. Above 1 the strip also shows neighbouring pages you can click. Allowed range: 1–7.',
-    'config.entryWidth': 'Maximum width per page',
+    'config.hint': 'Choose 1 to show only the current page. Higher values include nearby pages you can click.',
+    'config.entryWidth': 'Maximum entry width',
     'config.widthValue': '{width} px',
-    'config.widthHint': 'Caps how wide one page entry may grow in the strip; longer titles are truncated. Allowed range: 64–320 px.',
-    'config.shortcuts': 'Back / Forward / workspace session switching can be viewed and rebound in Settings → General → Shortcuts; Previous/Next user message default to Ctrl+PgUp / Ctrl+PgDn (desktop plugin layer; web browsers may reserve that chord).',
+    'config.widthHint': 'Choose {min}–{max} px. Longer titles end in an ellipsis.',
+    'config.messageHint': 'Select a shortcut to change it. If your browser uses Ctrl+PgUp/PgDn to switch tabs, choose other keys for message navigation here.',
   };
 
   const CSS = `
@@ -210,56 +214,26 @@ window.__ModuleLoader__.load({
       font-variant-numeric: tabular-nums;
       opacity: 0.6;
     }
-    .dnh-cfg-choices {
-      display: inline-flex;
-      align-items: center;
-      gap: 2px;
-      padding: 2px;
-      border: 1px solid var(--dsw-alias-border-l1);
-      border-radius: 8px;
-      background: var(--dsw-alias-bg-base);
-    }
-    .dnh-choice {
-      appearance: none;
-      width: 28px;
-      height: 26px;
-      padding: 0;
-      border: 0;
-      border-radius: 6px;
-      background: transparent;
-      color: var(--dsw-alias-label-secondary);
-      font: inherit;
-      font-size: 12px;
-      line-height: 1;
-      cursor: pointer;
-      font-variant-numeric: tabular-nums;
-    }
-    .dnh-choice:hover {
-      background: var(--dsw-alias-bg-layer-2);
-      color: var(--dsw-alias-label-primary);
-    }
-    .dnh-choice-active {
-      background: var(--dsw-alias-bg-layer-2);
-      color: var(--dsw-alias-label-primary);
-      font-weight: 650;
-    }
-    .dnh-choice:focus-visible {
-      outline: 2px solid var(--dsw-alias-brand-primary);
-      outline-offset: 1px;
-    }
     .dnh-cfg-width {
-      display: inline-flex;
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto;
       align-items: center;
-      gap: 10px;
+      gap: 8px;
+      width: 14rem;
+      max-width: 100%;
+      min-width: 0;
     }
     .dnh-cfg-width input[type='range'] {
-      width: 170px;
+      width: 100%;
+      min-width: 0;
+      margin: 0;
       accent-color: var(--dsw-alias-brand-primary);
       cursor: pointer;
     }
     .dnh-cfg-value {
-      min-width: 54px;
-      text-align: right;
+      min-width: 6ch;
+      text-align: end;
+      white-space: nowrap;
       font-size: 12px;
       font-variant-numeric: tabular-nums;
       color: var(--dsw-alias-label-secondary);
@@ -569,6 +543,7 @@ window.__ModuleLoader__.load({
   }
 
   /** Stable ids of the tools this bundle exposes. Never reuse one for another feature. */
+  const TOOL_BASIC = 'basic';
   const TOOL_NAV = 'nav-history';
   const TOOL_PRESETS = 'model-presets';
   const TOOL_MARKS = 'session-marks';
@@ -593,56 +568,104 @@ window.__ModuleLoader__.load({
    */
   const toolZh = {
     'tools.title': '工具集',
-    'tools.desc': '本插件的每项能力都可以单独开关与配置',
+    'tools.desc': '点工具名称打开设置。基础工具集常驻开启，其余工具可独立开关。',
+    'tools.alwaysOn': '「{name}」始终开启',
     'tools.count': '{count} 个工具 · {enabled} 个运行中',
     'tools.back': '工具集',
     'tools.open': '打开配置',
     'tools.switchNamed': '启用「{name}」',
+    'tools.disabledShortcuts': '启用此工具后即可修改快捷键。',
 
     'tools.status.running': '运行中',
     'tools.status.disabled': '已停用',
     'tools.status.needsConfig': '待配置',
     'tools.status.unavailable': '不可用',
 
+    'tool.basic.title': '基础工具集',
+    'tool.basic.summary': '会话切换与输入框聚焦 · 始终开启',
+    'tool.basic.desc': '在当前工作区上下选择会话，或将光标移回会话输入框。此工具始终开启。',
+    'keys.hint': '点按键录制，按 Esc 取消。可清除绑定或恢复默认。',
+    'keys.record': '录制快捷键',
+    'keys.recording': '请按键…',
+    'keys.preparing': '正在准备录制…',
+    'keys.recordingHint': '按下新组合并松开，或按 Esc 取消',
+    'keys.recordingFailed': '无法启动快捷键录制，请重试。',
+    'keys.recordingReleaseFailed': '未能结束快捷键录制，请重试。',
+    'keys.unbound': '未绑定',
+    'keys.clear': '清除快捷键',
+    'keys.reset': '恢复默认快捷键',
+    'keys.needModifier': '请同时按下修饰键。',
+    'keys.tooMany': '一次最多同时按两个普通键。',
+    'keys.unavailable': '当前无法使用这个组合。',
+    'keys.conflict': '该组合已用于「{names}」。',
+    'keys.failed': '快捷键未保存，请重试。',
+    'keys.issue.reserved': '该组合已由系统或控件占用。',
+    'keys.issue.unsupported-browser': '当前浏览器不支持这个组合。',
+    'keys.issue.modifier-required': '这个组合需要修饰键。',
+    'keys.issue.unsupported-key': '当前环境不支持这组按键。',
     'tool.nav.title': '导航历史',
-    'tool.nav.desc': '底栏前进/后退与页面历史，Alt+↑/↓ 在用户消息之间定位',
+    'tool.nav.desc': '在底栏访问最近浏览的页面，用快捷键后退、前进或定位用户消息。',
     'tool.nav.summary': '显示 {count} 条 · 宽 {width} px',
 
     'tool.presets.title': '常用模型配置',
-    'tool.presets.desc': '把「模型 + 思考档位」存成槽位，Alt+Shift+1…9 一键切换',
-    'tool.presets.summary': '已存 {count} 个',
-    'tool.presets.summaryEmpty': '尚未配置 · 在模型菜单里保存',
+    'tool.presets.desc': '保存常用的模型和思考档位，通过模型菜单或快捷键切换。',
+    'tool.presets.summary': '已保存 {count} 个槽位',
+    'tool.presets.summaryEmpty': '尚未添加槽位',
 
     'tool.marks.title': '会话标记',
-    'tool.marks.desc': '给侧栏会话打标记，并在未读完成 / 标记会话之间用 Alt+~ 跳转',
+    'tool.marks.desc': '标记侧栏会话，在关注列表中查看已标记、进行中或已完成待查看的会话。',
     'tool.marks.summary': '已标记 {count} 个会话',
     'tool.marks.summaryEmpty': '尚未标记 · 从会话行菜单或悬停旗帜开始',
   };
 
   const toolEn = {
     'tools.title': 'Tools',
-    'tools.desc': 'Every capability in this plugin can be configured and switched separately',
+    'tools.desc': 'Select a tool to open its settings. Basic tools are always on. Other tools have their own switches.',
+    'tools.alwaysOn': '“{name}” is always on',
     'tools.count': '{count} tools · {enabled} running',
     'tools.back': 'Tools',
     'tools.open': 'Open settings',
     'tools.switchNamed': 'Enable “{name}”',
+    'tools.disabledShortcuts': 'Turn this tool on to edit its shortcuts.',
 
     'tools.status.running': 'Running',
     'tools.status.disabled': 'Off',
     'tools.status.needsConfig': 'Needs setup',
     'tools.status.unavailable': 'Unavailable',
 
+    'tool.basic.title': 'Basic tools',
+    'tool.basic.summary': 'Session switching and composer focus · Always on',
+    'tool.basic.desc': 'Select an adjacent session in the current workspace or focus the session’s message box. This tool is always on.',
+    'keys.hint': 'Select a shortcut to record it. Esc cancels recording. Use the adjacent buttons to clear or restore a binding.',
+    'keys.record': 'Record shortcut',
+    'keys.recording': 'Press keys…',
+    'keys.preparing': 'Preparing recorder…',
+    'keys.recordingHint': 'Press and release the new combination, or press Esc to cancel',
+    'keys.recordingFailed': 'Could not start shortcut recording. Try again.',
+    'keys.recordingReleaseFailed': 'Could not end shortcut recording. Try again.',
+    'keys.unbound': 'Unbound',
+    'keys.clear': 'Clear shortcut',
+    'keys.reset': 'Restore default shortcut',
+    'keys.needModifier': 'Include a modifier key.',
+    'keys.tooMany': 'Hold at most two non-modifier keys at once.',
+    'keys.unavailable': 'This shortcut is unavailable.',
+    'keys.conflict': 'This combination is used by “{names}”.',
+    'keys.failed': 'Could not save the shortcut. Try again.',
+    'keys.issue.reserved': 'This combination is reserved by the system or control.',
+    'keys.issue.unsupported-browser': 'This browser does not support that combination.',
+    'keys.issue.modifier-required': 'This combination needs a modifier.',
+    'keys.issue.unsupported-key': 'These keys are unsupported in this environment.',
     'tool.nav.title': 'Navigation history',
-    'tool.nav.desc': 'Back/forward and page history in the bottom bar; Alt+↑/↓ jumps between user messages',
+    'tool.nav.desc': 'Revisit recent pages from the bottom bar. Use shortcuts to go back, go forward, or jump between user messages.',
     'tool.nav.summary': 'Showing {count} · {width} px wide',
 
     'tool.presets.title': 'Model presets',
-    'tool.presets.desc': 'Save model + thinking-effort pairs as slots and switch with Alt+Shift+1…9',
-    'tool.presets.summary': '{count} saved',
-    'tool.presets.summaryEmpty': 'Nothing saved — add one from the model menu',
+    'tool.presets.desc': 'Save a model and its thinking effort together, then switch from the model menu or with a shortcut.',
+    'tool.presets.summary': 'Saved slots · {count}',
+    'tool.presets.summaryEmpty': 'No saved slots',
 
     'tool.marks.title': 'Session marks',
-    'tool.marks.desc': 'Mark sidebar sessions and jump between unread completions and marks with Alt+~',
+    'tool.marks.desc': 'Mark sidebar sessions and see marks, running sessions and unread completions in the attention list.',
     'tool.marks.summary': '{count} marked sessions',
     'tool.marks.summaryEmpty': 'No marks yet — start from a row menu or hover flag',
   };
@@ -691,7 +714,7 @@ window.__ModuleLoader__.load({
       const next = {};
       for (const id of ids) {
         const stored = raw && Object.prototype.hasOwnProperty.call(raw, id) ? raw[id] : undefined;
-        next[id] = stored === false || stored === 'false' ? false : true;
+        next[id] = id === TOOL_BASIC || (stored !== false && stored !== 'false');
       }
       return next;
     }
@@ -718,7 +741,7 @@ window.__ModuleLoader__.load({
     }
 
     function setEnabled(id, value) {
-      if (!has(id)) return;
+      if (id === TOOL_BASIC || !has(id)) return;
       const next = Boolean(value);
       if (state[id] === next) return;
       state = { ...state, [id]: next };
@@ -831,337 +854,936 @@ window.__ModuleLoader__.load({
     return text;
   }
 
-  /**
-   * Toolset card styles. Everything inherits the host theme through the
-   * `--dsw-alias-*` tokens; only layout lives here.
-   */
+  /** Shared settings surfaces and controls, using the host's active theme. */
   const TS_CSS = `
+    /* The tool list already reports status. Keep the host's component list for diagnostics. */
+    [data-plugin-detail="${PKG}"] [data-plugin-config]:has([data-dsh-nav-history="toolset"])
+      + [data-plugin-rows]:has([data-plugin-row]:only-child [data-state="done"]):not(:has([role="status"], input[type="search"])) {
+      display: none;
+    }
+
     .dnt-card {
-      box-sizing: border-box;
+      container: dnt-toolset / inline-size;
       display: flex;
       flex-direction: column;
-      gap: 10px;
-      padding: 14px 16px;
-      border: 1px solid var(--dsw-alias-border-l1);
-      border-radius: 10px;
-      background: var(--dsw-alias-bg-layer-1);
-    }
-    .dnt-head {
-      display: flex;
-      align-items: baseline;
-      justify-content: space-between;
-      gap: 12px;
-      flex-wrap: wrap;
-    }
-    .dnt-title {
-      margin: 0;
-      font-size: 14px;
-      line-height: 1.3;
-      font-weight: 600;
-      color: var(--dsw-alias-label-primary);
-    }
-    .dnt-count {
-      font-size: 12px;
-      font-variant-numeric: tabular-nums;
-      color: var(--dsw-alias-label-tertiary);
-    }
-    .dnt-desc {
-      margin: 0;
-      font-size: 12px;
-      line-height: 1.6;
-      color: var(--dsw-alias-label-secondary);
-    }
-    .dnt-list {
-      display: flex;
-      flex-direction: column;
-      margin: 0;
-      padding: 0;
-      list-style: none;
-    }
-    .dnt-row {
-      display: flex;
-      align-items: center;
-      gap: 12px;
-      padding: 10px 2px;
-      border-top: 1px solid var(--dsw-alias-border-l1);
-      border-radius: 8px;
-      cursor: pointer;
-    }
-    .dnt-row:first-child {
-      border-top: 0;
-    }
-    .dnt-row:hover {
-      background: var(--dsw-alias-interactive-bg-hover);
-    }
-    .dnt-row-main {
-      appearance: none;
-      display: flex;
-      align-items: center;
-      gap: 12px;
-      flex: 1 1 auto;
+      gap: 16px;
+      width: 100%;
       min-width: 0;
-      padding: 2px 4px;
-      margin: 0 -4px;
-      border: 0;
-      border-radius: 8px;
-      background: transparent;
-      text-align: left;
+      color: var(--dsw-alias-label-primary);
       font: inherit;
-      color: inherit;
-      cursor: pointer;
+      text-align: start;
     }
-    .dnt-row-main:focus-visible {
-      outline: 2px solid var(--dsw-alias-brand-primary);
-      outline-offset: 1px;
-    }
-    .dnt-icon {
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      flex: none;
-      width: 28px;
-      height: 28px;
-      border-radius: 8px;
-      border: 1px solid var(--dsw-alias-border-l1);
-      background: var(--dsw-alias-bg-base);
-      color: var(--dsw-alias-label-secondary);
-    }
-    .dnt-text {
+    .dnt-card, .dnt-card * { box-sizing: border-box; }
+    .dnt-head, .dnt-tool-head, .dnt-aside, .dnt-tool-actions {
       display: flex;
-      flex-direction: column;
-      gap: 2px;
+      align-items: center;
+      gap: 12px;
+    }
+    .dnt-head { justify-content: space-between; flex-wrap: wrap; }
+    .dnt-tool-text, .dnt-text, .dnt-field-copy, .dnt-group-head {
+      display: flex;
       min-width: 0;
-    }
-    .dnt-name {
-      font-size: 13.5px;
-      line-height: 1.35;
-      font-weight: 550;
-      color: var(--dsw-alias-label-primary);
-      overflow: hidden;
-      text-overflow: ellipsis;
-      white-space: nowrap;
-    }
-    .dnt-summary {
-      font-size: 12px;
-      line-height: 1.4;
-      color: var(--dsw-alias-label-secondary);
-      overflow: hidden;
-      text-overflow: ellipsis;
-      white-space: nowrap;
-    }
-    .dnt-aside {
-      display: flex;
-      align-items: center;
-      gap: 10px;
-      flex: none;
-    }
-    .dnt-status {
-      display: inline-flex;
-      align-items: center;
-      gap: 5px;
-      font-size: 12px;
-      line-height: 1;
-      color: var(--dsw-alias-label-tertiary);
-      white-space: nowrap;
-    }
-    .dnt-dot {
-      width: 6px;
-      height: 6px;
-      border-radius: 50%;
-      background: var(--dsw-alias-label-tertiary);
-    }
-    .dnt-status-running .dnt-dot {
-      background: var(--dsw-alias-brand-primary);
-    }
-    .dnt-status-needs-config .dnt-dot {
-      background: var(--dsw-alias-label-secondary);
-    }
-    .dnt-status-unavailable .dnt-dot {
-      background: var(--dsw-alias-label-tertiary);
-    }
-    .dnt-status-unavailable .dnt-status-text {
-      opacity: 0.7;
-    }
-    .dnt-status-disabled {
-      opacity: 0.7;
-    }
-    .dnt-chev {
-      width: 12px;
-      font-size: 14px;
-      line-height: 1;
-      color: var(--dsw-alias-label-tertiary);
-      opacity: 0.8;
-    }
-    .dnt-switch {
-      appearance: none;
-      position: relative;
-      flex: none;
-      width: 28px;
-      height: 16px;
-      padding: 0;
-      border: 0;
-      border-radius: 999px;
-      background: var(--dsw-alias-border-l3, var(--dsw-alias-border-l2));
-      cursor: pointer;
-      transition: background 150ms ease;
-    }
-    .dnt-switch:focus-visible {
-      outline: 2px solid var(--dsw-alias-brand-primary);
-      outline-offset: 2px;
-    }
-    /* The switch sits next to a clickable row: widen its hit area so a slightly
-       off-centre tap still toggles instead of opening the tool page. */
-    .dnt-switch::before {
-      content: '';
-      position: absolute;
-      inset: -7px;
-      border-radius: 999px;
-    }
-    .dnt-switch-on {
-      background: var(--dsw-alias-brand-primary);
-    }
-    .dnt-knob {
-      position: absolute;
-      top: 2px;
-      left: 2px;
-      width: 12px;
-      height: 12px;
-      border-radius: 50%;
-      background: var(--dsw-alias-switch-thumb, var(--dsw-alias-bg-base));
-      transition: transform 150ms ease;
-    }
-    .dnt-switch-on .dnt-knob {
-      transform: translateX(12px);
-      background: var(--dsw-alias-label-primary-foreground, var(--dsw-alias-bg-base));
-    }
-    .dnt-body {
-      display: flex;
       flex-direction: column;
-      min-width: 0;
-    }
-    .dnt-crumb {
-      display: flex;
-      align-items: center;
-      gap: 6px;
-    }
-    .dnt-back {
-      appearance: none;
-      display: inline-flex;
-      align-items: center;
       gap: 4px;
-      padding: 2px 6px;
-      margin-left: -6px;
+      overflow-wrap: anywhere;
+    }
+    .dnt-tool-text { flex: 1 1 12rem; }
+    .dnt-title, .dnt-group-title, .dnt-desc, .dnt-hint, .dnt-error { margin: 0; }
+    .dnt-title { font-size: 16px; font-weight: 600; line-height: 24px; }
+    .dnt-desc, .dnt-summary, .dnt-hint {
+      font-size: 12px;
+      line-height: 1.55;
+      color: var(--dsw-alias-label-secondary);
+      overflow-wrap: anywhere;
+    }
+    .dnt-count, .dnt-status {
+      font-size: 12px;
+      line-height: 18px;
+      color: var(--dsw-alias-label-tertiary);
+    }
+    .dnt-count { font-variant-numeric: tabular-nums; }
+    .dnt-list, .dnt-group {
+      margin: 0;
+      min-width: 0;
+      border: 1px solid var(--dsw-alias-settings-card-stroke, var(--dsw-alias-border-l2));
+      border-radius: 12px;
+      background: var(--dsw-alias-settings-card-fill, var(--dsw-alias-bg-layer-2));
+    }
+    .dnt-list { padding: 0; list-style: none; }
+    .dnt-row {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto;
+      align-items: center;
+      gap: 12px;
+      padding: 12px 16px;
+      cursor: pointer;
+    }
+    .dnt-row:first-child { border-start-start-radius: inherit; border-start-end-radius: inherit; }
+    .dnt-row:last-child { border-end-start-radius: inherit; border-end-end-radius: inherit; }
+    .dnt-row + .dnt-row { border-top: 1px solid var(--dsw-alias-border-l1); }
+    .dnt-row-main, .dnt-back {
+      display: flex;
+      align-items: center;
+      appearance: none;
+      min-width: 0;
+      padding: 0;
       border: 0;
       border-radius: 6px;
       background: transparent;
-      color: var(--dsw-alias-label-secondary);
+      color: inherit;
       font: inherit;
-      font-size: 12px;
-      line-height: 1.4;
+      text-align: start;
       cursor: pointer;
     }
-    .dnt-back:hover {
-      background: var(--dsw-alias-interactive-bg-hover);
-      color: var(--dsw-alias-label-primary);
-    }
-    .dnt-back:focus-visible {
-      outline: 2px solid var(--dsw-alias-brand-primary);
-      outline-offset: 1px;
-    }
-    .dnt-tool-head {
-      display: flex;
-      align-items: flex-start;
-      gap: 12px;
-    }
-    .dnt-tool-text {
-      display: flex;
-      flex-direction: column;
-      gap: 3px;
-      flex: 1 1 auto;
-      min-width: 0;
-    }
-    .dnt-tool-actions {
-      display: flex;
-      align-items: center;
-      gap: 10px;
+    .dnt-row-main { gap: 12px; align-self: stretch; }
+    .dnt-text { gap: 2px; }
+    .dnt-name, .dnt-group-title { font-size: 14px; font-weight: 600; line-height: 21px; }
+    .dnt-icon {
+      display: grid;
+      place-items: center;
       flex: none;
+      width: 34px;
+      height: 34px;
+      border-radius: 10px;
+      background: var(--dsw-alias-bg-module-platform);
+      color: var(--dsw-alias-menu-icon);
     }
-    .dnt-settings {
-      display: flex;
-      flex-direction: column;
-      gap: 14px;
+    .dnt-status { display: inline-flex; align-items: center; gap: 6px; }
+    .dnt-dot {
+      width: 7px;
+      height: 7px;
+      flex: none;
+      border-radius: 50%;
+      background: var(--dsw-alias-state-idle-primary);
     }
+    .dnt-status-running .dnt-dot { background: var(--dsw-alias-state-success-primary); }
+    .dnt-status-needs-config .dnt-dot { background: var(--dsw-alias-state-warn-primary); }
+    .dnt-status-unavailable .dnt-dot { background: var(--dsw-alias-state-error-primary); }
+    .dnt-chev {
+      display: inline-block;
+      width: 7px;
+      height: 7px;
+      flex: none;
+      border: solid var(--dsw-alias-label-tertiary);
+      border-width: 1.5px 1.5px 0 0;
+      transform: rotate(45deg);
+    }
+    .dnt-crumb { display: flex; }
+    .dnt-back {
+      min-height: 28px;
+      gap: 7px;
+      padding: 2px 8px;
+      margin-inline-start: -6px;
+      color: var(--dsw-alias-label-secondary);
+      font-size: 12px;
+      line-height: 18px;
+    }
+    .dnt-back .dnt-chev { transform: rotate(-135deg); }
+    .dnt-tool-head { flex-wrap: wrap; }
+    .dnt-body { min-width: 0; }
+    .dnt-settings { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; width: 100%; }
     .dnt-group {
       display: flex;
       flex-direction: column;
-      gap: 8px;
+      align-items: stretch;
+      gap: 12px;
+      padding: 16px 18px;
+    }
+    .dnt-field {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px 20px;
+      min-width: 0;
       padding-top: 12px;
       border-top: 1px solid var(--dsw-alias-border-l1);
     }
-    .dnt-group:first-child {
-      padding-top: 0;
-      border-top: 0;
-    }
-    .dnt-group-title {
-      margin: 0;
-      font-size: 12px;
-      line-height: 1.4;
-      font-weight: 600;
-      letter-spacing: 0.02em;
-      color: var(--dsw-alias-label-tertiary);
-    }
-    .dnt-row-inline {
+    .dnt-field-copy { flex: 1 1 12rem; gap: 2px; }
+    .dnt-label { font-size: 13px; font-weight: 500; line-height: 20px; }
+    .dnt-field-control, .dnt-actions {
       display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 12px;
       flex-wrap: wrap;
+      align-items: center;
+      gap: 6px;
+      min-width: 0;
+      max-width: 100%;
     }
-    .dnt-label {
-      font-size: 12.5px;
-      color: var(--dsw-alias-label-primary);
-    }
-    .dnt-hint {
-      margin: 0;
-      font-size: 12px;
-      line-height: 1.6;
+    .dnt-field-control {
       color: var(--dsw-alias-label-secondary);
-      opacity: 0.85;
-    }
-    .dnt-footer {
-      display: flex;
-      justify-content: flex-start;
-    }
-    .dnt-link {
-      appearance: none;
-      padding: 2px 0;
-      border: 0;
-      background: transparent;
-      color: var(--dsw-alias-label-secondary);
-      font: inherit;
       font-size: 12px;
       line-height: 1.5;
+      overflow-wrap: anywhere;
+    }
+    .dnt-actions { gap: 8px 12px; }
+    .dnt-switch {
+      position: relative;
+      appearance: none;
+      flex: none;
+      width: 32px;
+      height: 18px;
+      padding: 0;
+      border: 0;
+      border-radius: 999px;
+      background: var(--dsw-alias-border-l4);
       cursor: pointer;
-      text-decoration: underline;
-      text-underline-offset: 2px;
     }
-    .dnt-link:hover {
+    .dnt-switch::before { content: ''; position: absolute; inset: -6px -3px; }
+    .dnt-knob {
+      position: absolute;
+      inset: 3px auto auto 3px;
+      width: 12px;
+      height: 12px;
+      border-radius: 50%;
+      background: var(--dsw-alias-switch-thumb);
+      transition: transform 150ms ease;
+    }
+    .dnt-switch[aria-checked='true'] { background: var(--dsw-alias-brand-primary); }
+    .dnt-switch[aria-checked='true']:disabled { background: var(--dsw-alias-label-tertiary); }
+    .dnt-switch[aria-checked='true'] .dnt-knob {
+      transform: translateX(14px);
+      background: var(--dsw-alias-label-primary-foreground);
+    }
+    .dnt-segments {
+      display: inline-flex;
+      flex-wrap: wrap;
+      align-items: center;
+      max-width: 100%;
+      gap: 2px;
+      padding: 3px;
+      border: 1px solid var(--dsw-alias-border-l1);
+      border-radius: 16px;
+      background: var(--dsw-alias-bg-module-platform);
+    }
+    .dnt-segment, .dnt-button, .dnt-key, .dnt-icon-button {
+      appearance: none;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      max-width: 100%;
+      min-height: 28px;
+      border: 1px solid transparent;
+      border-radius: 7px;
       color: var(--dsw-alias-label-primary);
+      font: inherit;
+      font-size: 12px;
+      line-height: 1.4;
+      overflow-wrap: anywhere;
     }
-    .dnt-link:focus-visible {
+    .dnt-card button { cursor: pointer; }
+    .dnt-segment {
+      min-width: 26px;
+      min-height: 26px;
+      padding: 2px 8px;
+      border: 0;
+      border-radius: 13px;
+      background: transparent;
+      font-variant-numeric: tabular-nums;
+      color: var(--dsw-alias-label-secondary);
+    }
+    .dnt-segment[aria-checked='true'], .dnt-segment[aria-pressed='true'], .dnt-button.dnt-primary {
+      background: var(--dsw-alias-brand-primary);
+      color: var(--dsw-alias-label-primary-foreground);
+    }
+    .dnt-button, .dnt-key {
+      padding: 3px 10px;
+      border-color: var(--dsw-alias-border-l2);
+      background: var(--dsw-alias-bg-base);
+    }
+    .dnt-key {
+      min-height: 26px;
+      padding: 2px 8px;
+      font-variant-numeric: tabular-nums;
+      color: var(--dsw-alias-label-secondary);
+    }
+    .dnt-key[aria-pressed='true'] {
+      border-color: var(--dsw-alias-brand-primary);
+      color: var(--dsw-alias-label-primary);
+      background: var(--dsw-alias-interactive-bg-active);
+    }
+    .dnt-icon-button { width: 28px; padding: 0; background: transparent; color: var(--dsw-alias-label-secondary); }
+    .dnt-danger, .dnt-error { color: var(--dsw-alias-state-error-primary); }
+    .dnt-error { font-size: 12px; line-height: 1.5; }
+    .dnt-card button:disabled { cursor: default; opacity: .5; }
+    .dnt-card :where(button, input, select, [tabindex]):focus-visible {
       outline: 2px solid var(--dsw-alias-brand-primary);
-      outline-offset: 1px;
+      outline-offset: 2px;
     }
-    @media (max-width: 520px) {
-      .dnt-aside .dnt-status-text,
-      .dnt-tool-actions .dnt-status-text {
-        display: none;
+    @media (hover: hover) {
+      .dnt-row:hover, .dnt-back:hover, .dnt-icon-button:hover:not(:disabled),
+      button.dnt-key:hover:not(:disabled), .dnt-button:hover:not(:disabled),
+      .dnt-segment:hover:not([aria-checked='true']):not([aria-pressed='true']) {
+        background: var(--dsw-alias-interactive-bg-hover);
       }
-      .dnt-chev {
-        display: none;
-      }
+      .dnt-button.dnt-primary:hover:not(:disabled) { background: var(--dsw-alias-button-primary-hover); }
+      .dnt-button.dnt-danger:hover:not(:disabled) { background: var(--dsw-alias-interactive-bg-hover-danger); }
+    }
+    @container dnt-toolset (max-width: 440px) {
+      .dnt-group { padding: 12px; }
+      .dnt-row { padding: 10px 12px; gap: 8px; }
+      .dnt-aside { display: grid; grid-template-columns: auto auto; justify-items: end; gap: 6px 8px; }
+      .dnt-aside .dnt-switch { grid-area: 1 / 1; }
+      .dnt-aside .dnt-chev { grid-area: 1 / 2; }
+      .dnt-aside .dnt-status { grid-area: 2 / 1 / 3 / 3; }
+      .dnt-tool-head { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 8px 10px; }
+      .dnt-tool-actions { grid-column: 2; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .dnt-knob { transition: none; }
     }
   `;
+
+  /** Common markup for the tool pages inside the plugin settings slot. */
+  function settingsSection(h, key, title, description, ...children) {
+    return h('section', { key, className: 'dnt-group' },
+      h('header', { className: 'dnt-group-head' },
+        h('h4', { className: 'dnt-group-title' }, title),
+        description ? h('p', { className: 'dnt-hint' }, description) : null,
+      ),
+      ...children,
+    );
+  }
+
+  function settingsField(h, key, label, description, control) {
+    return h('div', { key, className: 'dnt-field' },
+      h('div', { className: 'dnt-field-copy' },
+        h('span', { className: 'dnt-label' }, label),
+        description ? h('p', { className: 'dnt-hint' }, description) : null,
+      ),
+      h('div', { className: 'dnt-field-control' }, control),
+    );
+  }
+
+  function createSettingsSwitch(React) {
+    const h = React.createElement;
+    return function SettingsSwitch({ checked, label, onChange, disabled }) {
+      return h('button', {
+        type: 'button',
+        role: 'switch',
+        'aria-checked': Boolean(checked),
+        'aria-label': label,
+        className: 'dnt-switch',
+        disabled: Boolean(disabled),
+        onClick: (event) => {
+          // On the tools list the surrounding row opens the settings page.
+          if (event && typeof event.stopPropagation === 'function') event.stopPropagation();
+          if (!disabled) onChange(!checked);
+        },
+      }, h('span', { className: 'dnt-knob', 'aria-hidden': 'true' }));
+    };
+  }
+
+  const HIDDEN_SHORTCUT_SURFACE = 'dialog:not([open]), dialog:not([open]) *, [hidden], [hidden] *, '
+    + '[aria-hidden="true"], [aria-hidden="true"] *, [inert], [inert] *';
+  const SHORTCUT_OVERLAY = ':is(dialog[open], [role="dialog"], [role="alertdialog"], [aria-modal="true"], '
+    + `[role="menu"], [data-shortcut-modal="shortcut-edit"]):not(${HIDDEN_SHORTCUT_SURFACE})`;
+
+  /** A newly opened menu or dialog takes local input away from the surface beneath it. */
+  function pageOwnsKeys(surface, event) {
+    if (surface?.isConnected === false || surface?.matches?.(HIDDEN_SHORTCUT_SURFACE)) return false;
+    const doc = surface?.ownerDocument ?? event?.target?.ownerDocument ?? globalThis.document;
+    const layers = doc?.querySelectorAll?.(SHORTCUT_OVERLAY);
+    const top = layers?.[layers.length - 1];
+    if (!top) return true;
+    const owner = surface?.closest?.(SHORTCUT_OVERLAY);
+    const targetLayer = event?.target?.closest?.(SHORTCUT_OVERLAY);
+    return owner === top && (!targetLayer || targetLayer === owner || targetLayer.contains?.(owner));
+  }
+
+  /** The open model menu and attention list interpret these unmodified keys locally. */
+  function fixedPageKey(event) {
+    if (!event || event.defaultPrevented || event.cancelBubble || event.isComposing || event.keyCode === 229
+        || event.key === 'Dead' || event.key === 'Process' || event.getModifierState?.('AltGraph')
+        || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return null;
+
+    const code = event.code === 'Unidentified' ? '' : event.code;
+    // A keypad digit can act as a navigation key when Num Lock is off.
+    const key = code?.startsWith('Numpad') && event.key && event.key !== 'Unidentified' ? event.key : code || event.key;
+    if (key === 'ArrowUp' || key === 'ArrowDown') return key;
+    if (event.repeat) return null;
+    if (key === 'Enter' || key === 'NumpadEnter') return 'Enter';
+    if (key === 'Escape' || key === 'Esc') return 'Escape';
+    if (key === 'KeyS' || key === 's' || key === 'S') return 's';
+    return /^(?:Digit|Numpad)?([1-9])$/u.exec(key)?.[1] ?? null;
+  }
+
+  /** Windows and macOS intercept global bindings before DOM keydown. While this
+   * surface is in front, let the DOM receive any of its keys bound by the user. */
+  function useFixedPageKeys(React, shortcuts, scope, count, t, surfaceRef) {
+    const limit = Math.min(count, 9);
+    const instance = React.useId();
+    const useLayoutEffect = React.useLayoutEffect ?? React.useEffect;
+    useLayoutEffect(() => {
+      if (!limit || shortcuts?.runtime !== 'desktop' || !['windows', 'macos'].includes(shortcuts.platform)
+          || !shortcuts.registerFixed || !shortcuts.catalog) return undefined;
+      const surface = surfaceRef.current;
+      if (!surface) return undefined;
+      const pageCodes = Array.from({ length: limit }, (_, index) => `Digit${index + 1}`);
+      if (scope === 'attention') pageCodes.push('KeyS');
+      const id = `nav-history.${scope}.fixed-${instance.replace(/[^a-zA-Z0-9-]/gu, '')}`;
+      const label = () => t(scope === 'attention' ? 'picker.title' : 'presets.title');
+      let overlaps = [];
+      let registered = '';
+      let release;
+      const update = () => {
+        const wanted = overlaps.length && pageOwnsKeys(surface) ? overlaps.join(' ') : '';
+        if (wanted === registered) return;
+        // registerFixed and its disposer both publish a new shortcut catalog synchronously.
+        registered = wanted;
+        release?.();
+        release = undefined;
+        if (wanted) {
+          release = shortcuts.registerFixed({
+            id, label, group: 'menus', keys: overlaps.map((code) => code.replace(/^(Digit|Key)/u, '')),
+            bindings: overlaps.map((code) => ({ code, modifiers: [] })),
+          });
+        }
+      };
+      const observer = typeof MutationObserver === 'function' ? new MutationObserver(update) : null;
+      const sync = () => {
+        const used = new Set();
+        for (const { binding, issue } of shortcuts.catalog.getSnapshot()) {
+          if (!binding || binding.modifiers.length || issue) continue;
+          used.add(binding.code);
+          if (binding.secondCode) used.add(binding.secondCode);
+        }
+        const next = pageCodes.filter((code) => used.has(code));
+        if (!overlaps.length && next.length && surface.ownerDocument?.documentElement) {
+          observer?.observe(surface.ownerDocument.documentElement, { childList: true, subtree: true, attributes: true,
+            attributeFilter: ['role', 'aria-modal', 'open', 'hidden', 'aria-hidden', 'inert', 'data-shortcut-modal'] });
+        } else if (!next.length) observer?.disconnect();
+        overlaps = next;
+        update();
+      };
+      const off = shortcuts.catalog.subscribe(sync);
+      sync();
+      return () => { off(); observer?.disconnect(); release?.(); };
+    }, [shortcuts, scope, limit, t, surfaceRef, instance]);
+  }
+
+  const shortcutModifiers = ['control', 'alt', 'shift', 'meta'];
+  const shortcutSymbols = { control: 'Ctrl', alt: 'Alt', shift: 'Shift', meta: 'Meta' };
+  const macShortcutSymbols = { control: '⌃', alt: '⌥', shift: '⇧', meta: '⌘' };
+  const shortcutCodeNames = {
+    PageUp: 'PgUp', PageDown: 'PgDn', ArrowUp: '↑', ArrowDown: '↓', ArrowLeft: '←', ArrowRight: '→',
+    Backquote: '`', Minus: '-', Equal: '=', BracketLeft: '[', BracketRight: ']', Backslash: '\\',
+    Semicolon: ';', Quote: "'", Comma: ',', Period: '.', Slash: '/', Escape: 'Esc',
+  };
+
+  function keycapsFor(binding, platform) {
+    if (!binding) return [];
+    const symbols = platform === 'macos' ? macShortcutSymbols : shortcutSymbols;
+    const name = (code) => shortcutCodeNames[code] || code.replace(/^(Key|Digit)/, '');
+    const keys = [...binding.modifiers.map((modifier) => symbols[modifier]), name(binding.code)];
+    const parts = platform === 'macos' ? keys : keys.flatMap((key, i) => i ? ['+', key] : [key]);
+    if (binding.secondCode) parts.push(name(binding.secondCode));
+    return parts;
+  }
+
+  function bindingsOverlap(left, right) {
+    if (!left || !right || left.modifiers.length !== right.modifiers.length
+        || !left.modifiers.every((modifier) => right.modifiers.includes(modifier))) return false;
+    const common = (code) => code === right.code || code === right.secondCode;
+    return left.secondCode && right.secondCode ? common(left.code) && common(left.secondCode)
+      : common(left.code) || Boolean(left.secondCode && common(left.secondCode));
+  }
+
+  /** DSH owns global bindings. Supplement its catalog for physical keys it cannot register. */
+  function createShortcutPreferences(shortcuts) {
+    const platform = shortcuts?.platform || 'windows';
+    const runtime = shortcuts?.runtime || 'desktop';
+    const profile = `${runtime}:${platform}`;
+    const prefix = `dsh.nav-history.shortcuts.v1.${profile}.`;
+    const listeners = new Set();
+    const pendingLocal = new Set();
+    const cachedLocal = new Map();
+    const fallbacks = new Map([
+      [COMMAND_IDS.prevMessage, { code: 'PageUp', modifiers: ['control'] }],
+      [COMMAND_IDS.nextMessage, { code: 'PageDown', modifiers: ['control'] }],
+    ]);
+    if (runtime === 'web' || platform === 'linux') {
+      fallbacks.set(COMMAND_IDS.prevSession, { code: 'ArrowUp', modifiers: ['control'] });
+      fallbacks.set(COMMAND_IDS.nextSession, { code: 'ArrowDown', modifiers: ['control'] });
+    }
+    if (runtime === 'web') fallbacks.set(COMMAND_IDS.focusInput, { code: 'KeyI', modifiers: ['alt'] });
+    let recorders = 0;
+    let nativeRecording = Promise.resolve();
+
+    const hostRows = () => shortcuts?.catalog?.getSnapshot?.() || [];
+    const hostConfig = () => shortcuts?.config?.getSnapshot?.();
+    const ready = () => {
+      const status = hostConfig()?.status;
+      return !status || status === 'ready';
+    };
+    const publish = () => { for (const listener of [...listeners]) listener(); };
+
+    function readStored(id) {
+      try {
+        const raw = localStorage.getItem(prefix + id);
+        if (raw === null) return undefined;
+        const binding = JSON.parse(raw);
+        if (binding === null) return null;
+        if (!binding || typeof binding.code !== 'string' || !Array.isArray(binding.modifiers)
+            || !binding.modifiers.every((name) => shortcutModifiers.includes(name)) || binding.secondCode) return undefined;
+        return binding;
+      } catch { return undefined; }
+    }
+
+    function readLocal(id) {
+      if (!cachedLocal.has(id)) cachedLocal.set(id, readStored(id));
+      return cachedLocal.get(id);
+    }
+
+    function writeLocal(id, binding) {
+      if (binding === undefined && readLocal(id) === undefined) return;
+      if (binding === undefined) localStorage.removeItem(prefix + id);
+      else localStorage.setItem(prefix + id, JSON.stringify(binding));
+      cachedLocal.set(id, binding);
+    }
+
+    function current(id) {
+      const row = hostRows().find((item) => item.id === id);
+      if (!row) return { id, binding: null, modified: false, local: false, keys: [], available: false };
+      // Explicit native overrides (including null) always supersede the plugin default.
+      if (row.modified || row.binding || !fallbacks.has(id)) return { ...row, local: false, available: ready() };
+      const override = readLocal(id);
+      const binding = override === undefined ? fallbacks.get(id) : override;
+      return { ...row, binding, keys: keycapsFor(binding, platform), modified: override !== undefined, local: true, available: ready() };
+    }
+
+    function conflictNames(id, binding) {
+      if (!binding) return [];
+      const names = new Set();
+      for (const row of hostRows()) {
+        if (row.id === id) continue;
+        const effective = fallbacks.has(row.id) ? current(row.id) : row;
+        if (bindingsOverlap(binding, effective.binding)) names.add(row.label || row.id);
+      }
+      for (const row of shortcuts?.fixedCatalog?.getSnapshot?.() || []) {
+        if (row.bindings.some((reserved) => bindingsOverlap(binding, reserved))) names.add(row.label || row.id);
+      }
+      return [...names];
+    }
+
+    function entry(id) {
+      const row = current(id);
+      if (!row.binding || !row.available) return row;
+      if (row.local) return { ...row, conflicts: conflictNames(id, row.binding) };
+      if (!row.conflicts?.length) return row;
+      const rows = [...hostRows(), ...(shortcuts.fixedCatalog?.getSnapshot?.() || [])];
+      return { ...row, conflicts: row.conflicts.map((other) => rows.find((item) => item.id === other)?.label || other) };
+    }
+
+    function describe(id, candidate) {
+      if (!candidate || typeof candidate.code !== 'string' || !Array.isArray(candidate.modifiers)) return null;
+      const binding = { ...candidate, modifiers: shortcutModifiers.filter((name) => candidate.modifiers.includes(name)) };
+      const pageKey = (id === COMMAND_IDS.prevMessage || id === COMMAND_IDS.nextMessage) && /^Page(?:Up|Down)$/.test(binding.code);
+      const ownDefault = !binding.secondCode && bindingsOverlap(binding, fallbacks.get(id));
+      if (pageKey || ownDefault) {
+        return { binding, local: true, issue: binding.secondCode ? 'unsupported-key' : null, conflicts: conflictNames(id, binding) };
+      }
+      let result;
+      try { result = shortcuts?.describeBinding?.(binding); } catch { return null; }
+      if (!result?.binding) return null;
+      return { binding: result.binding, local: false, issue: result.issue || null, conflicts: conflictNames(id, result.binding) };
+    }
+
+    async function hostEdit(edit) {
+      const revision = hostConfig()?.revision;
+      if (!revision || !shortcuts?.edit) return { status: 'not-ready' };
+      return shortcuts.edit(edit, revision);
+    }
+
+    // Stage a supplemental value while a native override still masks it. If the
+    // revision check fails, roll back only our own write, preserving later edits.
+    async function localEdit(id, next, nativeEdit) {
+      if (pendingLocal.has(id)) return { status: 'stale' };
+      const previous = readLocal(id);
+      pendingLocal.add(id);
+      try {
+        writeLocal(id, next);
+        const result = nativeEdit ? await hostEdit(nativeEdit) : { status: 'saved' };
+        if (result.status !== 'saved' && JSON.stringify(readStored(id)) === JSON.stringify(next)) writeLocal(id, previous);
+        return result;
+      } catch {
+        if (JSON.stringify(readStored(id)) === JSON.stringify(next)) {
+          try { writeLocal(id, previous); } catch { /* storage remains unavailable */ }
+        }
+        return { status: 'write-failed' };
+      } finally {
+        pendingLocal.delete(id);
+        publish();
+      }
+    }
+
+    async function set(id, candidate) {
+      if (!current(id).available) return { status: 'not-ready' };
+      const info = candidate && describe(id, candidate);
+      if (candidate && (!info || info.issue || info.conflicts.length)) return { status: 'conflict', issue: info?.issue, conflicts: info?.conflicts || [] };
+      const binding = info?.binding || null;
+      if (info?.local) {
+        const row = hostRows().find((item) => item.id === id);
+        const next = bindingsOverlap(binding, fallbacks.get(id)) ? undefined : binding;
+        return localEdit(id, next, row?.modified ? { type: 'reset', id } : null);
+      }
+      return localEdit(id, undefined, { type: 'set', id, binding });
+    }
+
+    function reset(id) {
+      if (!current(id).available) return Promise.resolve({ status: 'not-ready' });
+      const localDefault = fallbacks.get(id);
+      if (localDefault) {
+        const conflicts = conflictNames(id, localDefault);
+        if (conflicts.length) return Promise.resolve({ status: 'conflict', conflicts });
+      }
+      const native = !localDefault || hostRows().find((row) => row.id === id)?.modified;
+      return localEdit(id, undefined, native ? { type: 'reset', id } : null);
+    }
+
+    function hostChanged() {
+      // A rebind/clear in DSH's own settings replaces an earlier Page-key override.
+      for (const id of [COMMAND_IDS.prevMessage, COMMAND_IDS.nextMessage]) {
+        if (!pendingLocal.has(id) && hostRows().some((row) => row.id === id && row.modified)) {
+          try { writeLocal(id, undefined); } catch { /* the native binding still takes precedence */ }
+        }
+      }
+      publish();
+    }
+    const unsubscribe = shortcuts?.catalog?.subscribe?.(hostChanged);
+    const unsubscribeFixed = shortcuts?.fixedCatalog?.subscribe?.(publish);
+    const storageChange = (event) => {
+      if (event.key === null) {
+        cachedLocal.clear();
+      } else {
+        if (!event.key?.startsWith(prefix)) return;
+        const id = event.key.slice(prefix.length);
+        if (!fallbacks.has(id)) return;
+        cachedLocal.delete(id);
+      }
+      publish();
+    };
+    const win = typeof window === 'undefined' ? null : window;
+    win?.addEventListener?.('storage', storageChange);
+    hostChanged();
+    function recording(active) {
+      const previous = recorders;
+      recorders = Math.max(0, recorders + (active ? 1 : -1));
+      if (Boolean(previous) !== Boolean(recorders) && shortcuts?.recording) {
+        const enable = recorders > 0;
+        nativeRecording = nativeRecording.catch(() => {}).then(() => shortcuts.recording(enable));
+      }
+      return nativeRecording;
+    }
+    return {
+      entry, candidate: current, describe, set, reset, recording,
+      isRecording: () => recorders > 0,
+      allowsPlain: () => runtime === 'desktop' && platform !== 'linux',
+      subscribe(listener) { listeners.add(listener); return () => listeners.delete(listener); },
+      dispose() {
+        unsubscribe?.();
+        unsubscribeFixed?.();
+        win?.removeEventListener?.('storage', storageChange);
+        if (recorders > 0) { recorders = 1; Promise.resolve(recording(false)).catch(() => {}); }
+        listeners.clear();
+      },
+    };
+  }
+
+  /** Keep the host's key names and separators. Two ordinary keys are held together. */
+  function shortcutKeyText(entry) {
+    const binding = entry?.binding;
+    const keys = entry?.keys;
+    if (Array.isArray(keys) && keys.length) {
+      const labels = binding?.secondCode && keys.length >= 2
+        ? [...keys.slice(0, -2), keys.slice(-2).join(' ')] : keys;
+      const compact = keys.includes('+') || keys.some((key) => /^[⌃⌥⇧⌘]$/u.test(key));
+      return labels.join(compact ? '' : ' ');
+    }
+    if (!binding?.code) return '';
+    const codes = [binding.code, binding.secondCode].filter(Boolean).map((code) => code.replace(/^(Key|Digit)(?=.$)/u, ''));
+    const names = { control: 'Ctrl', alt: 'Alt', shift: 'Shift', meta: 'Meta', primary: 'Mod' };
+    return [...(binding.modifiers || []).map((modifier) => names[modifier] || modifier), codes.join(' ')].join('+');
+  }
+
+  function shortcutProblem(info, t) {
+    if (info?.issue) {
+      const known = ['reserved', 'unsupported-browser', 'modifier-required', 'unsupported-key'];
+      return t(known.includes(info.issue) ? `keys.issue.${info.issue}` : 'keys.unavailable');
+    }
+    if (info?.conflicts?.length) return formatText(t, 'keys.conflict', { names: info.conflicts.join(', ') });
+    return '';
+  }
+
+  /** One recorder per tool page. Both render helpers return native buttons in the calling component's tree. */
+  function useShortcutEditor(React, preferences, disabledHint, t) {
+    const h = React.createElement;
+    const instance = React.useId();
+    const [, refresh] = React.useState(0);
+    const [recordingId, setRecordingId] = React.useState(null);
+    const [readyId, setReadyId] = React.useState(null);
+    const [errors, setErrors] = React.useState({});
+    const mounted = React.useRef(true);
+    const writes = React.useRef(new Set());
+    const buttons = React.useRef(new Map());
+    const canEdit = (id) => {
+      const entry = preferences?.entry(id);
+      return !disabledHint && !!entry && entry.available !== false;
+    };
+    const canRecord = recordingId !== null && canEdit(recordingId);
+
+    React.useEffect(() => {
+      mounted.current = true;
+      return () => { mounted.current = false; };
+    }, []);
+    React.useEffect(() => preferences?.subscribe(() => refresh((value) => value + 1)), [preferences]);
+
+    function report(id, text) {
+      if (mounted.current) setErrors((current) => ({ ...current, [id]: text }));
+    }
+
+    async function save(id, operation) {
+      if (!canEdit(id) || writes.current.has(id)) return;
+      writes.current.add(id);
+      report(id, '');
+      let result;
+      try {
+        result = await operation();
+      } catch {
+        // A rejected bridge request leaves the current shortcut in place.
+      }
+      writes.current.delete(id);
+      if (result?.status === 'saved') {
+        if (mounted.current) refresh((value) => value + 1);
+      } else {
+        report(id, shortcutProblem(result, t) || t('keys.failed'));
+      }
+    }
+
+    function assign(id, binding) {
+      let info;
+      try {
+        info = preferences.describe(id, binding);
+      } catch {
+        // Some host versions throw for unsupported physical codes.
+      }
+      const problem = shortcutProblem(info, t);
+      if (problem || !info?.binding) {
+        report(id, problem || t('keys.unavailable'));
+        return false;
+      }
+      void save(id, () => preferences.set(id, info.binding));
+      return true;
+    }
+
+    React.useEffect(() => {
+      if (recordingId === null) return undefined;
+      const doc = typeof document !== 'undefined' ? document : null;
+      const win = typeof window !== 'undefined' ? window : null;
+      if (!canRecord || !doc?.addEventListener) {
+        setRecordingId(null);
+        return undefined;
+      }
+      let active = true;
+      let ready = false;
+      let candidate = null;
+      const held = new Set();
+      let rejected = false;
+      const cancel = () => {
+        active = false;
+        report(recordingId, '');
+        setRecordingId(null);
+      };
+      const consume = (event) => {
+        event.preventDefault?.();
+        event.stopPropagation?.();
+      };
+      const modifierKey = /^(Control|Alt|Shift|Meta)(Left|Right)$/u;
+      const composing = (event) => event.isComposing || event.keyCode === 229 || event.key === 'Process' || event.getModifierState?.('AltGraph');
+      let deadKey = false;
+      const discard = () => {
+        candidate = null;
+        held.clear();
+        rejected = false;
+        deadKey = false;
+      };
+      const onDown = (event) => {
+        if (!active || !event || event.defaultPrevented) return;
+        if (composing(event)) {
+          discard();
+          return;
+        }
+        const { code } = event;
+        if ((event.key === 'Escape' || code === 'Escape') && !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey) {
+          consume(event);
+          cancel();
+          return;
+        }
+        if (!code) return;
+        const commandDeadKey = code === 'KeyN' && event.altKey && event.metaKey && !event.ctrlKey && !event.shiftKey;
+        if (event.key === 'Dead' && !commandDeadKey) {
+          discard();
+          deadKey = true;
+          return;
+        }
+        if (deadKey) {
+          deadKey = false;
+          return;
+        }
+        consume(event);
+        if (!ready || event.repeat) return;
+        if (modifierKey.test(code)) {
+          discard();
+          return;
+        }
+        held.add(code);
+        if (rejected) return;
+        const modifiers = [];
+        if (event.ctrlKey) modifiers.push('control');
+        if (event.altKey) modifiers.push('alt');
+        if (event.shiftKey) modifiers.push('shift');
+        if (event.metaKey) modifiers.push('meta');
+        if (held.size > 2 || (!modifiers.length && !preferences.allowsPlain?.())) {
+          rejected = true;
+          candidate = null;
+          report(recordingId, t(held.size > 2 ? 'keys.tooMany' : 'keys.needModifier'));
+          return;
+        }
+        const [firstCode, secondCode] = held;
+        candidate = secondCode ? { code: firstCode, secondCode, modifiers } : { code: firstCode, modifiers };
+        report(recordingId, '');
+      };
+      const onUp = (event) => {
+        if (!active || !event) return;
+        if (event.defaultPrevented || composing(event)) {
+          discard();
+          return;
+        }
+        const { code } = event;
+        const released = held.delete(code);
+        const modifier = modifierKey.exec(code);
+        if (!released && !modifier) return;
+        consume(event);
+        // On macOS the Command release may be the only keyup delivered for the chord.
+        const releasedModifier = modifier?.[1].toLowerCase();
+        if (candidate && (released || candidate.modifiers.includes(releasedModifier))) {
+          const binding = candidate;
+          candidate = null;
+          rejected = true;
+          if (assign(recordingId, binding)) {
+            active = false;
+            setRecordingId(null);
+          }
+        }
+        if (!held.size || releasedModifier === 'meta') discard();
+      };
+      doc.addEventListener('keydown', onDown, true);
+      doc.addEventListener('keyup', onUp, true);
+      doc.addEventListener('compositionstart', discard, true);
+      win?.addEventListener?.('blur', cancel);
+      const confirmed = () => {
+        if (!active) return;
+        ready = true;
+        setReadyId(recordingId);
+      };
+      const failed = () => {
+        if (!active) return;
+        active = false;
+        report(recordingId, t('keys.recordingFailed'));
+        setRecordingId(null);
+      };
+      try {
+        const acknowledgment = preferences.recording(true);
+        if (acknowledgment?.then) acknowledgment.then(confirmed, failed);
+        else confirmed();
+      } catch {
+        queueMicrotask(failed);
+      }
+      return () => {
+        active = false;
+        doc.removeEventListener('keydown', onDown, true);
+        doc.removeEventListener('keyup', onUp, true);
+        doc.removeEventListener('compositionstart', discard, true);
+        win?.removeEventListener?.('blur', cancel);
+        // Release even while activation is in flight. Preferences orders the bridge calls.
+        const releaseFailed = () => report(recordingId, t('keys.recordingReleaseFailed'));
+        try { preferences.recording(false)?.catch(releaseFailed); }
+        catch { queueMicrotask(releaseFailed); }
+      };
+    }, [recordingId, canRecord, preferences, t]);
+
+    function control(id, label, options = {}) {
+      const entry = preferences?.entry(id);
+      const unavailable = !entry || entry.available === false;
+      const reason = disabledHint || (unavailable ? t('keys.unavailable') : '');
+      const disabled = Boolean(reason);
+      const busy = writes.current.has(id);
+      const recording = canRecord && recordingId === id;
+      const keys = shortcutKeyText(entry);
+      const recordText = readyId === id ? 'keys.recording' : 'keys.preparing';
+      let text = keys || t('keys.unbound');
+      if (recording) text = t(recordText);
+      else if (!keys && unavailable) text = t(disabledHint ? 'tools.status.disabled' : 'keys.unavailable');
+      const problem = errors[id] || (!recording && shortcutProblem(entry, t));
+      const feedback = disabledHint ? '' : problem || (recording ? t('keys.recordingHint') : '');
+      const messageId = `dnt-keys-${instance}-${id}`;
+      const describedBy = [options.describedBy, feedback && messageId].filter(Boolean).join(' ') || undefined;
+      const change = (action, title, glyph, run) => h('button', {
+        key: action,
+        type: 'button',
+        className: 'dnt-icon-button',
+        'data-shortcut-action': action,
+        disabled: disabled || busy,
+        title: reason || title,
+        'aria-label': `${label} · ${title}`,
+        'aria-describedby': describedBy,
+        onClick: () => {
+          if (disabled || writes.current.has(id)) return;
+          // Clear, reset and assign may disappear as soon as their value changes.
+          buttons.current.get(id)?.focus?.();
+          run();
+        },
+      }, glyph);
+      const suggested = options.assign?.binding;
+      const binding = entry?.binding;
+      const assigned = suggested && binding?.code === suggested.code && binding.secondCode === suggested.secondCode
+        && binding.modifiers.length === suggested.modifiers.length && binding.modifiers.every((modifier) => suggested.modifiers.includes(modifier));
+      return h('span', { key: id, className: options.className || 'dnt-field-control', role: 'group', 'aria-label': label, 'aria-busy': busy, 'data-shortcut-id': id },
+        h('button', {
+          type: 'button',
+          className: 'dnt-key',
+          'data-shortcut-action': 'record',
+          ref: (node) => { if (node) buttons.current.set(id, node); else buttons.current.delete(id); },
+          disabled,
+          'aria-disabled': disabled || busy,
+          title: reason || t(recording ? 'keys.recordingHint' : 'keys.record'),
+          'aria-label': `${label} · ${text} · ${t(recording ? 'keys.recordingHint' : 'keys.record')}`,
+          'aria-describedby': describedBy,
+          'aria-pressed': recording,
+          onClick: () => {
+            if (disabled || writes.current.has(id)) return;
+            report(id, '');
+            setReadyId(null);
+            setRecordingId(recording ? null : id);
+          },
+          onBlur: () => {
+            if (recording) {
+              report(id, '');
+              setRecordingId(null);
+            }
+          },
+        }, text),
+        !recording && (keys || binding) ? change('clear', t('keys.clear'), '✕', () => save(id, () => preferences.set(id, null))) : null,
+        !recording && entry?.modified ? change('reset', t('keys.reset'), '↺', () => save(id, () => preferences.reset(id))) : null,
+        !recording && suggested && !assigned ? change('assign', options.assign.label, '#', () => assign(id, suggested)) : null,
+        feedback ? h('span', { id: messageId, className: problem ? 'dnt-error' : 'dnt-hint', role: 'status' }, feedback) : null,
+      );
+    }
+
+    function row(id, label, options = {}) {
+      return settingsField(h, id, label, options.description, control(id, label, options));
+    }
+    return { control, row };
+  }
 
   /**
    * Toolset card: the single configuration slot a bundle gets, rendered as a list
@@ -1173,33 +1795,8 @@ window.__ModuleLoader__.load({
    * (`{ id, titleKey, descKey, summaryKey, summaryVars, status, subscribe, Settings }`).
    */
 
-  /** Accessible switch built from a button, matching the model-presets switch. */
-  function createToolSwitch(React) {
-    const h = React.createElement;
-    return function ToolSwitch(props) {
-      const checked = Boolean(props && props.checked);
-      const label = props && props.label ? props.label : undefined;
-      return h(
-        'button',
-        {
-          type: 'button',
-          role: 'switch',
-          'aria-checked': checked,
-          'aria-label': label,
-          className: `dnt-switch${checked ? ' dnt-switch-on' : ''}`,
-          disabled: Boolean(props && props.disabled),
-          onClick: (event) => {
-            // The switch sits inside a clickable row: toggling must not navigate.
-            if (event && typeof event.stopPropagation === 'function') event.stopPropagation();
-            if (props && typeof props.onChange === 'function') props.onChange(!checked);
-          },
-        },
-        h('span', { className: 'dnt-knob', 'aria-hidden': 'true' }),
-      );
-    };
-  }
-
   const ICON_PATHS = {
+    basic: 'M2 4.5h12v7H2zM4.5 7h.8m1.8 0h.8m1.8 0h.8m-5 2.3h5',
     'nav-history': 'M8 3.2a4.8 4.8 0 1 1-4.6 3.4M3.2 3.6v3.2h3.2',
     'model-presets': 'M3 4.6h10M3 8h10M3 11.4h10M6 3.2v2.8M10.4 6.6v2.8M5.2 10v2.8',
     'session-marks': 'M4 2.6h8v10.8L8 10.7l-4 2.7V2.6Z',
@@ -1268,15 +1865,13 @@ window.__ModuleLoader__.load({
     return formatText(t, key, vars);
   }
 
-  const TOOLSET_SELECTOR = '[data-dsh-nav-history="toolset"]';
-
   function createToolsetCard(React, options) {
     const h = React.createElement;
     const opts = options || {};
     const tools = sortTools(opts.tools);
     const store = opts.store || null;
     const fallbackT = typeof opts.t === 'function' ? opts.t : (key) => key;
-    const ToolSwitch = createToolSwitch(React);
+    const ToolSwitch = createSettingsSwitch(React);
     const defaultView = opts.initialView || LIST_VIEW;
     const useRef = typeof React.useRef === 'function' ? React.useRef : (value) => ({ current: value });
 
@@ -1338,38 +1933,17 @@ window.__ModuleLoader__.load({
         if (node && typeof node.focus === 'function') node.focus();
       }, [view, activeTool]);
 
-      // Esc returns to the list from a real tool page only, while focus is inside
-      // the card; composing text (IME) and editable fields keep their Esc.
-      React.useEffect(() => {
-        if (activeTool === null) return undefined;
-        if (typeof document === 'undefined' || typeof document.addEventListener !== 'function') {
-          return undefined;
-        }
-        const onKeyDown = (event) => {
-          if (event.key !== 'Escape' || event.defaultPrevented || event.isComposing) return;
-          if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
-          const target = event.target;
-          if (!target || typeof target.closest !== 'function') return;
-          if (target.closest(TOOLSET_SELECTOR) === null) return;
-          const editable = typeof target.closest === 'function'
-            ? target.closest('input, textarea, [contenteditable="true"]')
-            : null;
-          /* Blur first: the model-preset name field commits on blur, and removing
-           * the node would skip that event and drop the edit. */
-          if (editable && typeof target.blur === 'function') target.blur();
-          event.preventDefault();
-          event.stopPropagation();
-          setView(LIST_VIEW);
-        };
-        document.addEventListener('keydown', onKeyDown, true);
-        return () => {
-          try {
-            document.removeEventListener('keydown', onKeyDown, true);
-          } catch (error) {
-            // ignore
-          }
-        };
-      }, [activeTool]);
+      // Bubble from the page so the model picker and shortcut recorder can use
+      // the first Escape. A plain Escape elsewhere returns to the tools list.
+      const backOnEscape = (event) => {
+        if (event.key !== 'Escape' || event.defaultPrevented || event.isComposing || event.nativeEvent?.isComposing) return;
+        if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
+        const target = event.target;
+        if (target?.closest?.('input, textarea, [contenteditable="true"]')) target.blur();
+        event.preventDefault();
+        event.stopPropagation();
+        setView(LIST_VIEW);
+      };
 
       const openTool = (id) => {
         lastToolRef.current = id;
@@ -1393,7 +1967,8 @@ window.__ModuleLoader__.load({
 
       const switchFor = (tool) => h(ToolSwitch, {
         checked: isEnabled(tool),
-        label: formatText(t, 'tools.switchNamed', { name: formatText(t, tool.titleKey) }),
+        disabled: tool.alwaysOn === true,
+        label: formatText(t, tool.alwaysOn ? 'tools.alwaysOn' : 'tools.switchNamed', { name: formatText(t, tool.titleKey) }),
         onChange: toggle(tool),
       });
 
@@ -1410,7 +1985,8 @@ window.__ModuleLoader__.load({
             className: 'dnt-card',
             'data-dsh-nav-history': 'toolset',
             'data-view': 'tool',
-            'aria-label': formatText(t, 'tools.title'),
+            'aria-label': formatText(t, activeTool.titleKey),
+            onKeyDown: backOnEscape,
           },
           h(
             'div',
@@ -1425,7 +2001,8 @@ window.__ModuleLoader__.load({
                 },
                 onClick: () => setView((current) => nextView(current, { type: 'back' })),
               },
-              `‹ ${formatText(t, 'tools.back')}`,
+              h('span', { className: 'dnt-chev', 'aria-hidden': 'true' }),
+              formatText(t, 'tools.back'),
             ),
           ),
           h(
@@ -1449,7 +2026,13 @@ window.__ModuleLoader__.load({
             ? h(
               'div',
               { className: 'dnt-body' },
-              h(Settings, { store, toolId: activeTool.id }),
+              h(Settings, {
+                store,
+                toolId: activeTool.id,
+                shortcutPreferences: opts.shortcutPreferences,
+                shortcutT: t,
+                shortcutDisabledHint: enabled ? undefined : formatText(t, 'tools.disabledShortcuts'),
+              }),
             )
             : null,
         );
@@ -1469,16 +2052,18 @@ window.__ModuleLoader__.load({
           'aria-label': formatText(t, 'tools.title'),
         },
         h(
-          'div',
+          'header',
           { className: 'dnt-head' },
-          h('h3', { className: 'dnt-title' }, formatText(t, 'tools.title')),
+          h('div', { className: 'dnt-tool-text' },
+            h('h3', { className: 'dnt-title' }, formatText(t, 'tools.title')),
+            h('p', { className: 'dnt-desc' }, formatText(t, 'tools.desc')),
+          ),
           h(
             'span',
             { className: 'dnt-count' },
             formatText(t, 'tools.count', { count, enabled: runningCount }),
           ),
         ),
-        h('p', { className: 'dnt-desc' }, formatText(t, 'tools.desc')),
         h(
           'ul',
           { className: 'dnt-list' },
@@ -1524,7 +2109,7 @@ window.__ModuleLoader__.load({
                 { className: 'dnt-aside' },
                 statusNode(tool, enabled),
                 switchFor(tool),
-                h('span', { className: 'dnt-chev', 'aria-hidden': 'true' }, '›'),
+                h('span', { className: 'dnt-chev', 'aria-hidden': 'true' }),
               ),
             );
           }),
@@ -2483,7 +3068,22 @@ window.__ModuleLoader__.load({
     };
   }
 
-  function registerShortcuts(ctx, controller, t) {  const shortcuts = ctx.shortcuts;
+  /** Keep the command editable if a different extension already owns its default on one profile. */
+  function registerPluginShortcut(shortcuts, definition) {
+    const defaults = { ...definition.defaults };
+    for (;;) {
+      try {
+        return shortcuts.register({ ...definition, defaults });
+      } catch (error) {
+        const profile = /^Conflicting shortcut defaults: .* \((desktop:(?:windows|macos|linux)|web:(?:windows|macos|linux))\)$/u.exec(error?.message)?.[1];
+        if (!profile || !Object.hasOwn(defaults, profile)) throw error;
+        delete defaults[profile];
+      }
+    }
+  }
+
+  function registerShortcuts(ctx, controller, t, preferences) {
+    const shortcuts = ctx.shortcuts;
     if (!shortcuts || typeof shortcuts.register !== 'function') return () => {};
     const disposers = [];
     const bindings = [
@@ -2517,22 +3117,6 @@ window.__ModuleLoader__.load({
         defaults: {},
         run: () => navigateUserMessage('down'),
       },
-      {
-        id: COMMAND_IDS.prevSession,
-        labelKey: 'prevSession',
-        aliases: ['previous session', 'prev session', '上一条会话', '上一个会话', '工作区上一个会话'],
-        win: { code: 'ArrowUp', modifiers: ['alt'] },
-        mac: { code: 'ArrowUp', modifiers: ['alt'] },
-        run: () => navigateWorkspaceSession(ctx, -1),
-      },
-      {
-        id: COMMAND_IDS.nextSession,
-        labelKey: 'nextSession',
-        aliases: ['next session', '下一条会话', '下一个会话', '工作区下一个会话'],
-        win: { code: 'ArrowDown', modifiers: ['alt'] },
-        mac: { code: 'ArrowDown', modifiers: ['alt'] },
-        run: () => navigateWorkspaceSession(ctx, 1),
-      },
     ];
     for (const binding of bindings) {
       const defaults = binding.defaults || {
@@ -2541,23 +3125,16 @@ window.__ModuleLoader__.load({
       };
       try {
         disposers.push(
-          shortcuts.register({
+          registerPluginShortcut(shortcuts, {
             id: binding.id,
             label: () => `${LABEL_PREFIX}${t(binding.labelKey)}`,
             aliases: binding.aliases,
             defaults,
             regions: ['page', 'editable'],
             modals: [],
-            resolve: (context) => {
-              if (binding.id === COMMAND_IDS.prevMessage || binding.id === COMMAND_IDS.nextMessage) {
-                try {
-                  console.info('[nav-history] shortcut dispatched', binding.id, context && context.region);
-                } catch (error) {
-                  // diagnostics are optional
-                }
-              }
-              return { status: 'handled', run: binding.run };
-            },
+            resolve: (context) => shortcutContextAllowsNavigation(preferences, context)
+              ? { status: 'handled', run: binding.run }
+              : { status: 'pass' },
           }),
         );
       } catch (error) {
@@ -2583,110 +3160,187 @@ window.__ModuleLoader__.load({
   }
 
   const REPEAT_INTERVAL_MS = 90;
+  const NAV_MESSAGE_DIRECTIONS = new Map([[COMMAND_IDS.prevMessage, 'up'], [COMMAND_IDS.nextMessage, 'down']]);
+  const NAV_SHORTCUT_CAPTURE = { capture: true };
+  const shortcutCompositions = new WeakMap();
+
+  /** Native repeats have no isComposing flag. All listeners in a document share its composition state. */
+  function observeShortcutComposition(doc) {
+    if (!doc?.addEventListener) return () => {};
+    let state = shortcutCompositions.get(doc);
+    if (!state) {
+      state = { active: false, users: 0 };
+      const start = () => { state.active = true; };
+      const end = () => { state.active = false; };
+      doc.addEventListener('compositionstart', start, NAV_SHORTCUT_CAPTURE);
+      doc.addEventListener('compositionend', end, NAV_SHORTCUT_CAPTURE);
+      const view = doc.defaultView ?? window;
+      view.addEventListener?.('blur', end);
+      state.dispose = () => {
+        doc.removeEventListener('compositionstart', start, NAV_SHORTCUT_CAPTURE);
+        doc.removeEventListener('compositionend', end, NAV_SHORTCUT_CAPTURE);
+        view.removeEventListener?.('blur', end);
+        shortcutCompositions.delete(doc);
+      };
+      shortcutCompositions.set(doc, state);
+    }
+    state.users += 1;
+    let released = false;
+    return () => {
+      if (released) return;
+      released = true;
+      if (--state.users === 0) state.dispose();
+    };
+  }
+
+  /** Desktop's priority bindings bypass their declared regions and modals before resolve(). */
+  function shortcutContextAllowsNavigation(preferences, context = {}) {
+    if (preferences?.isRecording?.() || context?.region === 'terminal' || context?.modal != null) return false;
+    const doc = context?.target?.ownerDocument ?? (typeof document === 'undefined' ? null : document);
+    if (shortcutCompositions.get(doc)?.active || context?.target?.closest?.('.xterm')) return false;
+    for (let active = doc?.activeElement; active; active = active.shadowRoot?.activeElement) {
+      if (active.closest?.('.xterm')) return false;
+    }
+    return !doc?.querySelector?.(SHORTCUT_OVERLAY);
+  }
+
+  function shortcutInputGuarded(input) {
+    return !input || input.defaultPrevented || input.isComposing || input.composing || input.keyCode === 229
+      || input.key === 'Dead' || input.key === 'Process' || input.getModifierState?.('AltGraph');
+  }
 
   function bindingMatchesInput(binding, input) {
-    if (!binding || binding.code !== input.code || binding.secondCode !== undefined) return false;
+    if (!binding) return false;
+    const sameKeys = binding.code === input.code && binding.secondCode === input.secondCode;
+    const reversedPair = binding.secondCode !== undefined && binding.secondCode === input.code && binding.code === input.secondCode;
+    if (!sameKeys && !reversedPair) return false;
     const modifiers = ['control', 'alt', 'shift', 'meta'].filter((name) => input[name]);
     const expected = binding.modifiers || [];
     return modifiers.length === expected.length && modifiers.every((name) => expected.includes(name));
   }
 
-  /** Direction for one native key-repeat input, or null when it is not ours. */
-  function repeatDirection(rows, input) {
-    if (!input || input.repeat !== true || input.kind !== 'keyboard') return null;
-    for (const row of Array.isArray(rows) ? rows : []) {
-      if (!row || !row.binding) continue;
-      if (!bindingMatchesInput(row.binding, input)) continue;
-      if (row.id === COMMAND_IDS.prevMessage) return 'up';
-      if (row.id === COMMAND_IDS.nextMessage) return 'down';
-    }
-    return null;
+  function shortcutEntryMatches(entry, input) {
+    return entry && entry.available !== false && !entry.issue && !entry.conflicts?.length
+      && bindingMatchesInput(entry.binding, input);
   }
 
-  /**
-   * The shortcut registry suppresses `run` for key repeats, so holding the key
-   * would step exactly once. The native keyboard bridge still delivers those
-   * repeats; subscribe to it and step again, throttled so a held key walks the
-   * transcript instead of racing through it.
-   */
-  function installRepeatNavigation(ctx) {
-    if (typeof window === 'undefined') return () => {};
-    const keyboard = window.dshDesktop && window.dshDesktop.keyboard;
-    if (!keyboard || typeof keyboard.subscribe !== 'function') return () => {};
-    const catalog = ctx && ctx.shortcuts && ctx.shortcuts.catalog;
-    if (!catalog || typeof catalog.getSnapshot !== 'function') return () => {};
-    let rows = catalog.getSnapshot() || [];
-    const offCatalog = typeof catalog.subscribe === 'function'
-      ? catalog.subscribe(() => {
-          rows = catalog.getSnapshot() || [];
-        })
-      : null;
-    let lastAt = 0;
-    const unsubscribe = keyboard.subscribe((input) => {
-      const direction = repeatDirection(rows, input);
-      if (direction === null) return;
+  function makeMessageRepeatGate() {
+    let lastAt = -Infinity;
+    return (repeat) => {
       const now = Date.now();
-      if (now - lastAt < REPEAT_INTERVAL_MS) return;
+      if (repeat && now - lastAt < REPEAT_INTERVAL_MS) return false;
       lastAt = now;
-      navigateUserMessage(direction);
-    });
-    return () => {
-      if (typeof offCatalog === 'function') {
-        try {
-          offCatalog();
-        } catch (error) {
-          // ignore
-        }
-      }
-      if (typeof unsubscribe === 'function') {
-        try {
-          unsubscribe();
-        } catch (error) {
-          // ignore
-        }
-      }
+      return true;
     };
   }
 
-  /** Direction for Ctrl+PageUp/PageDown message navigation, or null. */
+  /** Single physical keys which the host cannot register. Actions are keyed by command id. */
+  function installLocalShortcutKeys(preferences, actions, { repeat = false } = {}) {
+    if (typeof window === 'undefined' || !window.addEventListener || !preferences?.entry) return () => {};
+    const view = window;
+    const commands = Object.entries(actions);
+    const allowRepeat = makeMessageRepeatGate();
+    const offComposition = observeShortcutComposition(typeof document === 'undefined' ? null : document);
+    let deadKey = false;
+    const resetDeadKey = () => { deadKey = false; };
+    const onKeyDown = (event) => {
+      const afterDeadKey = deadKey;
+      deadKey = event.key === 'Dead';
+      if (afterDeadKey || shortcutInputGuarded(event)) return;
+      const input = { code: event.code, control: event.ctrlKey, alt: event.altKey, shift: event.shiftKey, meta: event.metaKey };
+      for (const [id, run] of commands) {
+        if (preferences.candidate) {
+          const candidate = preferences.candidate(id);
+          if (candidate?.local === false || !bindingMatchesInput(candidate?.binding, input)) continue;
+        }
+        const entry = preferences.entry(id);
+        if (!entry?.local || !shortcutEntryMatches(entry, input)) continue;
+        const target = event.composedPath?.().find((node) => node?.closest) ?? event.target;
+        if (!shortcutContextAllowsNavigation(preferences, { target })) return;
+        event.preventDefault();
+        event.stopPropagation();
+        if ((!event.repeat || repeat) && allowRepeat(event.repeat)) run();
+        return;
+      }
+    };
+    view.addEventListener('keydown', onKeyDown, NAV_SHORTCUT_CAPTURE);
+    view.addEventListener('blur', resetDeadKey);
+    return () => {
+      view.removeEventListener('keydown', onKeyDown, NAV_SHORTCUT_CAPTURE);
+      view.removeEventListener('blur', resetDeadKey);
+      offComposition();
+    };
+  }
+
+  /** Pure classifier of the original defaults. Runtime dispatch reads the effective bindings. */
   function messagePageDirection(event) {
-    if (!event || event.defaultPrevented || event.isComposing) return null;
-    if (!event.ctrlKey || event.altKey || event.shiftKey || event.metaKey) return null;
+    if (shortcutInputGuarded(event) || !event.ctrlKey || event.altKey || event.shiftKey || event.metaKey) return null;
     if (event.code === 'PageUp') return 'up';
     if (event.code === 'PageDown') return 'down';
     return null;
   }
 
-  /**
-   * DSH's shortcut registry does not accept PageUp/PageDown physical codes, so
-   * the message-navigation defaults are handled by this local layer instead.
-   * It intentionally runs in capture so a local editor cannot consume the chord.
-   */
-  function installPageMessageNavigation() {
-    if (typeof window === 'undefined' || typeof window.addEventListener !== 'function') return () => {};
-    const onKeyDown = (event) => {
-      const direction = messagePageDirection(event);
-      if (direction === null) return;
-      const target = event.target;
-      if (target && typeof target.closest === 'function' && target.closest('.xterm')) return;
-      try {
-        if (document && typeof document.querySelector === 'function'
-          && document.querySelector('[role="dialog"][aria-modal="true"]')) return;
-      } catch (error) {
-        // a missing document is only possible outside the browser harness
-      }
-      event.preventDefault();
-      event.stopPropagation();
-      navigateUserMessage(direction);
+  function installPageMessageNavigation(preferences) {
+    return installLocalShortcutKeys(preferences, {
+      [COMMAND_IDS.prevMessage]: () => navigateUserMessage('up'),
+      [COMMAND_IDS.nextMessage]: () => navigateUserMessage('down'),
+    }, { repeat: true });
+  }
+
+  /** Classify an exact, active host-managed message binding on repeated input. */
+  function repeatDirection(rows, input) {
+    if (input?.kind !== 'keyboard' || input.repeat !== true || shortcutInputGuarded(input)) return null;
+    for (const row of Array.isArray(rows) ? rows : []) {
+      const direction = NAV_MESSAGE_DIRECTIONS.get(row?.id);
+      if (direction && !row.local && shortcutEntryMatches(row, input)) return direction;
+    }
+    return null;
+  }
+
+  /** DSH consumes repeated host bindings without running their command. Only one adapter owns each repeat. */
+  function installRepeatNavigation(ctx, preferences) {
+    if (typeof window === 'undefined' || !ctx?.shortcuts) return () => {};
+    const shortcuts = ctx.shortcuts;
+    const allowRepeat = makeMessageRepeatGate();
+    const handle = (input, context, consume) => {
+      if (input?.kind !== 'keyboard' || !input.repeat || shortcuts.config?.getSnapshot?.()?.status === 'loading') return;
+      const rows = preferences?.entry
+        ? Array.from(NAV_MESSAGE_DIRECTIONS.keys(), (id) => ({ ...preferences.entry(id), id }))
+        : shortcuts.catalog?.getSnapshot?.();
+      const direction = repeatDirection(rows, input);
+      if (!direction || !shortcutContextAllowsNavigation(preferences, context)) return;
+      consume?.();
+      if (allowRepeat(true)) navigateUserMessage(direction);
     };
-    window.addEventListener('keydown', onKeyDown, true);
-    return () => {
-      try {
-        window.removeEventListener('keydown', onKeyDown, true);
-      } catch (error) {
-        // ignore
+    const keyboard = window.dshDesktop?.keyboard;
+    if (keyboard?.subscribe && shortcuts.runtime !== 'web' && shortcuts.platform !== 'linux') {
+      const unsubscribe = keyboard.subscribe((input) => {
+        if (input.revision === shortcuts.config?.getSnapshot?.()?.revision) handle(input);
+      });
+      const offComposition = observeShortcutComposition(typeof document === 'undefined' ? null : document);
+      return () => { unsubscribe(); offComposition(); };
+    }
+    // Web and Linux deliver configurable shortcuts after the focused control has handled the DOM event.
+    return shortcuts.observeFixedInput?.((input) => {
+      if (input.type === 'keydown') handle({ ...input.gesture, kind: 'keyboard' }, input.context, input.consume);
+    }) ?? (() => {});
+  }
+
+  /** Explain a binding in the editor using the same command names as DSH settings. */
+  function describeShortcutEdit(shortcuts, binding, commandId) {
+    if (!shortcuts || typeof shortcuts.describeBinding !== 'function') return null;
+    try {
+      const info = shortcuts.describeBinding(binding);
+      if (!commandId || !info?.conflicts?.length) return info;
+      const labels = new Map();
+      for (const catalog of [shortcuts.catalog, shortcuts.fixedCatalog]) {
+        for (const row of catalog?.getSnapshot?.() || []) labels.set(row.id, row.label);
       }
-    };
+      const conflicts = info.conflicts.filter((id) => id !== commandId);
+      return { ...info, conflicts: conflicts.map((id) => labels.get(id) || id) };
+    } catch (error) {
+      return null;
+    }
   }
 
   // Bottom-bar insets: keep the bar's content clear of fixed overlays that cover
@@ -3065,6 +3719,20 @@ window.__ModuleLoader__.load({
     };
   }
 
+  function createBasicSettings(React, t) {
+    const h = React.createElement;
+    return function BasicSettings(props) {
+      const editor = useShortcutEditor(React, props.shortcutPreferences, undefined, t);
+      return h('div', { className: 'dnt-settings' },
+        settingsSection(h, 'keys', t('config.groupShortcuts'), t('keys.hint'),
+          editor.row(COMMAND_IDS.prevSession, t('prevSession')),
+          editor.row(COMMAND_IDS.nextSession, t('nextSession')),
+          editor.row(COMMAND_IDS.focusInput, t('focusInput')),
+        ),
+      );
+    };
+  }
+
   /**
    * Body of the "navigation history" tool page inside the toolset card. The card
    * owns the page header (title, description, status, switch), so this component
@@ -3075,6 +3743,7 @@ window.__ModuleLoader__.load({
     const h = React.createElement;
     return function NavHistorySettings(props) {
       const t = props && typeof props.t === 'function' ? props.t : fallbackT;
+      const editor = useShortcutEditor(React, props?.shortcutPreferences, props?.shortcutDisabledHint, t);
       const [maxVisible, setMaxVisible] = React.useState(controller.getMaxVisible());
       const [entryWidth, setEntryWidth] = React.useState(controller.getEntryWidth());
       React.useEffect(() => {
@@ -3092,86 +3761,78 @@ window.__ModuleLoader__.load({
         };
       }, []);
 
+      const visibleLabel = t('config.maxVisible');
       const choices = [];
-      for (let value = MIN_VISIBLE; value <= MAX_VISIBLE; value += 1) choices.push(value);
-
-      return h(
-        'div',
-        {
-          className: 'dnt-settings',
-          'data-dsh-nav-history-config': '',
-          'aria-label': t('config.title'),
+      for (let value = MIN_VISIBLE; value <= MAX_VISIBLE; value += 1) {
+        choices.push(h('button', {
+          key: value,
+          type: 'button',
+          className: 'dnt-segment',
+          role: 'radio',
+          'aria-checked': value === maxVisible,
+          tabIndex: value === maxVisible ? 0 : -1,
+          onClick: () => controller.setMaxVisible(value),
+        }, String(value)));
+      }
+      const visibleControl = h('div', {
+        className: 'dnt-segments', role: 'radiogroup', 'aria-label': visibleLabel,
+        onKeyDown: (event) => {
+          if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+          const steps = { ArrowLeft: -1, ArrowUp: -1, ArrowRight: 1, ArrowDown: 1 };
+          const step = steps[event.key];
+          if (typeof step !== 'number') return;
+          const radios = Array.from(event.currentTarget.children);
+          const index = radios.indexOf(event.target);
+          if (index === -1) return;
+          event.preventDefault();
+          event.stopPropagation();
+          const next = radios[(index + step + radios.length) % radios.length];
+          next.focus();
+          next.click();
         },
-        h(
-          'div',
-          { className: 'dnt-group' },
-          h('h4', { className: 'dnt-group-title' }, t('config.groupDisplay')),
-          h(
-            'div',
-            { className: 'dnt-row-inline' },
-            h('span', { className: 'dnt-label' }, t('config.maxVisible')),
-            h(
-              'div',
-              { className: 'dnh-cfg-choices', role: 'radiogroup', 'aria-label': t('config.maxVisible') },
-              ...choices.map((value) =>
-                h(
-                  'button',
-                  {
-                    key: String(value),
-                    type: 'button',
-                    role: 'radio',
-                    'aria-checked': value === maxVisible,
-                    className: `dnh-choice${value === maxVisible ? ' dnh-choice-active' : ''}`,
-                    onClick: () => controller.setMaxVisible(value),
-                  },
-                  String(value),
-                ),
-              ),
-            ),
-          ),
-          h('p', { className: 'dnt-hint' }, t('config.hint')),
-          h(
-            'div',
-            { className: 'dnt-row-inline' },
-            h('span', { className: 'dnt-label' }, t('config.entryWidth')),
-            h(
-              'div',
-              { className: 'dnh-cfg-width' },
-              h('input', {
-                type: 'range',
-                min: MIN_ENTRY_WIDTH,
-                max: MAX_ENTRY_WIDTH,
-                step: WIDTH_STEP,
-                value: entryWidth,
-                'aria-label': t('config.entryWidth'),
-                onChange: (event) => controller.setEntryWidth(Number(event.target.value)),
-              }),
-              h('span', { className: 'dnh-cfg-value' }, t('config.widthValue').replace('{width}', String(entryWidth))),
-            ),
-          ),
-          h('p', { className: 'dnt-hint' }, t('config.widthHint')),
-        ),
-        h(
-          'div',
-          { className: 'dnt-group' },
-          h('h4', { className: 'dnt-group-title' }, t('config.groupShortcuts')),
-          h('p', { className: 'dnt-hint' }, t('config.shortcuts')),
-        ),
-        h(
-          'div',
-          { className: 'dnt-footer' },
-          h(
-            'button',
-            {
+      }, ...choices);
+
+      const widthLabel = t('config.entryWidth');
+      const widthValue = formatText(t, 'config.widthValue', { width: entryWidth });
+      const widthControl = h('div', { className: 'dnh-cfg-width' },
+        h('input', {
+          type: 'range',
+          min: MIN_ENTRY_WIDTH,
+          max: MAX_ENTRY_WIDTH,
+          step: WIDTH_STEP,
+          value: entryWidth,
+          'aria-label': widthLabel,
+          'aria-valuetext': widthValue,
+          onChange: (event) => controller.setEntryWidth(Number(event.target.value)),
+        }),
+        h('span', { className: 'dnh-cfg-value', 'aria-hidden': true }, widthValue),
+      );
+
+      return h('div', {
+        className: 'dnt-settings',
+        'data-dsh-nav-history-config': '',
+        'aria-label': t('config.title'),
+      },
+        settingsSection(h, 'display', t('config.groupDisplay'), null,
+          settingsField(h, 'maxVisible', visibleLabel, t('config.hint'), visibleControl),
+          settingsField(h, 'entryWidth', widthLabel,
+            formatText(t, 'config.widthHint', { min: MIN_ENTRY_WIDTH, max: MAX_ENTRY_WIDTH }), widthControl),
+          h('div', { className: 'dnt-actions' },
+            h('button', {
               type: 'button',
-              className: 'dnt-link',
+              className: 'dnt-button',
               onClick: () => {
                 controller.setMaxVisible(DEFAULT_VISIBLE);
                 controller.setEntryWidth(DEFAULT_ENTRY_WIDTH);
               },
-            },
-            t('config.reset'),
+            }, t('config.reset')),
           ),
+        ),
+        settingsSection(h, 'shortcuts', t('config.groupShortcuts'), props?.shortcutDisabledHint || t('config.messageHint'),
+          editor.row(COMMAND_IDS.back, t('back')),
+          editor.row(COMMAND_IDS.forward, t('forward')),
+          editor.row(COMMAND_IDS.prevMessage, t('prevMessage')),
+          editor.row(COMMAND_IDS.nextMessage, t('nextMessage')),
         ),
       );
     };
@@ -3212,7 +3873,7 @@ window.__ModuleLoader__.load({
    * off the strip renders nothing, but the slot stays registered so flipping the
    * switch back on restores it without a reload.
    */
-  function createNavBar(React, controller, fallbackT, gate) {
+  function createNavBar(React, controller, fallbackT, gate, preferences) {
     const h = React.createElement;
     const NavIcon = createNavIcon(React);
     // The ref callback is created once so React only calls it on mount/unmount;
@@ -3252,26 +3913,31 @@ window.__ModuleLoader__.load({
       const t = props && typeof props.t === 'function' ? props.t : fallbackT;
       const [enabled, setEnabled] = React.useState(() => (gate ? gate.enabled() : true));
       const [snapshot, setSnapshot] = React.useState(controller.getSnapshot());
+      const [, refreshShortcuts] = React.useState(0);
       React.useEffect(() => {
         let alive = true;
         const refresh = () => {
           if (alive) setSnapshot(controller.getSnapshot());
         };
         const off = controller.subscribe(refresh);
+        const offShortcuts = preferences?.subscribe(() => refreshShortcuts((version) => version + 1));
         const offGate = gate ? gate.subscribe(() => setEnabled(gate.enabled())) : null;
         refresh();
         return () => {
           alive = false;
           off();
+          offShortcuts?.();
           if (typeof offGate === 'function') offGate();
         };
       }, []);
 
       if (!enabled) return null;
 
-      const mac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/i.test(navigator.platform || '');
-      const backKey = mac ? '⌘[' : 'Alt+←';
-      const forwardKey = mac ? '⌘]' : 'Alt+→';
+      const buttonTitle = (action) => {
+        const entry = preferences?.entry(COMMAND_IDS[action]);
+        const keys = entry?.available && !entry.issue && !entry.conflicts?.length ? shortcutKeyText(entry) : '';
+        return keys ? `${t(action)} (${keys})` : t(action);
+      };
       const count = snapshot.length > 1
         ? t('count')
           .replace('{index}', String(snapshot.index + 1))
@@ -3285,7 +3951,7 @@ window.__ModuleLoader__.load({
             type: 'button',
             className: 'dnh-btn',
             disabled: !snapshot.canBack,
-            title: `${t('back')} (${backKey})`,
+            title: buttonTitle('back'),
             'aria-label': t('back'),
             onClick: () => controller.back(),
           },
@@ -3297,7 +3963,7 @@ window.__ModuleLoader__.load({
             type: 'button',
             className: 'dnh-btn',
             disabled: !snapshot.canForward,
-            title: `${t('forward')} (${forwardKey})`,
+            title: buttonTitle('forward'),
             'aria-label': t('forward'),
             onClick: () => controller.forward(),
           },
@@ -3401,150 +4067,204 @@ window.__ModuleLoader__.load({
   const MP_LEGACY_EFFORT_UP_ID = 'nav-history.effort.up';
   const MP_LEGACY_EFFORT_DOWN_ID = 'nav-history.effort.down';
 
-  /**
-   * Composer caret memory for menu interactions.
-   *
-   * Opening the model menu blurs the draft editor. Lexical restores its stored
-   * selection when the editor is focused again, but the stored selection can be
-   * stale or absent depending on when the editor last had focus. Track the native
-   * selection while it sits in a composer and re-apply that exact range after the
-   * keyboard is returned, so a menu pick resumes where the caret was left.
-   */
-  const COMPOSER_CARD = '[data-composer-card]';
-  const EDITOR = '[contenteditable="true"]';
+  // DSH keeps the draft element mounted while the Session bound to it changes.
+  const COMPOSER_EDITOR = '[data-composer-card] [data-composer-input][contenteditable="true"]';
+  const COMPOSER_SESSION = '[data-conversation-session]';
 
-  let saved = null;
-  let target = null;
-  let installed = false;
-
-  function documentOf() {
-    return typeof document === 'undefined' ? null : document;
+  function composerEditorOf(node) {
+    const element = node?.nodeType === 1 ? node : node?.parentElement;
+    return element?.closest?.(COMPOSER_EDITOR) ?? null;
   }
 
-  function windowOf() {
-    return typeof window === 'undefined' ? null : window;
+  function composerSessionOf(element) {
+    return element?.closest?.(COMPOSER_SESSION)?.getAttribute('data-conversation-session') ?? null;
   }
 
-  /** The composer editor element a node belongs to, or null outside composers. */
-  function editorOf(node) {
-    if (node === null || node === undefined) return null;
-    const element = node.nodeType === 1 ? node : node.parentElement;
-    if (!element || typeof element.closest !== 'function') return null;
-    let editor = null;
-    try {
-      editor = element.closest(EDITOR);
-    } catch (error) {
-      return null;
-    }
-    if (!editor || typeof editor.closest !== 'function') return null;
-    try {
-      return editor.closest(COMPOSER_CARD) === null ? null : editor;
-    } catch (error) {
-      return null;
-    }
+  function composerIsVisible(editor) {
+    if (editor.isConnected === false || editor.closest('[inert], [hidden], [aria-hidden="true"], [aria-disabled="true"]')) return false;
+    if (typeof editor.checkVisibility === 'function') return editor.checkVisibility({ visibilityProperty: true });
+    return typeof editor.getClientRects !== 'function' || editor.getClientRects().length > 0;
   }
 
-  function currentSelection() {
-    const view = windowOf();
-    if (!view || typeof view.getSelection !== 'function') return null;
-    let selection = null;
-    try {
-      selection = view.getSelection();
-    } catch (error) {
-      return null;
-    }
-    return selection && selection.rangeCount > 0 ? selection : null;
+  function composerSelection(doc) {
+    return doc.getSelection?.() ?? doc.defaultView?.getSelection?.() ?? null;
   }
 
-  function onSelectionChange() {
-    const selection = currentSelection();
-    if (selection === null) return;
-    let range = null;
+  /** Restore a valid selection in the focused editor, including backward selections. */
+  function restoreComposerSelection(doc, editor, memory) {
+    if (composerEditorOf(doc.activeElement) !== editor || composerSessionOf(editor) !== memory.sessionId) return;
+    const { anchorNode, anchorOffset, focusNode, focusOffset } = memory;
+    if (composerEditorOf(anchorNode) !== editor || composerEditorOf(focusNode) !== editor) return;
     try {
-      range = selection.getRangeAt(0);
-    } catch (error) {
-      return;
-    }
-    const editor = editorOf(range.startContainer);
-    if (editor === null || editor !== editorOf(range.endContainer)) return;
-    try {
-      saved = { editor, range: range.cloneRange() };
-    } catch (error) {
-      /* a detached range is simply not remembered */
-    }
-  }
-
-  /** Remember the composer caret while a selection moves through it. */
-  function installCaretTracking() {
-    if (installed) return () => {};
-    const document = documentOf();
-    if (document === null || typeof document.addEventListener !== 'function') return () => {};
-    installed = true;
-    document.addEventListener('selectionchange', onSelectionChange);
-    return () => {
-      installed = false;
-      saved = null;
-      target = null;
-      if (typeof document.removeEventListener !== 'function') return;
-      try {
-        document.removeEventListener('selectionchange', onSelectionChange);
-      } catch (error) {
-        /* ignore */
+      const selection = composerSelection(doc);
+      if (!selection || (selection.anchorNode === anchorNode && selection.anchorOffset === anchorOffset
+        && selection.focusNode === focusNode && selection.focusOffset === focusOffset)) return;
+      if (typeof selection.setBaseAndExtent === 'function') {
+        selection.setBaseAndExtent(anchorNode, anchorOffset, focusNode, focusOffset);
+      } else {
+        selection.collapse(anchorNode, anchorOffset);
+        selection.extend(focusNode, focusOffset);
       }
-    };
+    } catch {
+      // The editor can replace its text nodes between focus and selection restoration.
+    }
   }
 
-  /** Freeze the last remembered caret so focus changes cannot overwrite it. */
-  function freezeCaret() {
-    target = saved;
-  }
+  /** One focus operation for the basic command, model picks, and menu dismissal. */
+  function createComposerFocus(ctx) {
+    let selections = new WeakMap();
+    let tracking = null;
+    let disposed = false;
+    let revision = 0;
 
-  /** Re-apply the remembered caret when the saved editor currently holds focus. */
-  function restoreCaret() {
-    const frozen = target !== null ? target : saved;
-    if (frozen === null) return false;
-    const document = documentOf();
-    const view = windowOf();
-    if (document === null || view === null) return false;
-    const { editor, range } = frozen;
-    if (!editor || editor.isConnected === false) return false;
-    const active = document.activeElement;
-    const focused = active === editor
-      || (active !== null && active !== undefined
-        && typeof editor.contains === 'function' && editor.contains(active));
-    if (!focused) return false;
-    const selection = currentSelection();
-    if (selection === null) return false;
-    try {
-      selection.removeAllRanges();
-      selection.addRange(range);
+    function currentSession() {
+      const location = readLocation(ctx);
+      return location.panelId === null || location.panelId === 'conversation' ? location.sessionId : null;
+    }
+
+    function install() {
+      if (tracking) return () => {};
+      disposed = false;
+      const doc = globalThis.document;
+      const remember = () => {
+        try {
+          const selection = composerSelection(doc);
+          if (!selection?.rangeCount) return;
+          const { anchorNode, anchorOffset, focusNode, focusOffset } = selection;
+          const editor = composerEditorOf(anchorNode);
+          const sessionId = composerSessionOf(editor);
+          if (!sessionId || composerEditorOf(focusNode) !== editor || composerEditorOf(doc.activeElement) !== editor) return;
+          // A live Range moves into its parent when a Session replaces the draft.
+          // Keep the original endpoints so Lexical takes over after a remount.
+          selections.set(editor, { sessionId, anchorNode, anchorOffset, focusNode, focusOffset });
+        } catch {
+          // A detached selection has no editor to return to.
+        }
+      };
+      doc?.addEventListener?.('selectionchange', remember);
+      const stop = () => {
+        if (tracking !== stop) return;
+        doc?.removeEventListener?.('selectionchange', remember);
+        tracking = null;
+        selections = new WeakMap();
+        disposed = true;
+        ++revision;
+      };
+      tracking = stop;
+      return stop;
+    }
+
+    /** A supplied id pins an asynchronous return to the Session that opened the menu. */
+    function focus(expectedSessionId) {
+      const sessionId = currentSession();
+      const doc = globalThis.document;
+      if (disposed || !doc || !sessionId || (expectedSessionId !== undefined && expectedSessionId !== sessionId)) return false;
+      const request = ++revision;
+      // SessionInput.focus() returns void even when its editor is unmounted. In a
+      // browser verify the rendered owner and effect, including in split views.
+      const canInspectFocus = 'activeElement' in doc && typeof doc.querySelectorAll === 'function';
+      let editors = [];
+      if (canInspectFocus) {
+        editors = Array.from(doc.querySelectorAll(COMPOSER_EDITOR)).filter((editor) =>
+          composerSessionOf(editor) === sessionId && composerIsVisible(editor));
+        if (!editors.length) return false;
+        if (editors.includes(composerEditorOf(doc.activeElement))) return true;
+      }
+
+      const remembered = new Map(editors.map((editor) => [editor, selections.get(editor)]));
+      let requested = false;
+      try {
+        const sessions = ctx.sessions ?? ctx.get?.('sessions');
+        const scope = sessions?.scope?.(sessionId);
+        const input = scope?.get?.('conversation')?.input?.for?.(scope);
+        if (typeof input?.focus === 'function') {
+          input.focus();
+          requested = true;
+        }
+      } catch {
+        // The scoped service may have disappeared. Only its own visible editor is a fallback.
+      }
+      if (!canInspectFocus) return requested;
+      let editor = composerEditorOf(doc.activeElement);
+      if (!editors.includes(editor) && editors.length === 1 && currentSession() === sessionId) {
+        try {
+          editors[0].focus({ preventScroll: true });
+        } catch {
+          return false;
+        }
+        editor = composerEditorOf(doc.activeElement);
+      }
+      if (!editors.includes(editor) || composerSessionOf(editor) !== sessionId || currentSession() !== sessionId) return false;
+      const memory = remembered.get(editor);
+      if (memory?.sessionId === sessionId) {
+        restoreComposerSelection(doc, editor, memory);
+        // Lexical commits its focus selection in a microtask. Finish before the
+        // next user gesture, and let a newer focus request or disposal win.
+        queueMicrotask(() => {
+          if (request === revision && currentSession() === sessionId) restoreComposerSelection(doc, editor, memory);
+        });
+      }
       return true;
-    } catch (error) {
-      return false;
     }
+
+    return { install, focus };
   }
 
-  /**
-   * Focus the session composer and re-apply its remembered caret. Lexical may
-   * settle its own selection asynchronously after focus, so retry once on the
-   * next tick; the retry is harmless when the caret already matches.
-   * @returns whether the composer was focused.
-   */
-  function returnToComposer(controller) {
-    if (!controller || typeof controller.focusComposer !== 'function') return false;
-    freezeCaret();
-    let focused = false;
-    try {
-      focused = controller.focusComposer() === true;
-    } catch (error) {
-      focused = false;
+  /** These commands belong to the whole bundle and stay registered across tool toggles. */
+  function registerBasicShortcuts(ctx, composer, t, preferences) {
+    const shortcuts = ctx.shortcuts;
+    if (!shortcuts || typeof shortcuts.register !== 'function') return () => {};
+
+    const previous = { code: 'ArrowUp', modifiers: ['control'] };
+    const next = { code: 'ArrowDown', modifiers: ['control'] };
+    const focus = { code: 'KeyI', modifiers: ['alt'] };
+    // Web reserves all three defaults. Linux Desktop also reserves the arrows.
+    // An omitted profile stays unbound in DSH and uses the local preference there.
+    const commands = [
+      {
+        key: 'prevSession',
+        aliases: ['previous session', 'prev session', '上一条会话', '上一个会话', '工作区上一个会话'],
+        defaults: { 'desktop:windows': previous, 'desktop:macos': previous },
+        run: () => navigateWorkspaceSession(ctx, -1),
+      },
+      {
+        key: 'nextSession',
+        aliases: ['next session', '下一条会话', '下一个会话', '工作区下一个会话'],
+        defaults: { 'desktop:windows': next, 'desktop:macos': next },
+        run: () => navigateWorkspaceSession(ctx, 1),
+      },
+      {
+        key: 'focusInput',
+        aliases: ['focus input', 'focus composer', 'focus draft', '聚焦输入框', '会话输入框'],
+        defaults: { 'desktop:windows': focus, 'desktop:macos': focus, 'desktop:linux': focus },
+        run: () => composer.focus(),
+      },
+    ];
+    const actions = {};
+    const disposers = [];
+    for (const command of commands) {
+      const id = COMMAND_IDS[command.key];
+      try {
+        disposers.push(registerPluginShortcut(shortcuts, {
+          id,
+          label: () => `${LABEL_PREFIX}${t(command.key)}`,
+          aliases: command.aliases,
+          defaults: command.defaults,
+          regions: ['page', 'editable'],
+          modals: [],
+          resolve: (context) => shortcutContextAllowsNavigation(preferences, context)
+            ? { status: 'handled', run: command.run }
+            : { status: 'pass' },
+        }));
+        actions[id] = command.run;
+      } catch (error) {
+        console.warn(`[nav-history] basic shortcut ${id} registration failed:`, error);
+      }
     }
-    if (!focused) return false;
-    restoreCaret();
-    if (typeof setTimeout === 'function') {
-      setTimeout(() => { restoreCaret(); }, 0);
-    }
-    return true;
+    disposers.push(installLocalShortcutKeys(preferences, actions));
+    return () => {
+      for (const dispose of disposers.splice(0).reverse()) dispose();
+    };
   }
 
   /**
@@ -3554,38 +4274,31 @@ window.__ModuleLoader__.load({
    */
   const mpZh = {
     'presets.title': '常用模型配置',
+    'presets.numberHint': '按 1–9 切换到对应配置',
     'presets.empty': '还没有常用模型配置',
     'presets.save': '保存当前设置为常用模型配置',
     'presets.savedAs': '已保存为 {slot}',
+    'presets.slotNumber': '槽位 {slot}',
     'presets.defaultEffort': '默认',
     'presets.remember': '切换模型时恢复各自档位',
 
     'config.title': '常用模型配置',
-    'config.groupSlots': '槽位',
-    'config.groupBehavior': '行为',
-    'config.none': '暂无配置。先选好模型和档位，再在输入框的模型菜单里点「保存当前设置为常用配置」。',
+    'config.groupSlots': '配置槽位',
+    'config.groupBehavior': '常规',
+    'config.none': '暂无配置。可在这里添加模型和思考档位，也可在输入框的模型菜单中保存当前配置。',
+    'config.noneLocal': '暂无配置。可在这里添加模型和思考档位。',
+    'config.slotHint': '为槽位设置全局快捷键，可直接切换到对应的模型和思考档位。',
+    'config.groupShortcuts': '快捷键',
+    'config.globalShortcutsHint': '以下三个全局快捷键可打开模型菜单或调整当前模型的思考档位。',
     'config.clear': '清空全部配置',
-    'config.clearConfirm': '再点一次确认清空',
+    'config.clearConfirm': '再点一次清空全部配置',
     'config.delete': '删除',
-    'config.remember': '切换模型时恢复该模型上次的档位',
-    'config.rememberHint': '开启后，从一个模型切回来会恢复你上次为该模型显式选择的档位；关闭则一律使用模型的默认档位（DSH 原生行为）。',
+    'config.remember': '恢复模型上次的思考档位',
+    'config.rememberHint': '切回模型时使用上次为它手动选择的档位。关闭后，DSH 使用该模型的默认档位。',
     'config.toast': '快捷键切换后显示提示',
-    'config.shortcutsHint': '每行可以单独录制快捷键（默认未绑定，可不配；菜单里可用 Alt+M + 数字选择），✕ 清除、↺ 跟随槽位（使用该槽位号的组合键）；拖动排序时自定义绑定随槽位移动，跟随槽位的绑定改为新槽位号；也能在「设置 → 通用 → 快捷键」里搜索 Nav History 统一修改。',
-    'config.dragHint': '拖动排序',
-    'config.shortcutRecord': '点击修改快捷键',
-    'config.recording': '按下快捷键…',
-    'config.recordingHint': '按 Esc 取消',
-    'config.unbound': '未绑定',
-    'config.clearShortcut': '清除快捷键',
-    'config.followSlot': '跟随槽位（使用该槽位号的组合键）',
-    'config.needModifier': '需要至少一个修饰键（Ctrl / Alt / Shift）',
-    'config.shortcutUnavailable': '这个组合不可用',
-    'config.shortcutConflict': '与 {names} 冲突',
-    'config.shortcutFailed': '快捷键保存失败，请重试',
-    'config.issue.reserved': '这个组合被系统保留',
-    'config.issue.unsupported-browser': '浏览器不支持这个组合',
-    'config.issue.modifier-required': '需要至少一个修饰键',
-    'config.issue.unsupported-key': '这个键不支持组合',
+    'config.shortcutsHint': '槽位默认没有全局快捷键。拖动手柄或聚焦后按 ↑/↓ 排序，自定义快捷键随配置移动。点 # 可绑定槽位编号，排序时数字会随位置更新。',
+    'config.dragHint': '拖动或按上下方向键调整顺序',
+    'config.followSlot': '绑定槽位编号',
     'config.addSlot': '添加槽位',
     'config.addFull': '槽位已满（最多 9 个）',
     'config.addHint': '从模型目录里选一个模型和思考档位',
@@ -3593,7 +4306,8 @@ window.__ModuleLoader__.load({
     'config.addEffort': '思考档位',
     'config.addConfirm': '添加',
     'config.addCancel': '取消',
-    'config.addNoSession': '读不到模型目录：先打开一个会话，或直接用当前模型添加',
+    'config.addNoSession': '请先打开会话，再选择模型和档位。',
+    'config.noModels': '模型目录中暂无可选模型。',
     'config.addCurrent': '用当前模型添加',
     'config.addEmpty': '模型目录加载中…',
     'config.addNoModel': '请先选择一个模型',
@@ -3628,38 +4342,31 @@ window.__ModuleLoader__.load({
 
   const mpEn = {
     'presets.title': 'Model presets',
+    'presets.numberHint': 'Press 1–9 to select a preset',
     'presets.empty': 'No model presets yet',
     'presets.save': 'Save current settings as a model preset',
     'presets.savedAs': 'Saved as {slot}',
+    'presets.slotNumber': 'Slot {slot}',
     'presets.defaultEffort': 'Default',
     'presets.remember': 'Restore each model\'s effort',
 
     'config.title': 'Model presets',
-    'config.groupSlots': 'Slots',
-    'config.groupBehavior': 'Behaviour',
-    'config.none': 'No presets yet. Pick a model and effort, then choose "Save current settings as a preset" in the composer model menu.',
+    'config.groupSlots': 'Preset slots',
+    'config.groupBehavior': 'General',
+    'config.none': 'No presets yet. Add a model and effort here, or save your current settings from the composer model menu.',
+    'config.noneLocal': 'No presets yet. Add a model and effort here.',
+    'config.slotHint': 'Set a global shortcut on a slot to switch directly to its model and thinking effort.',
+    'config.groupShortcuts': 'Shortcuts',
+    'config.globalShortcutsHint': 'These global shortcuts open the model menu or adjust the current model’s thinking effort.',
     'config.clear': 'Clear all presets',
-    'config.clearConfirm': 'Click again to clear',
+    'config.clearConfirm': 'Click again to clear all presets',
     'config.delete': 'Delete',
-    'config.remember': 'Restore the last effort of each model when switching',
-    'config.rememberHint': 'When on, switching back to a model restores the effort you explicitly chose for it last time. When off, every switch uses the model default (native DSH behaviour).',
-    'config.toast': 'Show a toast after a shortcut switch',
-    'config.shortcutsHint': 'Record per-slot shortcuts right here (unbound by default; Alt+M plus a digit picks them from the menu); ✕ clears one, ↺ follows the slot number. Reordering carries custom bindings with the slot and re-resolves follow bindings to the new number. Search "Nav History" in Settings → General → Shortcuts to edit them all in one place.',
-    'config.dragHint': 'Drag to reorder',
-    'config.shortcutRecord': 'Change shortcut',
-    'config.recording': 'Press a shortcut…',
-    'config.recordingHint': 'Press Esc to cancel',
-    'config.unbound': 'Unbound',
-    'config.clearShortcut': 'Clear shortcut',
-    'config.followSlot': 'Follow the slot number',
-    'config.needModifier': 'Hold at least one modifier (Ctrl / Alt / Shift)',
-    'config.shortcutUnavailable': 'That combination is not available',
-    'config.shortcutConflict': 'Conflicts with {names}',
-    'config.shortcutFailed': 'Saving the shortcut failed — try again',
-    'config.issue.reserved': 'That combination is reserved by the system',
-    'config.issue.unsupported-browser': 'The browser does not deliver that combination',
-    'config.issue.modifier-required': 'At least one modifier is required',
-    'config.issue.unsupported-key': 'That key cannot be combined',
+    'config.remember': 'Restore each model’s last thinking effort',
+    'config.rememberHint': 'Switching back restores the effort you last chose for that model. When this is off, DSH uses the model default.',
+    'config.toast': 'Show a notification when switching by shortcut',
+    'config.shortcutsHint': 'Slots start without a global shortcut. Drag a handle or focus it and press ↑/↓ to reorder. Custom shortcuts move with their presets. Select # to bind the slot number so the key changes with its position.',
+    'config.dragHint': 'Drag or press Up or Down to reorder',
+    'config.followSlot': 'Bind the slot number',
     'config.addSlot': 'Add slot',
     'config.addFull': 'All nine slots are full',
     'config.addHint': 'Pick a model and thinking effort from the catalog',
@@ -3667,7 +4374,8 @@ window.__ModuleLoader__.load({
     'config.addEffort': 'Thinking effort',
     'config.addConfirm': 'Add',
     'config.addCancel': 'Cancel',
-    'config.addNoSession': 'The model catalog is unavailable — open a session first, or add the current model',
+    'config.addNoSession': 'Open a session to choose a model and thinking effort.',
+    'config.noModels': 'No models are available in the catalog.',
     'config.addCurrent': 'Add current model',
     'config.addEmpty': 'Loading the model catalog…',
     'config.addNoModel': 'Pick a model first',
@@ -3859,281 +4567,146 @@ window.__ModuleLoader__.load({
       text-overflow: ellipsis;
       pointer-events: none;
     }
-    .dmp-hint {
-      margin: 0;
-      font-size: 12px;
-      line-height: 1.6;
-      color: var(--dsw-alias-label-secondary);
-    }
-    .dmp-hint {
-      opacity: 0.85;
-    }
+
     .dmp-cfg-list {
-      display: flex;
-      flex-direction: column;
-      gap: 4px;
+      margin: 0;
+      padding: 0;
+      list-style: none;
     }
     .dmp-cfg-item {
-      display: flex;
+      display: grid;
+      grid-template-columns: auto auto minmax(0, 1fr) minmax(0, auto) auto;
       align-items: center;
-      gap: 8px;
-      row-gap: 6px;
-      flex-wrap: wrap;
-      padding: 4px 2px;
+      gap: 6px 8px;
+      padding-block: 7px;
     }
-    .dmp-cfg-name {
-      flex: 1 1 220px;
-      min-width: 120px;
-      overflow: hidden;
-      text-overflow: ellipsis;
-      white-space: nowrap;
-      font-size: 12.5px;
-      color: var(--dsw-alias-label-primary);
+    .dmp-cfg-item + .dmp-cfg-item { border-top: 1px solid var(--dsw-alias-border-l1); }
+    .dmp-cfg-name, .dmp-add-title {
+      font-size: 13px;
+      line-height: 20px;
+      font-weight: 500;
+      overflow-wrap: anywhere;
     }
-    .dmp-link {
-      appearance: none;
-      padding: 2px 6px;
-      border: 0;
-      border-radius: 6px;
-      background: transparent;
-      color: var(--dsw-alias-label-secondary);
-      font: inherit;
-      font-size: 12px;
-      cursor: pointer;
-    }
-    .dmp-link:hover {
-      background: var(--dsw-alias-interactive-bg-hover);
-      color: var(--dsw-alias-label-primary);
-    }
-    .dmp-link:focus-visible {
-      outline: 2px solid var(--dsw-alias-brand-primary);
-      outline-offset: 1px;
-    }
-    .dmp-cfg-row {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 12px;
-      flex-wrap: wrap;
-    }
-    .dmp-cfg-label {
-      font-size: 12.5px;
-      color: var(--dsw-alias-label-primary);
-    }
-    /* Per-slot shortcut chip and its clear / reset / reorder controls. */
+    .dmp-add-title { margin: 0; }
     .dmp-shortcut {
-      display: inline-flex;
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: flex-end;
       align-items: center;
-      gap: 4px;
-      flex: 0 0 auto;
+      gap: 2px;
+      min-width: 0;
     }
-    .dmp-key {
-      appearance: none;
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      min-height: 24px;
-      padding: 0 8px;
-      border: 1px solid var(--dsw-alias-border-l1);
-      border-radius: 6px;
-      background: var(--dsw-alias-bg-base);
-      color: var(--dsw-alias-label-secondary);
-      font: inherit;
-      font-size: 11.5px;
-      line-height: 1;
-      white-space: nowrap;
-      cursor: pointer;
-    }
-    .dmp-key:hover {
-      background: var(--dsw-alias-bg-layer-2);
-      color: var(--dsw-alias-label-primary);
-    }
-    .dmp-key-recording {
-      border-color: var(--dsw-alias-brand-primary);
-      color: var(--dsw-alias-label-primary);
-    }
-    .dmp-icon-btn {
-      appearance: none;
-      width: 22px;
-      height: 22px;
-      padding: 0;
-      border: 0;
-      border-radius: 6px;
-      background: transparent;
-      color: var(--dsw-alias-label-tertiary);
-      font: inherit;
-      font-size: 12px;
-      line-height: 1;
-      cursor: pointer;
-    }
-    .dmp-icon-btn:hover:not(:disabled) {
-      background: var(--dsw-alias-bg-layer-2);
-      color: var(--dsw-alias-label-primary);
-    }
-    .dmp-icon-btn:disabled {
-      opacity: 0.35;
-      cursor: default;
-    }
-    .dmp-key:focus-visible,
-    .dmp-icon-btn:focus-visible {
-      outline: 2px solid var(--dsw-alias-brand-primary);
-      outline-offset: 1px;
-    }
+    .dmp-cfg-item .dnt-error { grid-column: 3 / -1; overflow-wrap: anywhere; }
     .dmp-grip {
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      width: 14px;
-      height: 22px;
-      flex: 0 0 auto;
+      display: grid;
+      place-items: center;
+      width: 20px;
+      height: 28px;
       color: var(--dsw-alias-label-tertiary);
-      font-size: 10px;
-      letter-spacing: -2px;
-      line-height: 1;
       cursor: grab;
       user-select: none;
     }
-    .dmp-grip:active {
-      cursor: grabbing;
-    }
-    .dmp-cfg-item-dragging {
-      opacity: 0.45;
-    }
+    .dmp-grip:active { cursor: grabbing; }
+    .dmp-cfg-item-dragging { opacity: 0.45; }
     .dmp-cfg-item-dragover {
-      border-radius: 8px;
-      outline: 2px dashed var(--dsw-alias-brand-primary);
-      outline-offset: 2px;
-    }
-    .dmp-error {
-      margin: 0;
-      padding: 2px 2px 0;
-      font-size: 11.5px;
-      line-height: 1.5;
-      color: var(--dsw-alias-label-error, #d9534f);
-    }
-    /* Inline add-slot form on the tool settings page. */
-    .dmp-add {
-      display: flex;
-      align-items: center;
-      gap: 8px;
-      flex-wrap: wrap;
-      padding-top: 8px;
-    }
-    .dmp-add-hint {
-      font-size: 11.5px;
-      line-height: 1.5;
-      color: var(--dsw-alias-label-tertiary);
-    }
-    /* Searchable model picker inside the add-slot form. */
-    .dmp-picker {
-      display: flex;
-      flex: 1 1 240px;
-      flex-direction: column;
-      gap: 4px;
-      min-width: 180px;
-      max-width: 320px;
-      padding: 6px;
-      border: 1px solid var(--dsw-alias-border-l1);
-      border-radius: 8px;
-      background: var(--dsw-alias-bg-base);
-    }
-    .dmp-picker-search {
-      width: 100%;
-      box-sizing: border-box;
-      padding: 4px 8px;
-      border: 1px solid var(--dsw-alias-border-l1);
       border-radius: 6px;
+      outline: 2px dashed var(--dsw-alias-brand-primary);
+    }
+    .dmp-cfg-list ~ .dmp-slot-actions {
+      padding-top: 12px;
+      border-top: 1px solid var(--dsw-alias-border-l1);
+    }
+    .dmp-slot-actions .dnt-danger { margin-inline-start: auto; }
+
+    .dmp-add-form, .dmp-add-fields, .dmp-picker, .dmp-picker-group {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr);
+    }
+    .dmp-add-form, .dmp-add-fields { gap: 12px; }
+    .dmp-add-fields {
+      grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+      align-items: start;
+    }
+    .dmp-add-fields .dnt-field {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr);
+      gap: 4px;
+      padding: 0;
+      border: 0;
+    }
+    .dmp-select {
+      min-width: 0;
+      width: 100%;
+      min-height: 32px;
+      padding: 4px 8px;
+      border: 1px solid var(--dsw-alias-border-l2);
+      border-radius: 7px;
       background: var(--dsw-alias-bg-base);
       color: var(--dsw-alias-label-primary);
       font: inherit;
-      font-size: 12.5px;
+      font-size: 13px;
+      line-height: 20px;
     }
     .dmp-picker-trigger {
-      text-align: left;
-      cursor: pointer;
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto;
+      align-items: center;
+      gap: 8px;
+      text-align: start;
+      overflow-wrap: anywhere;
     }
-    .dmp-picker-search:focus-visible,
-    .dmp-picker-trigger:focus-visible {
-      outline: 2px solid var(--dsw-alias-brand-primary);
-      outline-offset: 1px;
+    .dmp-picker-trigger::after {
+      content: '';
+      width: 6px;
+      height: 6px;
+      margin-inline: 2px;
+      border: solid var(--dsw-alias-label-tertiary);
+      border-width: 0 1.5px 1.5px 0;
+      transform: rotate(45deg);
     }
+    .dmp-picker { width: 100%; gap: 4px; }
     .dmp-picker-list {
-      display: flex;
-      flex-direction: column;
-      gap: 1px;
-      max-height: 220px;
+      max-height: 14rem;
       overflow-y: auto;
+      padding: 4px;
+      border: 1px solid var(--dsw-alias-border-l2);
+      border-radius: 7px;
+      background: var(--dsw-alias-bg-base);
     }
-    .dmp-picker-group {
-      padding: 6px 6px 2px;
-      font-size: 11px;
-      line-height: 1.4;
-      color: var(--dsw-alias-label-tertiary);
-    }
+    .dmp-picker-list:empty { padding: 0; border: 0; }
+    .dmp-provider, .dmp-picker-item { padding: 4px 6px; overflow-wrap: anywhere; }
+    .dmp-provider { color: var(--dsw-alias-label-tertiary); font-size: 12px; }
     .dmp-picker-item {
-      appearance: none;
-      padding: 4px 6px;
+      position: relative;
+      padding-inline-end: 24px;
       border: 0;
-      border-radius: 6px;
+      border-radius: 5px;
       background: transparent;
       color: var(--dsw-alias-label-primary);
       font: inherit;
-      font-size: 12.5px;
+      font-size: 13px;
       line-height: 1.5;
-      text-align: left;
-      cursor: pointer;
+      text-align: start;
     }
-    .dmp-picker-item:hover,
-    .dmp-picker-item-active {
-      background: var(--dsw-alias-bg-layer-2);
+    .dmp-picker-item-active, .dmp-picker-item:hover { background: var(--dsw-alias-interactive-bg-hover); }
+    .dmp-picker-item[aria-selected='true']::after {
+      content: '';
+      position: absolute;
+      inset-inline-end: 10px;
+      top: 50%;
+      width: 5px;
+      height: 10px;
+      border: solid currentColor;
+      border-width: 0 1.5px 1.5px 0;
+      transform: translateY(-60%) rotate(45deg);
     }
-    .dmp-picker-item-selected {
-      color: var(--dsw-alias-brand-primary);
-    }
-    .dmp-picker-empty {
-      margin: 0;
-      padding: 6px;
-      font-size: 12px;
-      color: var(--dsw-alias-label-tertiary);
-    }
-    .dmp-select {
-      flex: 0 1 190px;
-      min-width: 130px;
-      max-width: 240px;
-      padding: 4px 8px;
-      border: 1px solid var(--dsw-alias-border-l1);
-      border-radius: 6px;
-      background: var(--dsw-alias-bg-base);
-      color: var(--dsw-alias-label-primary);
-      font: inherit;
-      font-size: 12.5px;
-    }
-    .dmp-select:focus-visible {
-      outline: 2px solid var(--dsw-alias-brand-primary);
-      outline-offset: 1px;
-    }
-    .dmp-primary {
-      appearance: none;
-      padding: 4px 10px;
-      border: 1px solid var(--dsw-alias-border-l1);
-      border-radius: 6px;
-      background: var(--dsw-alias-bg-layer-2);
-      color: var(--dsw-alias-label-primary);
-      font: inherit;
-      font-size: 12px;
-      line-height: 1.4;
-      cursor: pointer;
-    }
-    .dmp-primary:hover:not(:disabled) {
-      background: var(--dsw-alias-bg-layer-3, var(--dsw-alias-bg-layer-2));
-    }
-    .dmp-primary:disabled {
-      opacity: 0.45;
-      cursor: default;
-    }
-    .dmp-primary:focus-visible {
-      outline: 2px solid var(--dsw-alias-brand-primary);
-      outline-offset: 1px;
+
+    @container dnt-toolset (max-width: 520px) {
+      .dmp-cfg-item { grid-template-columns: auto auto minmax(0, 1fr) auto; }
+      .dmp-cfg-name { grid-column: 3 / -1; }
+      .dmp-shortcut { grid-column: 3; justify-content: flex-start; }
+      .dmp-delete { grid-column: 4; justify-self: end; }
+      .dmp-add-fields { grid-template-columns: minmax(0, 1fr); }
     }
   `;
 
@@ -4508,10 +5081,13 @@ window.__ModuleLoader__.load({
 
 
 
+
+
   /** Build the controller once per plugin instance. */
   function createPresetController(options) {
     const ctx = options.ctx;
     const t = options.t;
+    const composer = options.composer ?? createComposerFocus(ctx);
     /** Tool on/off switch owned by the toolset card; disabled means "hands off". */
     const isEnabled = typeof options.isEnabled === 'function' ? options.isEnabled : () => true;
 
@@ -4822,8 +5398,7 @@ window.__ModuleLoader__.load({
      * Select one complete model route; `describe` builds the confirmation toast.
      * @returns whether the host accepted the selection.
      */
-    async function applySelection(selection, describe) {
-      const sessionId = currentSessionId();
+    async function applySelection(sessionId, selection, describe) {
       if (!sessionId) {
         notify(format('toast.noSession'));
         return false;
@@ -4877,8 +5452,10 @@ window.__ModuleLoader__.load({
         return false;
       }
 
-      lastRoute = route;
-      lastEffort = effort === undefined ? null : effort;
+      if (sessionId === activeSession) {
+        lastRoute = route;
+        lastEffort = effort === undefined ? null : effort;
+      }
       if (state.rememberEffort) {
         const next = effort === undefined ? null : effort;
         if (state.memory[route] !== next) {
@@ -4915,6 +5492,7 @@ window.__ModuleLoader__.load({
         ? (info) => format('toast.preset', { slot: badge, label, effort: info.effortName })
         : null;
       return applySelection(
+        opts.sessionId === undefined ? currentSessionId() : opts.sessionId,
         { provider: preset.provider, model: preset.model, effort: preset.effort },
         describe,
       );
@@ -4957,6 +5535,7 @@ window.__ModuleLoader__.load({
         return false;
       }
       return applySelection(
+        sessionId,
         { provider: current.provider, model: current.model, effort: step.id },
         state.showToast ? (info) => format('toast.effort', { effort: info.effortName }) : null,
       );
@@ -5102,12 +5681,14 @@ window.__ModuleLoader__.load({
       return swapSlotsWithShortcuts(Number(slot), target);
     }
 
-    /** Bindings compare by code plus modifier set, regardless of order. */
+    /** Compare the physical key or key pair and the complete modifier set. */
     function sameShortcutBinding(left, right) {
       const leftBinding = left === undefined ? null : left;
       const rightBinding = right === undefined ? null : right;
       if (leftBinding === null || rightBinding === null) return leftBinding === rightBinding;
-      if (leftBinding.code !== rightBinding.code) return false;
+      const sameKeys = (leftBinding.code === rightBinding.code && leftBinding.secondCode === rightBinding.secondCode)
+        || (leftBinding.code === rightBinding.secondCode && leftBinding.secondCode === rightBinding.code);
+      if (!sameKeys) return false;
       const leftModifiers = Array.isArray(leftBinding.modifiers) ? leftBinding.modifiers : [];
       const rightModifiers = Array.isArray(rightBinding.modifiers) ? rightBinding.modifiers : [];
       return leftModifiers.length === rightModifiers.length
@@ -5263,43 +5844,9 @@ window.__ModuleLoader__.load({
       return setSlotShortcut(slot, binding);
     }
 
-    /**
-     * Return the keyboard to the session composer. The composer restores its last
-     * caret, so a menu pick that took focus leaves the caret where the user had
-     * it instead of parking it on the model trigger.
-     * @returns whether a session composer was reached.
-     */
-    function focusComposer() {
-      const sessionId = currentSessionId();
-      const sessions = service('sessions');
-      if (!sessionId || !sessions || typeof sessions.scope !== 'function') return false;
-      let actx = null;
-      try {
-        actx = sessions.scope(sessionId);
-      } catch (error) {
-        actx = null;
-      }
-      if (!actx || typeof actx.get !== 'function') return false;
-      try {
-        const conversation = actx.get('conversation');
-        const input = conversation && conversation.input;
-        if (!input || typeof input.for !== 'function') return false;
-        input.for(actx).focus();
-        return true;
-      } catch (error) {
-        return false;
-      }
-    }
-
     /** Validate a candidate physical binding through the host (issues/conflicts). */
-    function describeShortcut(binding) {
-      const shortcuts = shortcutsService();
-      if (!shortcuts || typeof shortcuts.describeBinding !== 'function') return null;
-      try {
-        return shortcuts.describeBinding(binding);
-      } catch (error) {
-        return null;
-      }
+    function describeShortcut(binding, commandId) {
+      return describeShortcutEdit(shortcutsService(), binding, commandId);
     }
 
     async function editSlotShortcut(edit) {
@@ -5397,7 +5944,7 @@ window.__ModuleLoader__.load({
       describeShortcut,
       slotChord,
       followSlotShortcut,
-      focusComposer,
+      focusComposer: composer.focus,
       setSlotShortcut,
       clearSlotShortcut,
       resetSlotShortcut,
@@ -5417,6 +5964,8 @@ window.__ModuleLoader__.load({
    * step with the controller, so an empty slot never shows a shortcut row and a
    * removed slot disappears from Settings → Shortcuts immediately.
    */
+
+
 
 
 
@@ -5446,7 +5995,6 @@ window.__ModuleLoader__.load({
    * `[data-slot="<key>"]` wrapper around every slot render site; the trigger is
    * the menu button inside the `conversation.input.model` slot.
    */
-  const MODEL_TRIGGER_SELECTOR = '[data-slot="conversation.input.model"] button[aria-haspopup="menu"]';
   const PRESET_MENU_SELECTOR = '[data-dsh-nav-history="model-presets-menu"]';
 
   /** The visible model-menu section while it is open, or null when it is not mounted. */
@@ -5485,27 +6033,15 @@ window.__ModuleLoader__.load({
     if (row === null || typeof row.focus !== 'function') return false;
     try {
       row.focus();
-      verifyPresetRowFocus(doc, row);
+      // Let this mount's layout effects settle before the next user input.
+      const menu = section.closest?.('[role="menu"]');
+      if (menu?.contains) queueMicrotask(() => {
+        if (row.isConnected && doc.activeElement !== row && menu.contains(doc.activeElement)) row.focus();
+      });
       return true;
     } catch (error) {
       return false;
     }
-  }
-
-  /** DSH may focus a menu cell in its own layout effect right after opening. */
-  function verifyPresetRowFocus(doc, row) {
-    if (!doc || typeof doc.activeElement === 'undefined' || typeof setTimeout !== 'function') return;
-    const focusRow = () => {
-      try {
-        if (!row || row.isConnected === false) return;
-        if (doc.activeElement !== row && typeof row.focus === 'function') row.focus();
-      } catch (error) {
-        /* ignore */
-      }
-    };
-    setTimeout(focusRow, 0);
-    setTimeout(focusRow, 50);
-    setTimeout(focusRow, 150);
   }
 
   /** Retry the initial row focus until the portaled section has mounted. */
@@ -5520,10 +6056,22 @@ window.__ModuleLoader__.load({
     attempt(4);
   }
 
+  /** Capture the portaled menu's owner before the host unmounts it. */
+  function presetMenuSession(section, controller) {
+    return section?.getAttribute?.('data-preset-session') || controller.currentSessionId?.();
+  }
+
+  function focusAfterPresetMenuCloses(controller, sessionId) {
+    if (!sessionId) return;
+    setTimeout(() => { controller.focusComposer?.(sessionId); }, 0);
+  }
+
   /** Click the visible native model trigger, then park the keyboard on the active preset. */
   function openModelMenu(controller, t) {
     const doc = typeof document === 'undefined' ? null : document;
-    const trigger = findModelTrigger(doc);
+    const section = presetMenuSection(doc);
+    const sessionId = presetMenuSession(section, controller);
+    const trigger = findModelTrigger(doc, sessionId);
     if (trigger === null) {
       if (controller && typeof controller.notifyUser === 'function') {
         controller.notifyUser(t('toast.noComposer'));
@@ -5537,7 +6085,7 @@ window.__ModuleLoader__.load({
     } catch (error) {
       wasOpen = false;
     }
-    if (!wasOpen) wasOpen = presetMenuSection(doc) !== null;
+    if (!wasOpen) wasOpen = section !== null;
     try {
       trigger.click();
     } catch (error) {
@@ -5546,33 +6094,24 @@ window.__ModuleLoader__.load({
     }
     if (wasOpen) {
       /* The same shortcut closes an open menu: return the keyboard to the draft. */
-      if (typeof setTimeout === 'function') {
-        setTimeout(() => { returnToComposer(controller); }, 0);
-      }
+      focusAfterPresetMenuCloses(controller, sessionId);
       return;
     }
     scheduleFocusPresetRow(doc);
   }
 
   /** The first visible trigger of the active composer, or null when there is none. */
-  function findModelTrigger(doc) {
-    if (doc === null || typeof doc.querySelectorAll !== 'function') return null;
-    let fallback = null;
-    try {
-      const anchors = doc.querySelectorAll('[data-slot="conversation.input.model"]');
-      for (const anchor of anchors) {
-        if (anchor === null || typeof anchor.querySelectorAll !== 'function') continue;
-        for (const candidate of anchor.querySelectorAll('button[aria-haspopup="menu"]')) {
-          if (candidate === null || typeof candidate.click !== 'function') continue;
-          if (fallback === null) fallback = candidate;
-          const rects = typeof candidate.getClientRects === 'function' ? candidate.getClientRects() : null;
-          if (rects === null || rects.length > 0) return candidate;
-        }
+  function findModelTrigger(doc, sessionId) {
+    if (!doc || sessionId === null || typeof doc.querySelectorAll !== 'function') return null;
+    const anchors = doc.querySelectorAll('[data-slot="conversation.input.model"]');
+    for (const anchor of anchors) {
+      if (sessionId && typeof anchor.closest === 'function' && composerSessionOf(anchor) !== sessionId) continue;
+      for (const candidate of anchor.querySelectorAll('button[aria-haspopup="menu"]')) {
+        if (!candidate.disabled && typeof candidate.click === 'function'
+          && (!candidate.getClientRects || candidate.getClientRects().length > 0)) return candidate;
       }
-    } catch (error) {
-      return fallback;
     }
-    return fallback;
+    return null;
   }
 
   /** Desktop Alt+M; the Web runtime needs a primary-modifier chord. */
@@ -5585,50 +6124,24 @@ window.__ModuleLoader__.load({
     };
   }
 
-  const DIGIT_CODE = /^(?:Digit|Numpad)([1-9])$/u;
-
-  /** The preset row a bare digit selects while the menu section is open, or null. */
-  function menuDigitRow(event, doc) {
-    if (!event || event.defaultPrevented || event.isComposing) return null;
-    if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return null;
-    const match = DIGIT_CODE.exec(typeof event.code === 'string' ? event.code : '');
-    if (match === null) return null;
-    const section = presetMenuSection(doc);
-    if (section === null || typeof section.querySelector !== 'function') return null;
-    /* Only intercept inside an open menu: the section is portaled with it. */
-    if (typeof section.closest === 'function' && section.closest('[role="menu"]') === null) return null;
-    let row = null;
-    try {
-      row = section.querySelector(`[data-preset-slot="${match[1]}"]`);
-    } catch (error) {
-      row = null;
-    }
-    return row !== null && typeof row.click === 'function' ? row : null;
-  }
-
-  /**
-   * Keys owned by the open menu: bare digits 1–9 pick the preset with that slot
-   * number, and Escape closes the menu through the native path while returning
-   * the keyboard to the draft afterwards. Neither needs a global slot shortcut.
-   */
-  function installMenuKeys(controller) {
+  /** Digits activate visible preset rows. The native menu closes on Escape before focus returns. */
+  function installMenuKeys(controller, preferences) {
     const doc = typeof document === 'undefined' ? null : document;
     if (doc === null || typeof doc.addEventListener !== 'function') return () => {};
     const onKeyDown = (event) => {
-      if (!event || event.isComposing) return;
+      if (preferences?.isRecording?.()) return;
+      const key = fixedPageKey(event);
+      if (key !== 'Escape' && !/^[1-9]$/u.test(key)) return;
       const section = presetMenuSection(doc);
       if (section === null) return;
       if (typeof section.closest === 'function' && section.closest('[role="menu"]') === null) return;
-      if (event.key === 'Escape' || event.code === 'Escape') {
-        if (event.defaultPrevented) return;
-        /* Let the native menu close, then restore the composer caret. */
-        if (typeof setTimeout === 'function') {
-          setTimeout(() => { returnToComposer(controller); }, 0);
-        }
+      if (!pageOwnsKeys(section, event)) return;
+      if (key === 'Escape') {
+        focusAfterPresetMenuCloses(controller, presetMenuSession(section, controller));
         return;
       }
-      const row = menuDigitRow(event, doc);
-      if (row === null) return;
+      const row = section.querySelector?.(`[data-preset-slot="${key}"]`);
+      if (!row || row.disabled || typeof row.click !== 'function') return;
       event.preventDefault();
       if (typeof event.stopPropagation === 'function') event.stopPropagation();
       row.click();
@@ -5652,31 +6165,34 @@ window.__ModuleLoader__.load({
   }
 
   /** Register the preset commands for the slots that currently exist. */
-  function registerPresetShortcuts(shortcuts, controller, t) {
+  function registerPresetShortcuts(shortcuts, controller, t, preferences) {
     if (!shortcuts || typeof shortcuts.register !== 'function') return () => {};
     const disposers = [];
     const slotDisposers = new Map();
 
     const add = (id, label, aliases, defaults, run) => {
       try {
-        disposers.push(shortcuts.register({
+        disposers.push(registerPluginShortcut(shortcuts, {
           id,
           label,
           aliases,
           defaults,
           regions: MP_REGIONS,
           modals: [],
-          resolve: () => ({ status: 'handled', run }),
+          resolve: () => preferences?.isRecording?.() ? { status: 'pass' } : { status: 'handled', run },
         }));
       } catch (error) {
         console.warn(`[nav-history] preset shortcut ${id} registration failed:`, error);
       }
     };
 
-    const runSlot = (slot) => {
-      const task = controller.applySlot(slot, { fromShortcut: true });
-      if (task && typeof task.catch === 'function') {
-        task.catch((error) => console.warn('[nav-history] preset switch failed:', error));
+    const runSlot = async (slot) => {
+      const sessionId = controller.currentSessionId?.();
+      try {
+        const applied = await controller.applySlot(slot, { fromShortcut: true });
+        if (applied && sessionId) controller.focusComposer?.(sessionId);
+      } catch (error) {
+        console.warn('[nav-history] preset switch failed:', error);
       }
     };
     const runEffort = (delta) => {
@@ -5698,7 +6214,9 @@ window.__ModuleLoader__.load({
           defaults: {},
           regions: MP_REGIONS,
           modals: [],
-          resolve: () => ({ status: 'handled', run: () => runSlot(slot) }),
+          resolve: () => preferences?.isRecording?.()
+            ? { status: 'pass' }
+            : { status: 'handled', run: () => runSlot(slot) },
         }));
       } catch (error) {
         console.warn(`[nav-history] preset shortcut ${presetCommandId(slot)} registration failed:`, error);
@@ -5764,11 +6282,7 @@ window.__ModuleLoader__.load({
       [MP_LEGACY_EFFORT_DOWN_ID, MP_EFFORT_DOWN_ID],
     ]));
 
-    /* Track the composer caret while the menu takes the keyboard. */
-    disposers.push(installCaretTracking());
-
-    /* Bare digits pick preset rows and Escape restores the draft focus. */
-    disposers.push(installMenuKeys(controller));
+    disposers.push(installMenuKeys(controller, preferences));
 
     sync();
 
@@ -5797,6 +6311,9 @@ window.__ModuleLoader__.load({
    *  - the settings block embedded in nav-history's plugin-detail card,
    *  - the transient confirmation toast (`shell.overlay`, click-through layer).
    */
+
+
+
 
 
 
@@ -5830,7 +6347,7 @@ window.__ModuleLoader__.load({
   }
 
   /** The "常用配置" block appended to the composer's model menu. */
-  function createPresetMenuSection(React, controller, t) {
+  function createPresetMenuSection(React, controller, t, shortcuts) {
     const h = React.createElement;
     const PresetSwitch = createPresetSwitch(React);
 
@@ -5838,6 +6355,7 @@ window.__ModuleLoader__.load({
       const tr = props && typeof props.t === 'function' ? props.t : t;
       const sessionId = props && props.sessionId;
       const store = controller.directoryStore(sessionId);
+      const sectionRef = React.useRef(null);
       const [, bump] = React.useState(0);
       const [catalog, setCatalog] = React.useState(store ? store.getSnapshot() : null);
 
@@ -5861,6 +6379,8 @@ window.__ModuleLoader__.load({
       const currentModel = current ? findModel(groups, current.provider, current.model) : null;
       const activeSlot = current ? matchPresetSlot(state, current, currentModel) : null;
       const locked = Boolean(props && props.locked);
+      const availableSlots = locked ? 0 : slots.length;
+      useFixedPageKeys(React, shortcuts, 'preset-menu', availableSlots, tr, sectionRef);
 
       const pick = (slot) => {
         try {
@@ -5870,14 +6390,14 @@ window.__ModuleLoader__.load({
         }
         const restoreFocus = () => {
           try {
-            returnToComposer(controller);
+            controller.focusComposer(sessionId);
           } catch (error) {
             /* focus restoration is best effort */
           }
         };
         /* fromShortcut: the menu pick gets the same confirmation toast as a
            global preset shortcut. */
-        const task = controller.applySlot(slot, { fromShortcut: true });
+        const task = controller.applySlot(slot, { fromShortcut: true, sessionId });
         if (task && typeof task.then === 'function') {
           task.then(restoreFocus, restoreFocus);
         } else {
@@ -5906,7 +6426,7 @@ window.__ModuleLoader__.load({
           'data-preset-slot': String(slot),
           onClick: () => pick(slot),
         }, [
-          h('span', { key: 'badge', className: 'dmp-badge' }, slotBadge(slot)),
+          h('span', { key: 'badge', className: 'dmp-badge', title: mpWithVars(tr, 'presets.slotNumber', { slot }) }, slotBadge(slot)),
           h('span', { key: 'name', className: 'dmp-name' }, model ? (model.name || preset.model) : preset.model),
           h('span', { key: 'effort', className: 'dmp-effort' }, effortText),
           active ? h('span', { key: 'check', className: 'dmp-check', 'aria-hidden': 'true' }, '✓') : null,
@@ -5940,12 +6460,15 @@ window.__ModuleLoader__.load({
       ]);
 
       return h('div', {
+        ref: sectionRef,
         className: 'dmp-section',
         role: 'group',
         'aria-label': tr('presets.title'),
         'data-dsh-nav-history': 'model-presets-menu',
+        'data-preset-session': sessionId,
       }, [
-        h('div', { key: 'head', className: 'dmp-head' }, tr('presets.title')),
+        h('div', { key: 'head', className: 'dmp-head' }, tr('presets.title'),
+          availableSlots > 0 ? ` · ${tr('presets.numberHint')}` : null),
         slots.length === 0 ? h('div', { key: 'empty', className: 'dmp-empty' }, tr('presets.empty')) : null,
         ...rows,
         saveRow,
@@ -5957,14 +6480,12 @@ window.__ModuleLoader__.load({
   /** The embedded settings block inside nav-history's plugin-detail card. */
   function createPresetSettingsBlock(React, controller, t) {
     const h = React.createElement;
-    const PresetSwitch = createPresetSwitch(React);
+    const SettingsSwitch = createSettingsSwitch(React);
 
     return function ModelPresetsCard(props) {
       const tr = props && typeof props.t === 'function' ? props.t : t;
       const [, bump] = React.useState(0);
       const [confirming, setConfirming] = React.useState(false);
-      const [recording, setRecording] = React.useState(null);
-      const [recordError, setRecordError] = React.useState('');
       const [adding, setAdding] = React.useState(false);
       const [addRoute, setAddRoute] = React.useState('');
       const [addEffort, setAddEffort] = React.useState('');
@@ -5973,18 +6494,29 @@ window.__ModuleLoader__.load({
       const [pickerOpen, setPickerOpen] = React.useState(false);
       const [pickerQuery, setPickerQuery] = React.useState('');
       const [pickerActive, setPickerActive] = React.useState(0);
+      const instanceId = React.useId();
+      const pickerListId = `dmp-models-${instanceId}`;
+      const shortcutHintId = `dmp-shortcuts-${instanceId}`;
+      const shortcutDisabledHint = props?.shortcutDisabledHint;
+      const shortcutsDisabled = Boolean(shortcutDisabledHint);
+      const editor = useShortcutEditor(React, props?.shortcutPreferences, shortcutDisabledHint, props?.shortcutT || tr);
+      const pickerListRef = React.useRef(null);
+      const activeOptionRef = React.useRef(null);
+      const gripRefs = React.useRef({});
+      const focusSlotAfterMove = React.useRef(null);
       const sessionId = controller.currentSessionId();
       const catalogStore = sessionId ? controller.directoryStore(sessionId) : null;
-      const [catalog, setCatalog] = React.useState(catalogStore ? catalogStore.getSnapshot() : null);
+      const catalog = catalogStore ? catalogStore.getSnapshot() : null;
 
       React.useEffect(() => controller.subscribe(() => bump((value) => value + 1)), []);
-      React.useEffect(() => controller.subscribeShortcuts(() => bump((value) => value + 1)), []);
 
       /* The add-slot picker reads the same live catalog the composer uses. */
       React.useEffect(() => {
         if (!catalogStore || typeof catalogStore.subscribe !== 'function') return undefined;
-        setCatalog(catalogStore.getSnapshot());
-        return catalogStore.subscribe(() => setCatalog(catalogStore.getSnapshot()));
+        const refresh = () => bump((value) => value + 1);
+        const off = catalogStore.subscribe(refresh);
+        if (catalogStore.getSnapshot() !== catalog) refresh();
+        return off;
       }, [catalogStore]);
 
       React.useEffect(() => {
@@ -5993,99 +6525,36 @@ window.__ModuleLoader__.load({
         return () => clearTimeout(timer);
       }, [confirming]);
 
-      /* Keyboard recorder. While it is active the host suppresses its own
-       * shortcut dispatch, so the next complete chord is captured here instead of
-       * firing the action it is currently bound to. */
-      React.useEffect(() => {
-        if (recording === null) return undefined;
-        const slot = recording;
-        const stop = () => {
-          setRecording(null);
-          setRecordError('');
-        };
-        controller.beginShortcutRecording();
-        const onKeyDown = (event) => {
-          if (!event || typeof event !== 'object') return;
-          const code = typeof event.code === 'string' ? event.code : '';
-          if (event.key === 'Escape') {
-            if (event.preventDefault) event.preventDefault();
-            if (event.stopPropagation) event.stopPropagation();
-            stop();
-            return;
-          }
-          if (!code || /^(Control|Alt|Shift|Meta)(Left|Right)$/.test(code)) return;
-          if (event.isComposing || event.defaultPrevented) return;
-          if (event.preventDefault) event.preventDefault();
-          if (event.stopPropagation) event.stopPropagation();
-          const modifiers = [];
-          if (event.ctrlKey) modifiers.push('control');
-          if (event.altKey) modifiers.push('alt');
-          if (event.shiftKey) modifiers.push('shift');
-          if (event.metaKey) modifiers.push('meta');
-          if (modifiers.length === 0) {
-            setRecordError(tr('config.needModifier'));
-            return;
-          }
-          const info = controller.describeShortcut({ code, modifiers });
-          if (!info || !info.binding) {
-            setRecordError(tr('config.shortcutUnavailable'));
-            return;
-          }
-          if (info.issue) {
-            setRecordError(tr(`config.issue.${info.issue}`));
-            return;
-          }
-          const conflicts = Array.isArray(info.conflicts) ? info.conflicts : [];
-          if (conflicts.length > 0) {
-            setRecordError(mpWithVars(tr, 'config.shortcutConflict', { names: conflicts.join(', ') }));
-            return;
-          }
-          stop();
-          const task = controller.setSlotShortcut(slot, info.binding);
-          if (task && typeof task.then === 'function') {
-            task.then((result) => {
-              if (!result || result.status !== 'saved') controller.notify(tr('config.shortcutFailed'));
-            }, () => controller.notify(tr('config.shortcutFailed')));
-          }
-        };
-        const onBlur = () => stop();
-        const dom = typeof document !== 'undefined' ? document : null;
-        const win = typeof window !== 'undefined' ? window : null;
-        if (dom && typeof dom.addEventListener === 'function') dom.addEventListener('keydown', onKeyDown, true);
-        if (win && typeof win.addEventListener === 'function') win.addEventListener('blur', onBlur);
-        return () => {
-          if (dom && typeof dom.removeEventListener === 'function') dom.removeEventListener('keydown', onKeyDown, true);
-          if (win && typeof win.removeEventListener === 'function') win.removeEventListener('blur', onBlur);
-          controller.endShortcutRecording();
-        };
-      }, [recording]);
-
       const state = controller.getSnapshot();
       const slots = orderedPresetSlots(state);
+      React.useEffect(() => {
+        const slot = focusSlotAfterMove.current;
+        if (slot !== null) {
+          focusSlotAfterMove.current = null;
+          gripRefs.current[slot]?.focus();
+        }
+      }, [state.slots]);
 
       /* Add-slot picker data: provider-grouped models plus the picked model's
        * declared reasoning levels, so the slot can be created without switching
        * the session's current model first. */
       const groups = catalog && Array.isArray(catalog.groups) ? catalog.groups : [];
-      const currentSelection = catalog && catalog.current ? catalog.current : null;
-      const routeOf = (selection) => (selection
-        && typeof selection.provider === 'string' && selection.provider !== ''
-        && typeof selection.model === 'string' && selection.model !== ''
-        ? `${selection.provider}/${selection.model}`
-        : '');
-      const fallbackRoute = () => {
-        if (routeOf(currentSelection) !== '') return routeOf(currentSelection);
-        for (const group of groups) {
-          if (group && Array.isArray(group.models) && group.models.length > 0) return `${group.id}/${group.models[0].id}`;
-        }
-        return '';
-      };
-      const pickedRoute = addRoute !== '' ? addRoute : fallbackRoute();
+      const currentSelection = catalog?.current;
+      const currentRoute = routeKey(currentSelection);
+      const catalogRows = adding ? filterCatalog(groups, '') : [];
+      const first = catalogRows[0];
+      const hasCatalog = first !== undefined;
+      const currentInCatalog = currentRoute && findModel(groups, currentSelection.provider, currentSelection.model);
+      let pickedRoute = addRoute;
+      if (!pickedRoute && hasCatalog) {
+        pickedRoute = currentInCatalog ? currentRoute : `${first.group.id}/${first.models[0].id}`;
+      }
       const pickedCut = pickedRoute.indexOf('/');
       const pickedModel = pickedCut > 0
         ? findModel(groups, pickedRoute.slice(0, pickedCut), pickedRoute.slice(pickedCut + 1))
         : null;
       const pickedLevels = effortLevels(pickedModel);
+      const pickedEffort = pickedLevels.some((level) => level.id === addEffort) ? addEffort : '';
       const slotsFull = slots.length >= 9;
 
       const openAdd = () => {
@@ -6097,14 +6566,14 @@ window.__ModuleLoader__.load({
         setAdding(true);
       };
       const submitAdd = () => {
-        if (pickedCut <= 0) {
+        if (!pickedModel) {
           controller.notify(tr('config.addNoModel'));
           return;
         }
         const result = controller.addSlot({
           provider: pickedRoute.slice(0, pickedCut),
           model: pickedRoute.slice(pickedCut + 1),
-          effort: addEffort === '' ? undefined : addEffort,
+          effort: pickedEffort || undefined,
         });
         if (result && result.ok) {
           setAdding(false);
@@ -6117,11 +6586,22 @@ window.__ModuleLoader__.load({
 
       /* Searchable model picker: a text field filters provider / model id /
        * display name, ↑/↓ walk the matches and Enter picks one. */
-      const pickerRows = adding && pickerOpen ? filterCatalog(groups, pickerQuery) : [];
-      const pickerFlat = [];
-      for (const row of pickerRows) {
-        for (const model of row.models) pickerFlat.push({ group: row.group, model });
-      }
+      const pickerRows = pickerQuery ? filterCatalog(groups, pickerQuery) : catalogRows;
+      const pickerFlat = pickerOpen ? pickerRows.flatMap(({ group, models }) => models.map((model) => ({ group, model }))) : [];
+      const activeIndex = Math.min(Math.max(0, pickerActive), pickerFlat.length - 1);
+      const optionId = (index) => `${pickerListId}-option-${index}`;
+
+      React.useEffect(() => {
+        const list = pickerListRef.current;
+        const option = activeOptionRef.current;
+        if (!list || !option) return;
+        const top = list.getBoundingClientRect().top + list.clientTop;
+        const bottom = top + list.clientHeight;
+        const bounds = option.getBoundingClientRect();
+        if (bounds.top < top) list.scrollTop += bounds.top - top;
+        else if (bounds.bottom > bottom) list.scrollTop += bounds.bottom - bottom;
+      }, [pickerOpen, pickerQuery, activeIndex, catalog]);
+
       const closePicker = () => {
         setPickerOpen(false);
         setPickerQuery('');
@@ -6133,99 +6613,23 @@ window.__ModuleLoader__.load({
         closePicker();
       };
       const openPicker = () => {
-        const flat = [];
-        for (const row of filterCatalog(groups, '')) {
-          for (const model of row.models) flat.push({ group: row.group, model });
-        }
-        const index = flat.findIndex((entry) => `${entry.group.id}/${entry.model.id}` === pickedRoute);
+        const routes = catalogRows.flatMap(({ group, models }) => models.map((model) => `${group.id}/${model.id}`));
+        const index = routes.indexOf(pickedRoute);
         setPickerQuery('');
         setPickerActive(index >= 0 ? index : 0);
         setPickerOpen(true);
       };
       const pickerKeyDown = (event) => {
-        if (!event) return;
-        if (event.key === 'ArrowDown') {
-          if (typeof event.preventDefault === 'function') event.preventDefault();
-          setPickerActive((index) => Math.min(pickerFlat.length - 1, index + 1));
-        } else if (event.key === 'ArrowUp') {
-          if (typeof event.preventDefault === 'function') event.preventDefault();
-          setPickerActive((index) => Math.max(0, index - 1));
+        if (event.isComposing || event.nativeEvent?.isComposing || activeIndex < 0) return;
+        if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+          event.preventDefault();
+          const delta = event.key === 'ArrowDown' ? 1 : -1;
+          setPickerActive(Math.max(0, Math.min(activeIndex + delta, pickerFlat.length - 1)));
         } else if (event.key === 'Enter') {
-          const entry = pickerFlat[pickerActive];
-          if (entry) {
-            if (typeof event.preventDefault === 'function') event.preventDefault();
-            chooseModel(entry.group, entry.model);
-          }
-        } else if (event.key === 'Escape') {
-          if (typeof event.preventDefault === 'function') event.preventDefault();
-          closePicker();
+          event.preventDefault();
+          const { group, model } = pickerFlat[activeIndex];
+          chooseModel(group, model);
         }
-      };
-
-      /** The slot's current binding as the host reports it (keys, default state). */
-      const shortcutValue = (slot) => {
-        const row = controller.slotShortcut(slot);
-        if (!row) return null;
-        const keys = Array.isArray(row.keys) ? row.keys.join('') : '';
-        return { row, keys };
-      };
-
-      /** Whether a binding already is the slot-number chord for this runtime. */
-      const followsSlotChord = (binding, chord) => {
-        if (!binding || !chord) return false;
-        if (binding.code !== chord.code) return false;
-        const modifiers = Array.isArray(binding.modifiers) ? binding.modifiers : [];
-        return modifiers.length === chord.modifiers.length
-          && chord.modifiers.every((modifier) => modifiers.includes(modifier));
-      };
-
-      const shortcutControl = (slot) => {
-        const value = shortcutValue(slot);
-        const isRecording = recording === slot;
-        const bound = value !== null && value.keys !== '';
-        const chord = typeof controller.slotChord === 'function' ? controller.slotChord(slot) : null;
-        const following = value !== null && followsSlotChord(value.row.binding, chord);
-        const children = [
-          h('button', {
-            key: 'keys',
-            type: 'button',
-            className: `dmp-key${isRecording ? ' dmp-key-recording' : ''}`,
-            title: isRecording ? tr('config.recordingHint') : tr('config.shortcutRecord'),
-            'aria-label': tr('config.shortcutRecord'),
-            'aria-pressed': isRecording ? 'true' : undefined,
-            onClick: () => {
-              setRecordError('');
-              setRecording(isRecording ? null : slot);
-            },
-          }, isRecording ? tr('config.recording') : (bound ? value.keys : tr('config.unbound'))),
-        ];
-        if (bound && !isRecording) {
-          children.push(h('button', {
-            key: 'clear',
-            type: 'button',
-            className: 'dmp-icon-btn',
-            title: tr('config.clearShortcut'),
-            'aria-label': tr('config.clearShortcut'),
-            onClick: () => {
-              const task = controller.clearSlotShortcut(slot);
-              if (task && typeof task.catch === 'function') task.catch(() => {});
-            },
-          }, '✕'));
-        }
-        if (!isRecording && chord !== null && !following) {
-          children.push(h('button', {
-            key: 'follow',
-            type: 'button',
-            className: 'dmp-icon-btn',
-            title: tr('config.followSlot'),
-            'aria-label': tr('config.followSlot'),
-            onClick: () => {
-              const task = controller.followSlotShortcut(slot);
-              if (task && typeof task.catch === 'function') task.catch(() => {});
-            },
-          }, '↺'));
-        }
-        return h('span', { key: 'shortcut', className: 'dmp-shortcut' }, children);
       };
 
       /* Drag reordering: a small grip starts the drag, the row is the drop target,
@@ -6259,14 +6663,26 @@ window.__ModuleLoader__.load({
         },
       });
 
-      const items = slots.map((slot) => {
+      const reorderWithKeys = (event, slot, index) => {
+        if (event.defaultPrevented || event.isComposing || event.nativeEvent?.isComposing) return;
+        if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+        if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return;
+        event.preventDefault();
+        event.stopPropagation();
+        const next = slots[index + (event.key === 'ArrowUp' ? -1 : 1)];
+        if (next === undefined) return;
+        focusSlotAfterMove.current = next;
+        if (!controller.moveSlotTo(slot, next)) focusSlotAfterMove.current = null;
+      };
+
+      const items = slots.map((slot, index) => {
         const preset = state.slots[String(slot)];
         const model = findModel(groups, preset.provider, preset.model);
         const title = presetTitle(preset, model);
         const className = 'dmp-cfg-item'
           + (dragSource === slot ? ' dmp-cfg-item-dragging' : '')
           + (dragOver === slot ? ' dmp-cfg-item-dragover' : '');
-        return h('div', { key: String(slot), className, ...dragHandlers(slot) }, [
+        return h('li', { key: String(slot), className, ...dragHandlers(slot) }, [
           h('span', {
             key: 'grip',
             className: 'dmp-grip',
@@ -6274,7 +6690,10 @@ window.__ModuleLoader__.load({
             role: 'button',
             tabIndex: 0,
             title: tr('config.dragHint'),
-            'aria-label': tr('config.dragHint'),
+            'aria-label': `${slotBadge(slot)} ${title} · ${tr('config.dragHint')}`,
+            'aria-keyshortcuts': 'ArrowUp ArrowDown',
+            ref: (node) => { gripRefs.current[slot] = node; },
+            onKeyDown: (event) => reorderWithKeys(event, slot, index),
             onDragStart: (event) => {
               if (event && event.dataTransfer && typeof event.dataTransfer.setData === 'function') {
                 try {
@@ -6292,179 +6711,196 @@ window.__ModuleLoader__.load({
           }, '⠿'),
           h('span', { key: 'badge', className: 'dmp-badge' }, slotBadge(slot)),
           h('span', { key: 'title', className: 'dmp-cfg-name', title }, title),
-          shortcutControl(slot),
+          editor.control(presetCommandId(slot), `${slotBadge(slot)} ${title}`, {
+            className: 'dmp-shortcut',
+            describedBy: shortcutHintId,
+            assign: { binding: controller.slotChord(slot), label: tr('config.followSlot') },
+          }),
           h('button', {
             key: 'delete',
             type: 'button',
-            className: 'dmp-link',
+            className: 'dnt-button dmp-delete',
+            'aria-label': `${tr('config.delete')} ${slotBadge(slot)} ${title}`,
             onClick: () => controller.deleteSlot(slot),
           }, tr('config.delete')),
         ]);
       });
 
-      const clearRow = slots.length > 0
-        ? h('div', { key: 'clear', className: 'dnt-footer' }, [
-          h('button', {
-            key: 'button',
+      const renderModelPicker = () => {
+        if (!pickerOpen) {
+          const label = pickedModel ? (pickedModel.name || pickedModel.id) : tr('config.selectModel');
+          return h('button', {
             type: 'button',
-            className: 'dnt-link',
-            onClick: () => {
-              if (confirming) {
-                setConfirming(false);
-                controller.clearAll();
-              } else {
-                setConfirming(true);
-              }
-            },
-          }, confirming ? tr('config.clearConfirm') : tr('config.clear')),
-        ])
-        : null;
+            className: 'dmp-select dmp-picker-trigger',
+            'aria-label': `${tr('config.addModel')} · ${label}`,
+            'aria-haspopup': 'listbox',
+            'aria-expanded': false,
+            autoFocus: true,
+            onClick: openPicker,
+          }, h('span', null, label));
+        }
 
+        let optionIndex = 0;
+        const results = pickerRows.map(({ group, models }) => h('div', {
+          key: group.id,
+          className: 'dmp-picker-group',
+          role: 'group',
+          'aria-label': group.name || group.id,
+        }, [
+          h('div', { key: 'label', className: 'dmp-provider' }, group.name || group.id),
+          ...models.map((model) => {
+            const route = `${group.id}/${model.id}`;
+            const index = optionIndex++;
+            const highlighted = index === activeIndex;
+            return h('button', {
+              key: route,
+              id: optionId(index),
+              type: 'button',
+              role: 'option',
+              tabIndex: -1,
+              ref: highlighted ? activeOptionRef : undefined,
+              className: `dmp-picker-item${highlighted ? ' dmp-picker-item-active' : ''}`,
+              'aria-selected': route === pickedRoute,
+              onClick: () => chooseModel(group, model),
+            }, model.name || model.id);
+          }),
+        ]));
+        return h('div', {
+          className: 'dmp-picker',
+          onKeyDown: (event) => {
+            if (event.key === 'Escape' && !event.isComposing && !event.nativeEvent?.isComposing) {
+              event.preventDefault();
+              closePicker();
+            }
+          },
+        }, [
+          h('input', {
+            key: 'search',
+            className: 'dmp-select',
+            type: 'search',
+            role: 'combobox',
+            'aria-autocomplete': 'list',
+            'aria-expanded': true,
+            'aria-controls': pickerListId,
+            'aria-activedescendant': activeIndex >= 0 ? optionId(activeIndex) : undefined,
+            autoFocus: true,
+            placeholder: tr('config.searchModel'),
+            'aria-label': tr('config.searchModel'),
+            value: pickerQuery,
+            onChange: (event) => {
+              setPickerQuery(event.currentTarget.value);
+              setPickerActive(0);
+            },
+            onKeyDown: pickerKeyDown,
+          }),
+          h('div', {
+            key: 'list',
+            id: pickerListId,
+            className: 'dmp-picker-list',
+            role: 'listbox',
+            'aria-label': tr('config.addModel'),
+            ref: pickerListRef,
+          }, results),
+          results.length === 0 ? h('p', { key: 'empty', className: 'dnt-hint', role: 'status' }, tr('config.noModelMatch')) : null,
+        ]);
+      };
+
+      const canUseCurrent = Boolean(adding && !hasCatalog && sessionId && currentRoute && !controller.isSubagent?.(sessionId));
+      let catalogHint = 'config.noModels';
+      if (!sessionId) catalogHint = 'config.addNoSession';
+      else if (catalog?.status === 'loading') catalogHint = 'config.addEmpty';
+      const addForm = adding ? h('div', { key: 'form', className: 'dmp-add-form', role: 'group', 'aria-label': tr('config.addSlot') }, [
+        hasCatalog ? h('div', { key: 'fields', className: 'dmp-add-fields' }, [
+          settingsField(h, 'model', tr('config.addModel'), null, renderModelPicker()),
+          settingsField(h, 'effort', tr('config.addEffort'), null, h('select', {
+            className: 'dmp-select',
+            'aria-label': tr('config.addEffort'),
+            value: pickedEffort,
+            onChange: (event) => setAddEffort(event.currentTarget.value),
+          }, [
+            h('option', { key: 'default', value: '' }, tr('presets.defaultEffort')),
+            ...pickedLevels.map((level) => h('option', { key: level.id, value: level.id }, level.name || level.id)),
+          ])),
+        ]) : h('p', { key: 'hint', className: 'dnt-hint', role: 'status' }, tr(catalogHint)),
+        h('div', { key: 'actions', className: 'dnt-actions' }, [
+          hasCatalog || canUseCurrent ? h('button', {
+            key: 'confirm',
+            type: 'button',
+            className: 'dnt-button dnt-primary',
+            disabled: hasCatalog && !pickedModel,
+            onClick: hasCatalog ? submitAdd : () => {
+              if (controller.saveCurrent() !== null) setAdding(false);
+            },
+          }, tr(hasCatalog ? 'config.addConfirm' : 'config.addCurrent')) : null,
+          h('button', {
+            key: 'cancel',
+            type: 'button',
+            className: 'dnt-button',
+            onClick: () => {
+              setAdding(false);
+              setAddEffort('');
+              closePicker();
+            },
+          }, tr('config.addCancel')),
+        ]),
+      ]) : null;
+
+      const slotActions = h('div', { key: 'slotActions', className: 'dnt-actions dmp-slot-actions' }, [
+        adding ? h('h5', { key: 'title', className: 'dmp-add-title' }, tr('config.addSlot')) : h('button', {
+          key: 'open',
+          type: 'button',
+          className: 'dnt-button dnt-primary',
+          disabled: slotsFull,
+          title: slotsFull ? undefined : tr('config.addHint'),
+          onClick: openAdd,
+        }, tr(slotsFull ? 'config.addFull' : 'config.addSlot')),
+        slots.length > 0 ? h('button', {
+          key: 'clear',
+          type: 'button',
+          className: 'dnt-button dnt-danger',
+          onClick: () => {
+            if (confirming) {
+              setConfirming(false);
+              controller.clearAll();
+            } else {
+              setConfirming(true);
+            }
+          },
+        }, tr(confirming ? 'config.clearConfirm' : 'config.clear')) : null,
+      ]);
+
+      const slotDescription = slots.length === 0
+        ? tr(shortcutsDisabled ? 'config.noneLocal' : 'config.none')
+        : (shortcutsDisabled ? null : tr('config.slotHint'));
+      const shortcutHint = shortcutDisabledHint || (slots.length > 0 ? tr('config.shortcutsHint') : null);
       return h('div', {
         className: 'dnt-settings',
         'data-dsh-nav-history': 'model-presets-settings',
         'aria-label': tr('config.title'),
       }, [
-        h('div', { key: 'slots', className: 'dnt-group' }, [
-          h('h4', { key: 'title', className: 'dnt-group-title' }, tr('config.groupSlots')),
-          slots.length === 0
-            ? h('p', { key: 'none', className: 'dmp-hint' }, tr('config.none'))
-            : h('div', { key: 'list', className: 'dmp-cfg-list' }, items),
-          recordError === ''
-            ? null
-            : h('p', { key: 'recordError', className: 'dmp-error', role: 'status' }, recordError),
-          adding
-            ? (groups.length === 0
-              ? h('div', { key: 'add', className: 'dmp-add' }, [
-                h('span', { key: 'hint', className: 'dmp-add-hint' }, tr('config.addNoSession')),
-                h('button', {
-                  key: 'current',
-                  type: 'button',
-                  className: 'dmp-primary',
-                  onClick: () => {
-                    const slot = controller.saveCurrent();
-                    if (slot !== null) setAdding(false);
-                  },
-                }, tr('config.addCurrent')),
-                h('button', {
-                  key: 'cancel',
-                  type: 'button',
-                  className: 'dmp-link',
-                  onClick: () => setAdding(false),
-                }, tr('config.addCancel')),
-              ])
-              : h('div', { key: 'add', className: 'dmp-add' }, [
-                pickerOpen
-                  ? h('div', { key: 'model', className: 'dmp-picker' }, [
-                    h('input', {
-                      key: 'search',
-                      className: 'dmp-picker-search',
-                      type: 'search',
-                      autoFocus: true,
-                      placeholder: tr('config.searchModel'),
-                      'aria-label': tr('config.searchModel'),
-                      value: pickerQuery,
-                      onChange: (event) => {
-                        setPickerQuery(event.currentTarget.value);
-                        setPickerActive(0);
-                      },
-                      onKeyDown: pickerKeyDown,
-                    }),
-                    h('div', {
-                      key: 'list',
-                      className: 'dmp-picker-list',
-                      role: 'listbox',
-                      'aria-label': tr('config.addModel'),
-                    },
-                    pickerFlat.length === 0
-                      ? h('p', { key: 'empty', className: 'dmp-picker-empty' }, tr('config.noModelMatch'))
-                      : pickerRows.map((row) => h('div', { key: row.group.id, className: 'dmp-picker-group-block' }, [
-                        h('div', { key: 'label', className: 'dmp-picker-group' }, row.group.name || row.group.id),
-                        ...row.models.map((model) => {
-                          const route = `${row.group.id}/${model.id}`;
-                          const index = pickerFlat.findIndex((entry) => entry.group === row.group && entry.model === model);
-                          const active = index >= 0 && index === pickerActive;
-                          return h('button', {
-                            key: route,
-                            type: 'button',
-                            role: 'option',
-                            className: `dmp-picker-item${route === pickedRoute ? ' dmp-picker-item-selected' : ''}${active ? ' dmp-picker-item-active' : ''}`,
-                            'aria-selected': route === pickedRoute,
-                            onClick: () => chooseModel(row.group, model),
-                          }, model.name || model.id);
-                        }),
-                      ]))),
-                  ])
-                  : h('button', {
-                    key: 'model',
-                    type: 'button',
-                    className: 'dmp-select dmp-picker-trigger',
-                    'aria-label': tr('config.addModel'),
-                    'aria-haspopup': 'listbox',
-                    onClick: openPicker,
-                  }, pickedModel ? (pickedModel.name || pickedModel.id) : tr('config.selectModel')),
-                h('select', {
-                  key: 'effort',
-                  className: 'dmp-select',
-                  'aria-label': tr('config.addEffort'),
-                  value: addEffort,
-                  onChange: (event) => setAddEffort(event.currentTarget.value),
-                }, [
-                  h('option', { key: 'default', value: '' }, tr('presets.defaultEffort')),
-                  ...pickedLevels.map((level) => h('option', { key: level.id, value: level.id }, level.name || level.id)),
-                ]),
-                h('button', {
-                  key: 'confirm',
-                  type: 'button',
-                  className: 'dmp-primary',
-                  onClick: submitAdd,
-                }, tr('config.addConfirm')),
-                h('button', {
-                  key: 'cancel',
-                  type: 'button',
-                  className: 'dmp-link',
-                  onClick: () => {
-                    setAdding(false);
-                    setAddEffort('');
-                    closePicker();
-                  },
-                }, tr('config.addCancel')),
-              ]))
-            : h('div', { key: 'add', className: 'dmp-add' }, [
-              h('button', {
-                key: 'open',
-                type: 'button',
-                className: 'dmp-primary',
-                disabled: slotsFull,
-                onClick: openAdd,
-              }, slotsFull ? tr('config.addFull') : tr('config.addSlot')),
-              slotsFull ? null : h('span', { key: 'hint', className: 'dmp-add-hint' }, tr('config.addHint')),
-            ]),
-        ]),
-        h('div', { key: 'behavior', className: 'dnt-group' }, [
-          h('h4', { key: 'title', className: 'dnt-group-title' }, tr('config.groupBehavior')),
-          h('div', { key: 'remember', className: 'dmp-cfg-row' }, [
-            h('span', { key: 'label', className: 'dmp-cfg-label' }, tr('config.remember')),
-            h(PresetSwitch, {
-              key: 'switch',
-              checked: state.rememberEffort,
-              label: tr('config.remember'),
-              onChange: (value) => controller.setRemember(value),
-            }),
-          ]),
-          h('p', { key: 'rememberHint', className: 'dmp-hint' }, tr('config.rememberHint')),
-          h('div', { key: 'toast', className: 'dmp-cfg-row' }, [
-            h('span', { key: 'label', className: 'dmp-cfg-label' }, tr('config.toast')),
-            h(PresetSwitch, {
-              key: 'switch',
-              checked: state.showToast,
-              label: tr('config.toast'),
-              onChange: (value) => controller.setShowToast(value),
-            }),
-          ]),
-          h('p', { key: 'hint', className: 'dmp-hint' }, tr('config.shortcutsHint')),
-        ]),
-        clearRow,
+        settingsSection(h, 'slots', tr('config.groupSlots'), slotDescription,
+          slots.length > 0 ? h('ul', { key: 'list', className: 'dmp-cfg-list' }, items) : null,
+          shortcutHint ? h('p', { key: 'shortcuts', id: shortcutHintId, className: 'dnt-hint' }, shortcutHint) : null,
+          slotActions,
+          addForm,
+        ),
+        settingsSection(h, 'shortcuts', tr('config.groupShortcuts'), shortcutDisabledHint || tr('config.globalShortcutsHint'),
+          editor.row(MP_MODEL_MENU_ID, tr('shortcut.modelMenu')),
+          editor.row(MP_EFFORT_UP_ID, tr('shortcut.effortUp')),
+          editor.row(MP_EFFORT_DOWN_ID, tr('shortcut.effortDown')),
+        ),
+        settingsSection(h, 'behavior', tr('config.groupBehavior'), null,
+          settingsField(h, 'remember', tr('config.remember'), tr('config.rememberHint'), h(SettingsSwitch, {
+            checked: state.rememberEffort,
+            label: tr('config.remember'),
+            onChange: (value) => controller.setRemember(value),
+          })),
+          settingsField(h, 'toast', tr('config.toast'), null, h(SettingsSwitch, {
+            checked: state.showToast,
+            label: tr('config.toast'),
+            onChange: (value) => controller.setShowToast(value),
+          })),
+        ),
       ]);
     };
   }
@@ -6654,7 +7090,8 @@ window.__ModuleLoader__.load({
     'attn.open': '打开会话',
 
     'picker.title': '关注会话',
-    'picker.hint': '↑↓ 选择 · S 标记/取消标记 · 1–9 快速打开 · Enter 打开 · Esc 取消',
+    'picker.hint': '↑↓ 选择 · Enter 或 1–9 打开 · S 切换标记 · Esc 关闭',
+    'picker.emptyHint': 'Tab 移至筛选按钮 · Esc 关闭',
     'picker.completed': '有未读完成标记',
     'picker.marked': '已标记会话',
     'picker.running': '进行中',
@@ -6671,29 +7108,15 @@ window.__ModuleLoader__.load({
     'row.unmark': '取消标记会话',
     'row.marked': '已标记会话',
 
-    'config.hint': '在侧栏标记会话，并在未读完成 / 标记会话之间快速跳转。',
     'config.general': '常规',
-    'config.generalHint': '控制标记入口和关注列表的显示方式。',
-    'config.showRowButton': '在会话行悬停时显示标记按钮',
-    'config.showRowButtonHint': '关闭后仍可通过会话右键菜单标记，只是行尾不再显示旗帜按钮。',
+    'config.showRowButton': '悬停时显示标记按钮',
+    'config.showRowButtonHint': '鼠标移到侧栏会话时，行尾会显示旗帜。也可以从会话右键菜单标记。',
     'config.anchor': '关注列表按钮位置',
     'config.anchorTop': '左上角',
     'config.anchorBottom': '左下角',
-    'config.anchorHint': '左上角向下展开，左下角向上展开；两种位置的内容布局一致。',
+    'config.anchorHint': '列表从左上角向下展开，或从左下角向上展开。',
     'config.shortcuts': '快捷键',
-    'config.shortcutHint': '点击按键开始录制；Esc 取消。与「设置 → 通用 → 快捷键」同步；关注列表内按 S 可直接标记 / 取消标记高亮行。',
-    'shortcut.record': '点击录制快捷键',
-    'shortcut.recording': '按下组合键…',
-    'shortcut.recordingHint': '按 Esc 取消',
-    'shortcut.unbound': '未绑定',
-    'shortcut.bound': '已绑定',
-    'shortcut.clear': '清除快捷键',
-    'shortcut.reset': '恢复默认快捷键',
-    'shortcut.needModifier': '需要至少一个修饰键（Ctrl / Alt / Shift）',
-    'shortcut.unavailable': '这个组合键当前不可用',
-    'shortcut.issue': '这个组合键不可用',
-    'shortcut.conflict': '与 {names} 冲突',
-    'shortcut.failed': '快捷键保存失败',
+    'config.shortcutHint': '以下两个全局快捷键可标记当前会话或打开关注列表。',
 
     'toast.none': '还没有标记的会话',
     'toast.noAttention': '没有待关注的会话',
@@ -6714,7 +7137,8 @@ window.__ModuleLoader__.load({
     'attn.open': 'Open session',
 
     'picker.title': 'Sessions needing attention',
-    'picker.hint': '↑↓ choose · S mark/unmark · 1–9 quick open · Enter open · Esc cancel',
+    'picker.hint': '↑↓ select · Enter or 1–9 open · S toggle mark · Esc close',
+    'picker.emptyHint': 'Tab to filters · Esc to close',
     'picker.completed': 'Has an unread completion',
     'picker.marked': 'Marked session',
     'picker.running': 'Running',
@@ -6731,29 +7155,15 @@ window.__ModuleLoader__.load({
     'row.unmark': 'Unmark session',
     'row.marked': 'Marked session',
 
-    'config.hint': 'Mark sessions in the sidebar and jump between marked and unread-completed sessions.',
     'config.general': 'General',
-    'config.generalHint': 'Control the mark entry and how the attention list is shown.',
-    'config.showRowButton': 'Show the mark button when hovering a session row',
-    'config.showRowButtonHint': 'Off: marking stays available from the session context menu; the hover flag is hidden.',
+    'config.showRowButton': 'Show the mark button on hover',
+    'config.showRowButtonHint': 'Show a flag when the pointer is over a sidebar session. You can also mark a session from its context menu.',
     'config.anchor': 'Attention list button position',
     'config.anchorTop': 'Top left',
     'config.anchorBottom': 'Bottom left',
-    'config.anchorHint': 'Top left expands downward; bottom left expands upward. Both keep the same content layout.',
+    'config.anchorHint': 'The list opens down from the top left or up from the bottom left.',
     'config.shortcuts': 'Shortcuts',
-    'config.shortcutHint': 'Click a key to record; Esc cancels. Synced with Settings → General → Shortcuts. In the attention list, press S to mark or unmark the highlighted row.',
-    'shortcut.record': 'Record shortcut',
-    'shortcut.recording': 'Press keys…',
-    'shortcut.recordingHint': 'Press Esc to cancel',
-    'shortcut.unbound': 'Unbound',
-    'shortcut.bound': 'Bound',
-    'shortcut.clear': 'Clear shortcut',
-    'shortcut.reset': 'Restore default shortcut',
-    'shortcut.needModifier': 'Hold at least one modifier (Ctrl / Alt / Shift)',
-    'shortcut.unavailable': 'That chord is unavailable',
-    'shortcut.issue': 'That chord is unavailable',
-    'shortcut.conflict': 'Conflicts with {names}',
-    'shortcut.failed': 'Could not save the shortcut',
+    'config.shortcutHint': 'These global shortcuts mark the current session or open the attention list.',
 
     'toast.none': 'No marked sessions yet',
     'toast.noAttention': 'Nothing needs attention right now',
@@ -6762,111 +7172,8 @@ window.__ModuleLoader__.load({
     'toast.unmarked': 'Session unmarked',
   };
 
-  /** Inline CSS for the session-mark settings, row controls and toast. */
+  /** Inline CSS for the attention list, session row controls and toast. */
   const SM_CSS = `
-    .smk-settings {
-      display: flex;
-      flex-direction: column;
-      gap: 12px;
-      width: 100%;
-      box-sizing: border-box;
-    }
-    .smk-card {
-      display: flex;
-      flex-direction: column;
-      gap: 10px;
-      padding: 14px 16px;
-      border: 1px solid var(--dsw-alias-border-l1);
-      border-radius: 12px;
-      background: var(--dsw-alias-bg-layer-1);
-    }
-    .smk-card-head {
-      display: flex;
-      flex-direction: column;
-      gap: 3px;
-    }
-    .smk-card-title {
-      font-size: 13px;
-      font-weight: 600;
-      color: var(--dsw-alias-label-primary);
-    }
-    .smk-card-sub {
-      font-size: 11.5px;
-      line-height: 1.55;
-      color: var(--dsw-alias-label-tertiary);
-    }
-    .smk-field-row {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 20px;
-      padding-top: 10px;
-      border-top: 1px solid var(--dsw-alias-border-l1);
-    }
-    .smk-field-copy {
-      display: flex;
-      flex-direction: column;
-      gap: 2px;
-      min-width: 0;
-    }
-    .smk-field-label {
-      font-size: 12.5px;
-      line-height: 18px;
-      color: var(--dsw-alias-label-primary);
-    }
-    .smk-field-desc {
-      font-size: 11.5px;
-      line-height: 1.45;
-      color: var(--dsw-alias-label-tertiary);
-    }
-    .smk-field-control {
-      flex: 0 0 auto;
-      display: flex;
-      align-items: center;
-    }
-    .smk-shortcut-list {
-      display: flex;
-      flex-direction: column;
-    }
-    .smk-shortcut-row {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 12px;
-      padding: 9px 0;
-      border-top: 1px solid var(--dsw-alias-border-l1);
-    }
-    .smk-shortcut-row:first-child {
-      padding-top: 2px;
-      border-top: 0;
-    }
-    .smk-shortcut-label {
-      font-size: 12.5px;
-      line-height: 18px;
-      color: var(--dsw-alias-label-primary);
-    }
-    .smk-shortcut-keys {
-      display: inline-flex;
-      align-items: center;
-      gap: 4px;
-      flex: 0 0 auto;
-    }
-    .smk-error {
-      margin: 0;
-      font-size: 11.5px;
-      line-height: 1.45;
-      color: var(--dsw-alias-state-error-primary, #f85149);
-    }
-    @media (max-width: 560px) {
-      .smk-field-row {
-        align-items: flex-start;
-        flex-direction: column;
-        gap: 8px;
-      }
-      .smk-field-control {
-        align-self: flex-end;
-      }
-    }
     .smk-row-btn {
       appearance: none;
       border: 0;
@@ -7035,40 +7342,6 @@ window.__ModuleLoader__.load({
     .smk-attn[data-open='true'][data-anchor='top'] .smk-attn-panel {
       top: 0;
       bottom: auto;
-    }
-    .smk-anchor-options {
-      display: inline-flex;
-      gap: 2px;
-      padding: 3px;
-      border: 1px solid var(--dsw-alias-border-l1);
-      border-radius: 999px;
-      background: var(--dsw-alias-bg-layer-2);
-    }
-    .smk-anchor-option {
-      appearance: none;
-      border: 0;
-      border-radius: 999px;
-      padding: 4px 10px;
-      background: none;
-      color: var(--dsw-alias-label-secondary);
-      font: inherit;
-      font-size: 11.5px;
-      line-height: 16px;
-      cursor: pointer;
-    }
-    .smk-anchor-option:hover {
-      background: var(--dsw-alias-interactive-bg-hover);
-    }
-    .smk-anchor-option.is-active {
-      background: var(--dsw-alias-brand-primary);
-      color: var(--dsw-alias-label-primary-foreground);
-    }
-    .smk-anchor-option.is-active:hover {
-      background: var(--dsw-alias-brand-primary);
-    }
-    .smk-anchor-option:focus-visible {
-      outline: 2px solid var(--dsw-alias-brand-primary);
-      outline-offset: 1px;
     }
     .smk-attn-filters {
       display: flex;
@@ -7256,6 +7529,7 @@ window.__ModuleLoader__.load({
    * list, resolves titles and the visible session order from the host services,
    * and performs the actual session switch through `uiWorkspace.openSession`.
    */
+
 
 
 
@@ -7716,14 +7990,8 @@ window.__ModuleLoader__.load({
       }
     }
 
-    function describeShortcut(binding) {
-      const shortcuts = shortcutsService();
-      if (!shortcuts || typeof shortcuts.describeBinding !== 'function') return null;
-      try {
-        return shortcuts.describeBinding(binding);
-      } catch (error) {
-        return null;
-      }
+    function describeShortcut(binding, commandId) {
+      return describeShortcutEdit(shortcutsService(), binding, commandId);
     }
 
     async function editShortcut(edit) {
@@ -7841,7 +8109,8 @@ window.__ModuleLoader__.load({
     };
   }
 
-  /** Shortcut commands for session marks. Every command starts unbound. */
+  /** Editable global shortcuts for marking the active session and opening its attention list. */
+
 
 
   /** Desktop Ctrl+Alt+S (mark/unmark); the Web runtime needs a primary-modifier chord. */
@@ -7868,20 +8137,24 @@ window.__ModuleLoader__.load({
     };
   }
 
-  function registerSessionMarkShortcuts(shortcuts, controller, t) {
+  function registerSessionMarkShortcuts(shortcuts, controller, t, preferences) {
     if (!shortcuts || typeof shortcuts.register !== 'function') return () => {};
     const disposers = [];
 
     const add = (id, labelKey, aliases, run, defaults = {}) => {
       try {
-        disposers.push(shortcuts.register({
+        disposers.push(registerPluginShortcut(shortcuts, {
           id,
           label: () => `${LABEL_PREFIX}${t(labelKey)}`,
           aliases,
           defaults,
           regions: SM_REGIONS,
-          modals: [],
-          resolve: () => ({ status: 'handled', run }),
+          modals: id === SM_ATTENTION_ID ? [SM_ATTENTION_ID] : [],
+          resolve: (context) => {
+            if (preferences?.isRecording?.() || context?.region === 'terminal') return { status: 'pass' };
+            if (context?.modal && !(id === SM_ATTENTION_ID && context.modal === SM_ATTENTION_ID)) return { status: 'pass' };
+            return { status: 'handled', run };
+          },
         }));
       } catch (error) {
         console.warn(`[nav-history] session-mark shortcut ${id} registration failed:`, error);
@@ -7916,206 +8189,59 @@ window.__ModuleLoader__.load({
 
   /** React surfaces for session marks: settings page, row controls and toast. */
 
-  function useMarked(React, controller, sessionId) {
-    const [marked, setMarked] = React.useState(() => controller.isMarked(sessionId));
+
+
+
+  function useMarked(React, controller, sessionId, hideWithoutButton = false) {
+    // null hides the hover action. The trailing indicator only follows the mark.
+    const readMark = () => hideWithoutButton && !controller.showRowButton() ? null : controller.isMarked(sessionId);
+    const [marked, setMarked] = React.useState(readMark);
     React.useEffect(() => {
-      const unsubscribe = controller.subscribe(() => setMarked(controller.isMarked(sessionId)));
-      setMarked(controller.isMarked(sessionId));
+      const sync = () => setMarked(readMark());
+      const unsubscribe = controller.subscribe(sync);
+      sync();
       return unsubscribe;
-    }, [sessionId]);
+    }, [sessionId, hideWithoutButton]);
     return marked;
   }
 
-  /** The tool page: completion switch, current-session toggle, marked list, shortcuts. */
-  function createSessionMarksSettings(React, controller, t, SwitchComponent) {
+  /** Settings for the sidebar action, attention-list position and shortcut bindings. */
+  function createSessionMarksSettings(React, controller, t) {
     const h = React.createElement;
-    const Switch = typeof SwitchComponent === 'function'
-      ? SwitchComponent
-      : function EmptySwitch() { return null; };
-    const shortcutLabelKeys = {
-      'nav-history.marks.toggle': 'shortcut.toggle',
-      'nav-history.marks.attention': 'shortcut.attention',
-    };
+    const Switch = createSettingsSwitch(React);
 
     return function SessionMarksSettings(props) {
       const tr = props && typeof props.t === 'function' ? props.t : t;
       const [, bump] = React.useState(0);
-      const [recording, setRecording] = React.useState(null);
-      const [recordError, setRecordError] = React.useState('');
+      const shortcutDisabledHint = props?.shortcutDisabledHint;
+      const editor = useShortcutEditor(React, props?.shortcutPreferences, shortcutDisabledHint, props?.shortcutT || tr);
       React.useEffect(() => controller.subscribe(() => bump((value) => value + 1)), []);
-      React.useEffect(() => controller.subscribeShortcuts(() => bump((value) => value + 1)), []);
 
-      React.useEffect(() => {
-        if (recording === null) return undefined;
-        const commandId = recording;
-        const stop = () => {
-          setRecording(null);
-          setRecordError('');
-        };
-        controller.beginShortcutRecording();
-        const onKeyDown = (event) => {
-          if (!event || typeof event !== 'object') return;
-          const code = typeof event.code === 'string' ? event.code : '';
-          if (event.key === 'Escape') {
-            if (event.preventDefault) event.preventDefault();
-            if (event.stopPropagation) event.stopPropagation();
-            stop();
-            return;
-          }
-          if (!code || /^(Control|Alt|Shift|Meta)(Left|Right)$/.test(code)) return;
-          if (event.isComposing || event.defaultPrevented) return;
-          if (event.preventDefault) event.preventDefault();
-          if (event.stopPropagation) event.stopPropagation();
-          const modifiers = [];
-          if (event.ctrlKey) modifiers.push('control');
-          if (event.altKey) modifiers.push('alt');
-          if (event.shiftKey) modifiers.push('shift');
-          if (event.metaKey) modifiers.push('meta');
-          if (modifiers.length === 0) {
-            setRecordError(tr('shortcut.needModifier'));
-            return;
-          }
-          const info = controller.describeShortcut({ code, modifiers });
-          if (!info || !info.binding) {
-            setRecordError(tr('shortcut.unavailable'));
-            return;
-          }
-          if (info.issue) {
-            setRecordError(tr(`shortcut.issue.${info.issue}`) === `shortcut.issue.${info.issue}`
-              ? tr('shortcut.issue')
-              : tr(`shortcut.issue.${info.issue}`));
-            return;
-          }
-          const conflicts = Array.isArray(info.conflicts) ? info.conflicts : [];
-          if (conflicts.length > 0) {
-            setRecordError(String(tr('shortcut.conflict')).replace('{names}', conflicts.join(', ')));
-            return;
-          }
-          stop();
-          const task = controller.setShortcut(commandId, info.binding);
-          if (task && typeof task.then === 'function') {
-            task.then((result) => {
-              if (!result || result.status !== 'saved') controller.notify(tr('shortcut.failed'));
-            }, () => controller.notify(tr('shortcut.failed')));
-          }
-        };
-        const onBlur = () => stop();
-        const dom = typeof document !== 'undefined' ? document : null;
-        const win = typeof window !== 'undefined' ? window : null;
-        if (dom && typeof dom.addEventListener === 'function') dom.addEventListener('keydown', onKeyDown, true);
-        if (win && typeof win.addEventListener === 'function') win.addEventListener('blur', onBlur);
-        return () => {
-          if (dom && typeof dom.removeEventListener === 'function') dom.removeEventListener('keydown', onKeyDown, true);
-          if (win && typeof win.removeEventListener === 'function') win.removeEventListener('blur', onBlur);
-          controller.endShortcutRecording();
-        };
-      }, [recording]);
+      const anchor = controller.anchor();
+      const positions = h('div', { className: 'dnt-segments', role: 'group', 'aria-label': tr('config.anchor') },
+        ...['top', 'bottom'].map((position) => h('button', {
+          key: position,
+          type: 'button',
+          className: 'dnt-segment',
+          'aria-pressed': anchor === position,
+          onClick: () => controller.setAnchor(position),
+        }, tr(position === 'top' ? 'config.anchorTop' : 'config.anchorBottom'))),
+      );
 
-      const shortcutRows = controller.shortcutEntries().map((entry) => {
-        const isRecording = recording === entry.id;
-        const keys = Array.isArray(entry.keys) ? entry.keys.join('') : '';
-        const bound = keys !== '' || entry.binding !== null;
-        const children = [
-          h('button', {
-            key: 'keys',
-            type: 'button',
-            className: `dmp-key${isRecording ? ' dmp-key-recording' : ''}`,
-            title: isRecording ? tr('shortcut.recordingHint') : tr('shortcut.record'),
-            'aria-label': tr('shortcut.record'),
-            'aria-pressed': isRecording ? 'true' : undefined,
-            onClick: () => {
-              setRecordError('');
-              setRecording(isRecording ? null : entry.id);
-            },
-          }, isRecording ? tr('shortcut.recording') : (keys !== '' ? keys : (bound ? tr('shortcut.bound') : tr('shortcut.unbound')))),
-        ];
-        if (bound && !isRecording) {
-          children.push(h('button', {
-            key: 'clear',
-            type: 'button',
-            className: 'dmp-icon-btn',
-            title: tr('shortcut.clear'),
-            'aria-label': tr('shortcut.clear'),
-            onClick: () => {
-              const task = controller.clearShortcut(entry.id);
-              if (task && typeof task.catch === 'function') task.catch(() => {});
-            },
-          }, '✕'));
-        }
-        if (entry.modified && !isRecording) {
-          children.push(h('button', {
-            key: 'reset',
-            type: 'button',
-            className: 'dmp-icon-btn',
-            title: tr('shortcut.reset'),
-            'aria-label': tr('shortcut.reset'),
-            onClick: () => {
-              const task = controller.resetShortcut(entry.id);
-              if (task && typeof task.catch === 'function') task.catch(() => {});
-            },
-          }, '↺'));
-        }
-        return h('div', { key: entry.id, className: 'smk-shortcut-row' }, [
-          h('span', { key: 'label', className: 'smk-shortcut-label' }, tr(shortcutLabelKeys[entry.id] || 'config.shortcuts')),
-          h('span', { key: 'keys', className: 'smk-shortcut-keys' }, children),
-        ]);
-      });
-
-      return h('div', { className: 'smk-settings', 'data-dsh-nav-history': 'session-marks' }, [
-        h('section', { key: 'general', className: 'smk-card' }, [
-          h('div', { key: 'head', className: 'smk-card-head' }, [
-            h('span', { key: 'title', className: 'smk-card-title' }, tr('config.general')),
-            h('span', { key: 'hint', className: 'smk-card-sub' }, tr('config.hint')),
-          ]),
-          h('div', { key: 'row-button', className: 'smk-field-row' }, [
-            h('div', { key: 'copy', className: 'smk-field-copy' }, [
-              h('span', { key: 'label', className: 'smk-field-label' }, tr('config.showRowButton')),
-              h('span', { key: 'desc', className: 'smk-field-desc' }, tr('config.showRowButtonHint')),
-            ]),
-            h('div', { key: 'control', className: 'smk-field-control' }, h(Switch, {
-              key: 'switch',
-              checked: controller.showRowButton(),
-              label: tr('config.showRowButton'),
-              onChange: (value) => controller.setShowRowButton(value),
-            })),
-          ]),
-          h('div', { key: 'anchor', className: 'smk-field-row' }, [
-            h('div', { key: 'copy', className: 'smk-field-copy' }, [
-              h('span', { key: 'label', className: 'smk-field-label' }, tr('config.anchor')),
-              h('span', { key: 'desc', className: 'smk-field-desc' }, tr('config.anchorHint')),
-            ]),
-            h('div', { key: 'control', className: 'smk-field-control' }, h('span', {
-              key: 'options',
-              className: 'smk-anchor-options',
-              role: 'group',
-              'aria-label': tr('config.anchor'),
-            }, [
-              h('button', {
-                key: 'top',
-                type: 'button',
-                className: `smk-anchor-option${controller.anchor() === 'top' ? ' is-active' : ''}`,
-                'aria-pressed': controller.anchor() === 'top' ? 'true' : 'false',
-                onClick: () => controller.setAnchor('top'),
-              }, tr('config.anchorTop')),
-              h('button', {
-                key: 'bottom',
-                type: 'button',
-                className: `smk-anchor-option${controller.anchor() === 'bottom' ? ' is-active' : ''}`,
-                'aria-pressed': controller.anchor() === 'bottom' ? 'true' : 'false',
-                onClick: () => controller.setAnchor('bottom'),
-              }, tr('config.anchorBottom')),
-            ])),
-          ]),
-        ]),
-        h('section', { key: 'shortcuts', className: 'smk-card' }, [
-          h('div', { key: 'head', className: 'smk-card-head' }, [
-            h('span', { key: 'title', className: 'smk-card-title' }, tr('config.shortcuts')),
-            h('span', { key: 'hint', className: 'smk-card-sub' }, tr('config.shortcutHint')),
-          ]),
-          h('div', { key: 'list', className: 'smk-shortcut-list' }, shortcutRows),
-          recordError ? h('p', { key: 'error', className: 'smk-error', role: 'status' }, recordError) : null,
-        ]),
-      ]);
+      return h('div', { className: 'dnt-settings', 'data-dsh-nav-history': 'session-marks' },
+        settingsSection(h, 'general', tr('config.general'), null,
+          settingsField(h, 'row-button', tr('config.showRowButton'), tr('config.showRowButtonHint'), h(Switch, {
+            checked: controller.showRowButton(),
+            label: tr('config.showRowButton'),
+            onChange: (value) => controller.setShowRowButton(value),
+          })),
+          settingsField(h, 'anchor', tr('config.anchor'), tr('config.anchorHint'), positions),
+        ),
+        settingsSection(h, 'shortcuts', tr('config.shortcuts'), shortcutDisabledHint || tr('config.shortcutHint'),
+          editor.row(SM_TOGGLE_ID, tr('shortcut.toggle')),
+          editor.row(SM_ATTENTION_ID, tr('shortcut.attention')),
+        ),
+      );
     };
   }
 
@@ -8125,8 +8251,8 @@ window.__ModuleLoader__.load({
 
     return function SessionMarkRowButton(props) {
       const sessionId = props && typeof props.sessionId === 'string' ? props.sessionId : null;
-      const marked = useMarked(React, controller, sessionId);
-      if (!controller.showRowButton()) return null;
+      const marked = useMarked(React, controller, sessionId, true);
+      if (marked === null) return null;
       const label = marked ? t('row.unmark') : t('row.mark');
       return h('button', {
         type: 'button',
@@ -8193,8 +8319,9 @@ window.__ModuleLoader__.load({
   }
 
   /** Compact attention dock: the unified detail list expands above it. */
-  function createSessionAttentionHud(React, controller, t) {
+  function createSessionAttentionHud(React, controller, t, preferences, shortcuts) {
     const h = React.createElement;
+    const useLayoutEffect = React.useLayoutEffect ?? React.useEffect;
     const runningSpinner = (key, size) => h('svg', {
       key,
       className: 'smk-running-spinner',
@@ -8220,10 +8347,46 @@ window.__ModuleLoader__.load({
       const [left, setLeft] = React.useState(12);
       const [bottom, setBottom] = React.useState(48);
       const rootRef = React.useRef(null);
+      const panelRef = React.useRef(null);
+      const toggleRef = React.useRef(null);
+      const previousFocus = React.useRef(null);
+      const restoreOnClose = React.useRef(true);
+      const hintId = React.useId();
       React.useEffect(() => controller.subscribe(() => bump((value) => value + 1)), []);
       const picker = controller.getMarkPicker();
       const open = picker !== null;
+      const panelItems = picker?.items ?? [];
+      const panelIndex = picker?.index ?? 0;
       const anchor = controller.anchor();
+      useFixedPageKeys(React, shortcuts, 'attention', panelItems.length, t, panelRef);
+
+      useLayoutEffect(() => {
+        const panel = panelRef.current;
+        if (!open || !panel || !pageOwnsKeys(panel)) return undefined;
+        const doc = panel.ownerDocument;
+        if (!panel.contains(doc.activeElement)) previousFocus.current = doc.activeElement;
+        const previous = previousFocus.current;
+        restoreOnClose.current = true;
+        panel.focus({ preventScroll: true });
+        return () => {
+          // The dock button mounts again after the dialog leaves the DOM.
+          queueMicrotask(() => {
+            if (!restoreOnClose.current || panelRef.current) return;
+            const active = doc.activeElement;
+            if (active && active !== doc.body && !panel.contains(active)) return;
+            const target = previous?.isConnected && previous !== doc.body ? previous : toggleRef.current;
+            target?.focus?.({ preventScroll: true });
+          });
+        };
+      }, [open]);
+
+      const openRow = (index) => {
+        const current = controller.getMarkPicker();
+        const row = index ?? current?.index;
+        if (!current?.items[row]) return false;
+        restoreOnClose.current = false;
+        return controller.confirmMarkPicker(row);
+      };
 
       React.useEffect(() => {
         const dom = typeof document !== 'undefined' ? document : null;
@@ -8331,6 +8494,7 @@ window.__ModuleLoader__.load({
           const root = rootRef.current;
           const target = event && event.target;
           if (root && target && typeof root.contains === 'function' && root.contains(target)) return;
+          restoreOnClose.current = false;
           controller.closeMarkPicker();
         };
         dom.addEventListener('pointerdown', onPointerDown, true);
@@ -8338,58 +8502,47 @@ window.__ModuleLoader__.load({
       }, [open]);
 
       React.useEffect(() => {
-        if (!picker) return undefined;
+        if (!open) return undefined;
         const dom = typeof document !== 'undefined' ? document : null;
         if (dom === null || typeof dom.addEventListener !== 'function') return undefined;
         const onKeyDown = (event) => {
-          if (!event || event.defaultPrevented || event.isComposing) return;
-          const plain = !event.ctrlKey && !event.altKey && !event.metaKey;
-          if (event.key === 'Escape') {
-            event.preventDefault();
-            event.stopPropagation();
-            controller.closeMarkPicker();
-            return;
+          const key = fixedPageKey(event);
+          const panel = panelRef.current;
+          if (!key || preferences?.isRecording?.() || !pageOwnsKeys(panel, event)) return;
+          switch (key) {
+            case 'ArrowUp':
+            case 'ArrowDown': {
+              if (!controller.moveMarkPicker(key === 'ArrowUp' ? -1 : 1)) return;
+              const selected = controller.getMarkPicker()?.index;
+              panel?.querySelectorAll('[role="option"]')[selected]?.focus();
+              break;
+            }
+            case 'Enter': {
+              const button = event.target?.closest?.('button');
+              if (button && panel?.contains(button)) return;
+              if (!openRow()) return;
+              break;
+            }
+            case 'Escape':
+              if (!controller.closeMarkPicker()) return;
+              break;
+            case 's':
+              if (!controller.toggleMarkPickerItem()) return;
+              // Unmarking may remove the focused row while the dialog stays open.
+              panel?.focus({ preventScroll: true });
+              break;
+            default:
+              if (!openRow(Number(key) - 1)) return;
           }
-          if (event.key === 'ArrowUp') {
-            event.preventDefault();
-            event.stopPropagation();
-            controller.moveMarkPicker(-1);
-            return;
-          }
-          if (event.key === 'ArrowDown') {
-            event.preventDefault();
-            event.stopPropagation();
-            controller.moveMarkPicker(1);
-            return;
-          }
-          if (!plain) return;
-          if ((event.key === 's' || event.key === 'S') && !event.shiftKey) {
-            event.preventDefault();
-            event.stopPropagation();
-            controller.toggleMarkPickerItem();
-            return;
-          }
-          const numberIndex = pickerNumberIndex(event.key);
-          if (numberIndex !== null) {
-            event.preventDefault();
-            event.stopPropagation();
-            if (numberIndex < picker.items.length) controller.confirmMarkPickerNumber(event.key);
-            return;
-          }
-          if (event.key === 'Enter') {
-            event.preventDefault();
-            event.stopPropagation();
-            controller.confirmMarkPicker();
-          }
+          event.preventDefault();
+          event.stopPropagation();
         };
         dom.addEventListener('keydown', onKeyDown, true);
         return () => dom.removeEventListener('keydown', onKeyDown, true);
-      }, [picker ? `${picker.index}:${picker.items.length}` : 'closed']);
+      }, [open]);
 
       const entries = controller.attentionEntries();
       if (entries.length === 0 && !open) return null;
-      const panelItems = picker ? picker.items : [];
-      const panelIndex = picker ? picker.index : 0;
       const filterRow = h('div', { key: 'filters', className: 'smk-attn-filters' }, [
         h('button', {
           key: 'running',
@@ -8422,14 +8575,15 @@ window.__ModuleLoader__.load({
           key: entry.sessionId,
           type: 'button',
           role: 'option',
+          tabIndex: index === panelIndex ? 0 : -1,
           'aria-selected': index === panelIndex ? 'true' : 'false',
           className: `smk-picker-item${index === panelIndex ? ' smk-picker-item-active' : ''}`,
           onPointerDown: (event) => {
             if (event && typeof event.preventDefault === 'function') event.preventDefault();
           },
-          onClick: () => controller.confirmMarkPicker(index),
+          onClick: () => openRow(index),
         }, [
-          h('span', { key: 'badge', className: 'smk-picker-badge' }, String(index + 1)),
+          index < 9 ? h('span', { key: 'badge', className: 'smk-picker-badge' }, String(index + 1)) : null,
           h('span', { key: 'title', className: 'smk-picker-item-title' }, entry.title || entry.sessionId),
           entry.marked ? h('span', {
             key: 'marked',
@@ -8477,6 +8631,7 @@ window.__ModuleLoader__.load({
       }, [
         open ? null : h('button', {
           key: 'toggle',
+          ref: toggleRef,
           type: 'button',
           className: 'smk-attn-toggle',
           title: summary,
@@ -8489,9 +8644,19 @@ window.__ModuleLoader__.load({
         ]),
         open ? h('div', {
           key: 'panel',
+          ref: panelRef,
           className: 'smk-attn-panel',
+          tabIndex: -1,
           role: 'dialog',
           'aria-label': t('picker.title'),
+          'aria-describedby': hintId,
+          onBlur: (event) => {
+            const next = event.relatedTarget;
+            if (!next || event.currentTarget.contains(next)) return;
+            restoreOnClose.current = false;
+            controller.closeMarkPicker();
+          },
+          'data-shortcut-modal': SM_ATTENTION_ID,
           'data-dsh-nav-history': 'attention-list',
         }, [
           h('div', { key: 'head', className: 'smk-picker-head' }, [
@@ -8499,7 +8664,8 @@ window.__ModuleLoader__.load({
             filterRow,
           ]),
           list,
-          h('div', { key: 'hint', className: 'smk-picker-hint' }, t('picker.hint')),
+          h('div', { key: 'hint', id: hintId, className: 'smk-picker-hint' },
+            t(panelItems.length ? 'picker.hint' : 'picker.emptyHint')),
         ]) : null,
       ]);
     };
@@ -8571,7 +8737,7 @@ window.__ModuleLoader__.load({
       }, 'nav-history: styles'));
 
       const settings = loadSettings();
-      const toolStore = createToolStore([TOOL_NAV, TOOL_PRESETS, TOOL_MARKS]);
+      const toolStore = createToolStore([TOOL_BASIC, TOOL_NAV, TOOL_PRESETS, TOOL_MARKS]);
       keep(ctx.effect(() => () => toolStore.dispose(), 'nav-history: tool store'));
       const controller = createNavHistory({
         limit: LIMIT,
@@ -8596,11 +8762,15 @@ window.__ModuleLoader__.load({
         onError: (error) => console.warn('[nav-history] restore dropped one entry:', error),
       });
 
+      const composer = createComposerFocus(ctx);
+      keep(ctx.effect(() => composer.install(), 'nav-history: composer focus'));
       const presets = createPresetController({
-        ctx,
+        ctx, composer,
         t: presetT,
         isEnabled: () => toolStore.getEnabled(TOOL_PRESETS),
       });
+      const preferences = createShortcutPreferences(ctx.shortcuts);
+      keep(ctx.effect(() => () => preferences.dispose(), 'nav-history: shortcut preferences'));
       const marks = createSessionMarks({ ctx, t: marksT });
       keep(ctx.effect(() => () => marks.dispose(), 'nav-history: session marks'));
 
@@ -8642,21 +8812,33 @@ window.__ModuleLoader__.load({
         }
       };
 
-      const NavBar = createNavBar(React, controller, fallbackT, navGate);
+      const BasicSettings = createBasicSettings(React, fallbackT);
+      const NavBar = createNavBar(React, controller, fallbackT, navGate, preferences);
       const NavSettings = createNavHistorySettings(React, controller, fallbackT);
       const PresetSettings = createPresetSettingsBlock(React, presets, presetT);
-      const PresetMenuSurface = createPresetMenuSection(React, presets, presetT);
+      const PresetMenuSurface = createPresetMenuSection(React, presets, presetT, ctx.shortcuts);
       const PresetMenu = createToolGate(React, PresetMenuSurface, presetsGate);
       const PresetToastSurface = createPresetToast(React, presets);
       const PresetToast = createToolGate(React, PresetToastSurface, presetsGate);
-      const MarkSettings = createSessionMarksSettings(React, marks, marksT, createPresetSwitch(React));
+      const MarkSettings = createSessionMarksSettings(React, marks, marksT);
       const MarkMenuIcon = createSessionMarkMenuIcon(React);
       const MarkRowButton = createToolGate(React, createSessionMarkRowButton(React, marks, marksT), marksGate);
       const MarkIndicator = createToolGate(React, createSessionMarkIndicator(React, marks, marksT), marksGate);
       const MarkToast = createToolGate(React, createSessionMarkToast(React, marks), marksGate);
-      const MarkAttentionHud = createToolGate(React, createSessionAttentionHud(React, marks, marksT), marksGate);
+      const MarkAttentionHud = createToolGate(React, createSessionAttentionHud(React, marks, marksT, preferences, ctx.shortcuts), marksGate);
 
       const tools = [
+        {
+          id: TOOL_BASIC,
+          order: 0,
+          alwaysOn: true,
+          Icon: createToolIcon(React, TOOL_BASIC),
+          titleKey: 'tool.basic.title',
+          descKey: 'tool.basic.desc',
+          summaryKey: 'tool.basic.summary',
+          status: () => STATUS_RUNNING,
+          Settings: BasicSettings,
+        },
         {
           id: TOOL_NAV,
           order: 10,
@@ -8695,13 +8877,14 @@ window.__ModuleLoader__.load({
           descKey: 'tool.marks.desc',
           summaryKey: () => (countMarks() === 0 ? 'tool.marks.summaryEmpty' : 'tool.marks.summary'),
           summaryVars: () => ({ count: countMarks() }),
-          status: () => (countMarks() === 0 ? STATUS_NEEDS_CONFIG : STATUS_RUNNING),
+          // The attention list also works before a session is manually marked.
+          status: () => STATUS_RUNNING,
           subscribe: (listener) => marks.subscribe(listener),
           Settings: MarkSettings,
         },
       ];
 
-      const ToolsetCard = createToolsetCard(React, { tools, store: toolStore, t: fallbackT });
+      const ToolsetCard = createToolsetCard(React, { tools, store: toolStore, t: fallbackT, shortcutPreferences: preferences });
 
       // Same call the chat's own "load earlier" button makes: session.loadOlder().
       // Preferring the service over a guessed DOM button removes a whole class of
@@ -8914,19 +9097,20 @@ window.__ModuleLoader__.load({
         } catch (error) {
           console.warn('[nav-history] workspace tracking unavailable:', error);
         }
+        disposers.push(registerBasicShortcuts(ctx, composer, fallbackT, preferences));
         disposers.push(installGated(navGate, () => installSequence([
           () => installMouseButtons(controller),
-          () => installRepeatNavigation(ctx),
-          () => installPageMessageNavigation(),
-          () => registerShortcuts(ctx, controller, fallbackT),
+          () => installRepeatNavigation(ctx, preferences),
+          () => installPageMessageNavigation(preferences),
+          () => registerShortcuts(ctx, controller, fallbackT, preferences),
         ])));
         disposers.push(installGated(
           presetsGate,
-          () => registerPresetShortcuts(ctx.shortcuts, presets, presetT),
+          () => registerPresetShortcuts(ctx.shortcuts, presets, presetT, preferences),
         ));
         disposers.push(installGated(
           marksGate,
-          () => registerSessionMarkShortcuts(ctx.shortcuts, marks, marksT),
+          () => registerSessionMarkShortcuts(ctx.shortcuts, marks, marksT, preferences),
         ));
         /* Native session context-menu row: the shared menu supplies the row
            style, separators and keyboard handling, so the mark action matches

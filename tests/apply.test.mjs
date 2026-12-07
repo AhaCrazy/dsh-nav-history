@@ -193,6 +193,7 @@ test('apply registers the bottom bar, shortcuts and tracking subscriptions', () 
   assert.equal(typeof configSlot.component, 'function');
 
   assert.deepEqual(registeredShortcuts.map((item) => item.id).sort(), [
+    'nav-history.basic.focus-input',
     'nav-history.history.back',
     'nav-history.history.forward',
     'nav-history.history.next-message',
@@ -238,7 +239,8 @@ test('apply registers the bottom bar, shortcuts and tracking subscriptions', () 
     }
     assert.ok(shortcut.defaults['desktop:windows']);
     assert.ok(shortcut.defaults['desktop:macos']);
-    assert.equal(shortcut.defaults['desktop:linux'], undefined);
+    if (shortcut.id === 'nav-history.basic.focus-input') assert.deepEqual(shortcut.defaults['desktop:linux'], { code: 'KeyI', modifiers: ['alt'] });
+    else assert.equal(shortcut.defaults['desktop:linux'], undefined);
     // Arrow-key commands stay desktop-only (those keys are reserved in the
     // browser), while the model-menu opener adds a browser-safe default.
     if (shortcut.id === 'nav-history.presets.model-menu'
@@ -256,8 +258,8 @@ test('apply registers the bottom bar, shortcuts and tracking subscriptions', () 
   const nextSession = registeredShortcuts.find((item) => item.id === 'nav-history.session.next');
   assert.deepEqual(prevMessage.defaults, {});
   assert.deepEqual(nextMessage.defaults, {});
-  assert.deepEqual(prevSession.defaults['desktop:windows'], { code: 'ArrowUp', modifiers: ['alt'] });
-  assert.deepEqual(nextSession.defaults['desktop:windows'], { code: 'ArrowDown', modifiers: ['alt'] });
+  assert.deepEqual(prevSession.defaults['desktop:windows'], { code: 'ArrowUp', modifiers: ['control'] });
+  assert.deepEqual(nextSession.defaults['desktop:windows'], { code: 'ArrowDown', modifiers: ['control'] });
   assert.ok(prevMessage.aliases.includes('nav history previous message'));
   assert.ok(nextMessage.aliases.includes('nav history next message'));
   // The shortcut also handles presses while the composer has focus; the
@@ -293,10 +295,10 @@ test('apply registers the bottom bar, shortcuts and tracking subscriptions', () 
   assert.equal(config[1]['data-dsh-nav-history'], 'toolset');
   assert.equal(config[1]['data-view'], 'list');
   const rows = findAll(config, (node) => node[1] && node[1].className === 'dnt-row');
-  assert.equal(rows.length, 3, 'all three tools are listed');
+  assert.equal(rows.length, 4, 'all four tools are listed');
   const toolNames = findAll(config, (node) => node[1] && node[1].className === 'dnt-name')
     .map((node) => node[2]);
-  assert.deepEqual(toolNames, ['tool.nav.title', 'tool.presets.title', 'tool.marks.title']);
+  assert.deepEqual(toolNames, ['tool.basic.title', 'tool.nav.title', 'tool.presets.title', 'tool.marks.title']);
 
   // Without the model-directory service the preset tool reports "unavailable"
   // rather than pretending it can switch models.
@@ -310,10 +312,15 @@ test('apply registers the bottom bar, shortcuts and tracking subscriptions', () 
   ctx.modelDirectories = savedDirectories;
 
   // Tool switches are independent and persist through their own store.
-  const switches = findAll(
+  const [basicSwitch, ...switches] = findAll(
     config,
     (node) => typeof node[0] === 'function' && node[1] && node[1].onChange && node[1].label,
   );
+  const basicControl = renderNode(basicSwitch);
+  assert.equal(basicControl[1].disabled, true);
+  assert.equal(basicControl[1]['aria-checked'], true);
+  basicSwitch[1].onChange(false);
+  assert.equal(shortcutRegistry.has('nav-history.basic.focus-input'), true);
   assert.equal(switches.length, 3);
   assert.equal(switches[0][1].checked, true);
   switches[1][1].onChange(false);
@@ -330,7 +337,8 @@ test('apply registers the bottom bar, shortcuts and tracking subscriptions', () 
     afterToggle,
     (node) => node[1] && node[1].className === 'dnt-status-text',
   ).map((node) => node[2]);
-  assert.deepEqual(statusLabels, ['tools.status.running', 'tools.status.disabled', 'tools.status.needsConfig']);
+  assert.deepEqual(statusLabels, ['tools.status.running', 'tools.status.running', 'tools.status.disabled', 'tools.status.running'],
+    'marks can display unread completions before a session is marked');
 
   // A tool page carries that tool's own settings; the choice row still writes
   // through the navigation controller.
@@ -345,6 +353,11 @@ test('apply registers the bottom bar, shortcuts and tracking subscriptions', () 
     return renderNode(settingsNode);
   };
   const settings = navPage();
+  const shortcutIds = (page) => findAll(page, (node) => node[1]?.['data-shortcut-id']).map((node) => node[1]['data-shortcut-id']);
+  assert.deepEqual(shortcutIds(settings), ['nav-history.history.back', 'nav-history.history.forward', 'nav-history.history.prev-message', 'nav-history.history.next-message']);
+  const basicPage = configSlot.component({ initialView: { kind: 'tool', id: 'basic' } });
+  const basicSettings = findAll(basicPage, (node) => node[1]?.toolId === 'basic')[0];
+  assert.deepEqual(shortcutIds(renderNode(basicSettings)), ['nav-history.session.prev', 'nav-history.session.next', 'nav-history.basic.focus-input']);
   const radios = findAll(settings, (node) => node[1] && node[1].role === 'radio');
   assert.equal(radios.length, 7);
   const choiceFive = radios.find((node) => node[2] === '5');
@@ -355,6 +368,15 @@ test('apply registers the bottom bar, shortcuts and tracking subscriptions', () 
     (node) => node[1] && node[1].role === 'radio' && node[2] === '5',
   )[0];
   assert.equal(checkedFive[1]['aria-checked'], true);
+  assert.equal(checkedFive[1].tabIndex, 0);
+  assert.equal(radios.filter((radio) => radio[1].tabIndex === 0).length, 1, 'one tab stop per radio group');
+  const visibleGroup = findAll(settings, (node) => node[1]?.role === 'radiogroup')[0];
+  let focusedChoice = '';
+  const buttons = radios.map((radio) => ({ click: radio[1].onClick, focus: () => { focusedChoice = radio[2]; } }));
+  visibleGroup[1].onKeyDown({ key: 'ArrowLeft', target: buttons[0], currentTarget: { children: buttons },
+    preventDefault() {}, stopPropagation() {} });
+  assert.equal(focusedChoice, '7', 'left arrow wraps the focus and selection to the last choice');
+  assert.equal(JSON.parse(storage.get('dsh.nav-history.settings.v1')).maxVisible, 7);
 
   // The entry-width slider clamps through the controller and repaints the bar.
   const widthNode = findAll(settings, (node) => node[1] && node[1].type === 'range')[0];
@@ -371,6 +393,9 @@ test('apply registers the bottom bar, shortcuts and tracking subscriptions', () 
   // both exactly once (a duplicate registration would throw in the fake host).
   switches[0][1].onChange(false);
   assert.equal(shortcutRegistry.has('nav-history.history.back'), false);
+  assert.equal(shortcutRegistry.has('nav-history.session.prev'), true);
+  assert.equal(shortcutRegistry.has('nav-history.session.next'), true);
+  assert.equal(shortcutRegistry.has('nav-history.basic.focus-input'), true);
   assert.equal(shortcutRegistry.has('nav-history.history.forward'), false);
   assert.equal(shortcutRegistry.has('nav-history.history.prev-message'), false);
   assert.equal(barSlot.component({ t: (key) => key }), null);

@@ -1,4 +1,5 @@
 import {
+  COMMAND_IDS,
   DEFAULT_ENTRY_WIDTH,
   DEFAULT_VISIBLE,
   MAX_ENTRY_WIDTH,
@@ -8,6 +9,23 @@ import {
   WIDTH_STEP,
 } from './constants.js';
 import { installBarInsets } from './insets.js';
+import { formatText } from './toolset/routing.js';
+import { settingsSection, settingsField } from './toolset/settings.js';
+import { shortcutKeyText, useShortcutEditor } from './toolset/shortcut-editor.js';
+
+export function createBasicSettings(React, t) {
+  const h = React.createElement;
+  return function BasicSettings(props) {
+    const editor = useShortcutEditor(React, props.shortcutPreferences, undefined, t);
+    return h('div', { className: 'dnt-settings' },
+      settingsSection(h, 'keys', t('config.groupShortcuts'), t('keys.hint'),
+        editor.row(COMMAND_IDS.prevSession, t('prevSession')),
+        editor.row(COMMAND_IDS.nextSession, t('nextSession')),
+        editor.row(COMMAND_IDS.focusInput, t('focusInput')),
+      ),
+    );
+  };
+}
 
 /**
  * Body of the "navigation history" tool page inside the toolset card. The card
@@ -19,6 +37,7 @@ function createNavHistorySettings(React, controller, fallbackT) {
   const h = React.createElement;
   return function NavHistorySettings(props) {
     const t = props && typeof props.t === 'function' ? props.t : fallbackT;
+    const editor = useShortcutEditor(React, props?.shortcutPreferences, props?.shortcutDisabledHint, t);
     const [maxVisible, setMaxVisible] = React.useState(controller.getMaxVisible());
     const [entryWidth, setEntryWidth] = React.useState(controller.getEntryWidth());
     React.useEffect(() => {
@@ -36,86 +55,78 @@ function createNavHistorySettings(React, controller, fallbackT) {
       };
     }, []);
 
+    const visibleLabel = t('config.maxVisible');
     const choices = [];
-    for (let value = MIN_VISIBLE; value <= MAX_VISIBLE; value += 1) choices.push(value);
-
-    return h(
-      'div',
-      {
-        className: 'dnt-settings',
-        'data-dsh-nav-history-config': '',
-        'aria-label': t('config.title'),
+    for (let value = MIN_VISIBLE; value <= MAX_VISIBLE; value += 1) {
+      choices.push(h('button', {
+        key: value,
+        type: 'button',
+        className: 'dnt-segment',
+        role: 'radio',
+        'aria-checked': value === maxVisible,
+        tabIndex: value === maxVisible ? 0 : -1,
+        onClick: () => controller.setMaxVisible(value),
+      }, String(value)));
+    }
+    const visibleControl = h('div', {
+      className: 'dnt-segments', role: 'radiogroup', 'aria-label': visibleLabel,
+      onKeyDown: (event) => {
+        if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+        const steps = { ArrowLeft: -1, ArrowUp: -1, ArrowRight: 1, ArrowDown: 1 };
+        const step = steps[event.key];
+        if (typeof step !== 'number') return;
+        const radios = Array.from(event.currentTarget.children);
+        const index = radios.indexOf(event.target);
+        if (index === -1) return;
+        event.preventDefault();
+        event.stopPropagation();
+        const next = radios[(index + step + radios.length) % radios.length];
+        next.focus();
+        next.click();
       },
-      h(
-        'div',
-        { className: 'dnt-group' },
-        h('h4', { className: 'dnt-group-title' }, t('config.groupDisplay')),
-        h(
-          'div',
-          { className: 'dnt-row-inline' },
-          h('span', { className: 'dnt-label' }, t('config.maxVisible')),
-          h(
-            'div',
-            { className: 'dnh-cfg-choices', role: 'radiogroup', 'aria-label': t('config.maxVisible') },
-            ...choices.map((value) =>
-              h(
-                'button',
-                {
-                  key: String(value),
-                  type: 'button',
-                  role: 'radio',
-                  'aria-checked': value === maxVisible,
-                  className: `dnh-choice${value === maxVisible ? ' dnh-choice-active' : ''}`,
-                  onClick: () => controller.setMaxVisible(value),
-                },
-                String(value),
-              ),
-            ),
-          ),
-        ),
-        h('p', { className: 'dnt-hint' }, t('config.hint')),
-        h(
-          'div',
-          { className: 'dnt-row-inline' },
-          h('span', { className: 'dnt-label' }, t('config.entryWidth')),
-          h(
-            'div',
-            { className: 'dnh-cfg-width' },
-            h('input', {
-              type: 'range',
-              min: MIN_ENTRY_WIDTH,
-              max: MAX_ENTRY_WIDTH,
-              step: WIDTH_STEP,
-              value: entryWidth,
-              'aria-label': t('config.entryWidth'),
-              onChange: (event) => controller.setEntryWidth(Number(event.target.value)),
-            }),
-            h('span', { className: 'dnh-cfg-value' }, t('config.widthValue').replace('{width}', String(entryWidth))),
-          ),
-        ),
-        h('p', { className: 'dnt-hint' }, t('config.widthHint')),
-      ),
-      h(
-        'div',
-        { className: 'dnt-group' },
-        h('h4', { className: 'dnt-group-title' }, t('config.groupShortcuts')),
-        h('p', { className: 'dnt-hint' }, t('config.shortcuts')),
-      ),
-      h(
-        'div',
-        { className: 'dnt-footer' },
-        h(
-          'button',
-          {
+    }, ...choices);
+
+    const widthLabel = t('config.entryWidth');
+    const widthValue = formatText(t, 'config.widthValue', { width: entryWidth });
+    const widthControl = h('div', { className: 'dnh-cfg-width' },
+      h('input', {
+        type: 'range',
+        min: MIN_ENTRY_WIDTH,
+        max: MAX_ENTRY_WIDTH,
+        step: WIDTH_STEP,
+        value: entryWidth,
+        'aria-label': widthLabel,
+        'aria-valuetext': widthValue,
+        onChange: (event) => controller.setEntryWidth(Number(event.target.value)),
+      }),
+      h('span', { className: 'dnh-cfg-value', 'aria-hidden': true }, widthValue),
+    );
+
+    return h('div', {
+      className: 'dnt-settings',
+      'data-dsh-nav-history-config': '',
+      'aria-label': t('config.title'),
+    },
+      settingsSection(h, 'display', t('config.groupDisplay'), null,
+        settingsField(h, 'maxVisible', visibleLabel, t('config.hint'), visibleControl),
+        settingsField(h, 'entryWidth', widthLabel,
+          formatText(t, 'config.widthHint', { min: MIN_ENTRY_WIDTH, max: MAX_ENTRY_WIDTH }), widthControl),
+        h('div', { className: 'dnt-actions' },
+          h('button', {
             type: 'button',
-            className: 'dnt-link',
+            className: 'dnt-button',
             onClick: () => {
               controller.setMaxVisible(DEFAULT_VISIBLE);
               controller.setEntryWidth(DEFAULT_ENTRY_WIDTH);
             },
-          },
-          t('config.reset'),
+          }, t('config.reset')),
         ),
+      ),
+      settingsSection(h, 'shortcuts', t('config.groupShortcuts'), props?.shortcutDisabledHint || t('config.messageHint'),
+        editor.row(COMMAND_IDS.back, t('back')),
+        editor.row(COMMAND_IDS.forward, t('forward')),
+        editor.row(COMMAND_IDS.prevMessage, t('prevMessage')),
+        editor.row(COMMAND_IDS.nextMessage, t('nextMessage')),
       ),
     );
   };
@@ -156,7 +167,7 @@ function createNavIcon(React) {
  * off the strip renders nothing, but the slot stays registered so flipping the
  * switch back on restores it without a reload.
  */
-function createNavBar(React, controller, fallbackT, gate) {
+function createNavBar(React, controller, fallbackT, gate, preferences) {
   const h = React.createElement;
   const NavIcon = createNavIcon(React);
   // The ref callback is created once so React only calls it on mount/unmount;
@@ -196,26 +207,31 @@ function createNavBar(React, controller, fallbackT, gate) {
     const t = props && typeof props.t === 'function' ? props.t : fallbackT;
     const [enabled, setEnabled] = React.useState(() => (gate ? gate.enabled() : true));
     const [snapshot, setSnapshot] = React.useState(controller.getSnapshot());
+    const [, refreshShortcuts] = React.useState(0);
     React.useEffect(() => {
       let alive = true;
       const refresh = () => {
         if (alive) setSnapshot(controller.getSnapshot());
       };
       const off = controller.subscribe(refresh);
+      const offShortcuts = preferences?.subscribe(() => refreshShortcuts((version) => version + 1));
       const offGate = gate ? gate.subscribe(() => setEnabled(gate.enabled())) : null;
       refresh();
       return () => {
         alive = false;
         off();
+        offShortcuts?.();
         if (typeof offGate === 'function') offGate();
       };
     }, []);
 
     if (!enabled) return null;
 
-    const mac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/i.test(navigator.platform || '');
-    const backKey = mac ? '⌘[' : 'Alt+←';
-    const forwardKey = mac ? '⌘]' : 'Alt+→';
+    const buttonTitle = (action) => {
+      const entry = preferences?.entry(COMMAND_IDS[action]);
+      const keys = entry?.available && !entry.issue && !entry.conflicts?.length ? shortcutKeyText(entry) : '';
+      return keys ? `${t(action)} (${keys})` : t(action);
+    };
     const count = snapshot.length > 1
       ? t('count')
         .replace('{index}', String(snapshot.index + 1))
@@ -229,7 +245,7 @@ function createNavBar(React, controller, fallbackT, gate) {
           type: 'button',
           className: 'dnh-btn',
           disabled: !snapshot.canBack,
-          title: `${t('back')} (${backKey})`,
+          title: buttonTitle('back'),
           'aria-label': t('back'),
           onClick: () => controller.back(),
         },
@@ -241,7 +257,7 @@ function createNavBar(React, controller, fallbackT, gate) {
           type: 'button',
           className: 'dnh-btn',
           disabled: !snapshot.canForward,
-          title: `${t('forward')} (${forwardKey})`,
+          title: buttonTitle('forward'),
           'aria-label': t('forward'),
           onClick: () => controller.forward(),
         },

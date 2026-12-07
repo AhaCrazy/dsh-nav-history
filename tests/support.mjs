@@ -2,8 +2,10 @@
 import { readFileSync } from 'node:fs';
 import { createNavHistory } from '../src/history.js';
 
+let nextStubId = 0;
 export const ReactStub = {
   createElement: (...args) => args,
+  useId: () => `stub-${++nextStubId}`,
   useState: (value) => [typeof value === 'function' ? value() : value, () => {}],
   useEffect: () => {},
   useRef: (value) => ({ current: value }),
@@ -113,7 +115,7 @@ export function renderNode(node) {
 }
 
 /** Evaluate the generated browser bundle and return its registration + module. */
-export function loadBundle() {
+export function loadBundle(React = ReactStub) {
   const source = readFileSync(new URL('../client.js', import.meta.url), 'utf8');
   let registration = null;
   const win = {
@@ -128,7 +130,7 @@ export function loadBundle() {
   const plugin = registration === null
     ? null
     : registration.factory((id) => {
-        if (id === 'react') return ReactStub;
+        if (id === 'react') return React;
         throw new Error(`unexpected module request: ${id}`);
       });
   return { registration, plugin, source, window: win };

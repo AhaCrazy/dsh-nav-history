@@ -4,6 +4,7 @@
  * and performs the actual session switch through `uiWorkspace.openSession`.
  */
 import { SM_SHORTCUT_IDS, SM_TOAST_MS } from './constants.js';
+import { describeShortcutEdit } from '../shortcuts.js';
 import { workspaceSessionOrder } from '../session-navigation.js';
 import { loadMarkState, saveMarkState } from './storage.js';
 import {
@@ -472,14 +473,8 @@ function createSessionMarks(options) {
     }
   }
 
-  function describeShortcut(binding) {
-    const shortcuts = shortcutsService();
-    if (!shortcuts || typeof shortcuts.describeBinding !== 'function') return null;
-    try {
-      return shortcuts.describeBinding(binding);
-    } catch (error) {
-      return null;
-    }
+  function describeShortcut(binding, commandId) {
+    return describeShortcutEdit(shortcutsService(), binding, commandId);
   }
 
   async function editShortcut(edit) {

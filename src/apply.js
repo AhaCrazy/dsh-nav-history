@@ -25,7 +25,10 @@ import {
 } from './utils.js';
 import { loadHistory, loadSettings, saveHistory, saveSettings } from './storage.js';
 import { installMouseButtons, installPageMessageNavigation, installRepeatNavigation, registerShortcuts } from './shortcuts.js';
-import { createNavBar, createNavHistorySettings } from './view.js';
+import { createBasicSettings, createNavBar, createNavHistorySettings } from './view.js';
+import { createShortcutPreferences } from './toolset/shortcut-preferences.js';
+import { createComposerFocus } from './basic/composer-focus.js';
+import { registerBasicShortcuts } from './basic/shortcuts.js';
 import { MP_NS } from './model-presets/constants.js';
 import { MP_CSS } from './model-presets/styles.js';
 import { mpEn, mpZh } from './model-presets/locales.js';
@@ -35,7 +38,6 @@ import { orderedPresetSlots } from './model-presets/engine.js';
 import {
   createPresetMenuSection,
   createPresetSettingsBlock,
-  createPresetSwitch,
   createPresetToast,
 } from './model-presets/view.js';
 import { SM_NS, SM_TOGGLE_ID } from './session-marks/constants.js';
@@ -57,6 +59,7 @@ import {
   STATUS_NEEDS_CONFIG,
   STATUS_RUNNING,
   STATUS_UNAVAILABLE,
+  TOOL_BASIC,
   TOOL_MARKS,
   TOOL_NAV,
   TOOL_PRESETS,
@@ -130,7 +133,7 @@ export function createClientModule(React) {
     }, 'nav-history: styles'));
 
     const settings = loadSettings();
-    const toolStore = createToolStore([TOOL_NAV, TOOL_PRESETS, TOOL_MARKS]);
+    const toolStore = createToolStore([TOOL_BASIC, TOOL_NAV, TOOL_PRESETS, TOOL_MARKS]);
     keep(ctx.effect(() => () => toolStore.dispose(), 'nav-history: tool store'));
     const controller = createNavHistory({
       limit: LIMIT,
@@ -155,11 +158,15 @@ export function createClientModule(React) {
       onError: (error) => console.warn('[nav-history] restore dropped one entry:', error),
     });
 
+    const composer = createComposerFocus(ctx);
+    keep(ctx.effect(() => composer.install(), 'nav-history: composer focus'));
     const presets = createPresetController({
-      ctx,
+      ctx, composer,
       t: presetT,
       isEnabled: () => toolStore.getEnabled(TOOL_PRESETS),
     });
+    const preferences = createShortcutPreferences(ctx.shortcuts);
+    keep(ctx.effect(() => () => preferences.dispose(), 'nav-history: shortcut preferences'));
     const marks = createSessionMarks({ ctx, t: marksT });
     keep(ctx.effect(() => () => marks.dispose(), 'nav-history: session marks'));
 
@@ -201,21 +208,33 @@ export function createClientModule(React) {
       }
     };
 
-    const NavBar = createNavBar(React, controller, fallbackT, navGate);
+    const BasicSettings = createBasicSettings(React, fallbackT);
+    const NavBar = createNavBar(React, controller, fallbackT, navGate, preferences);
     const NavSettings = createNavHistorySettings(React, controller, fallbackT);
     const PresetSettings = createPresetSettingsBlock(React, presets, presetT);
-    const PresetMenuSurface = createPresetMenuSection(React, presets, presetT);
+    const PresetMenuSurface = createPresetMenuSection(React, presets, presetT, ctx.shortcuts);
     const PresetMenu = createToolGate(React, PresetMenuSurface, presetsGate);
     const PresetToastSurface = createPresetToast(React, presets);
     const PresetToast = createToolGate(React, PresetToastSurface, presetsGate);
-    const MarkSettings = createSessionMarksSettings(React, marks, marksT, createPresetSwitch(React));
+    const MarkSettings = createSessionMarksSettings(React, marks, marksT);
     const MarkMenuIcon = createSessionMarkMenuIcon(React);
     const MarkRowButton = createToolGate(React, createSessionMarkRowButton(React, marks, marksT), marksGate);
     const MarkIndicator = createToolGate(React, createSessionMarkIndicator(React, marks, marksT), marksGate);
     const MarkToast = createToolGate(React, createSessionMarkToast(React, marks), marksGate);
-    const MarkAttentionHud = createToolGate(React, createSessionAttentionHud(React, marks, marksT), marksGate);
+    const MarkAttentionHud = createToolGate(React, createSessionAttentionHud(React, marks, marksT, preferences, ctx.shortcuts), marksGate);
 
     const tools = [
+      {
+        id: TOOL_BASIC,
+        order: 0,
+        alwaysOn: true,
+        Icon: createToolIcon(React, TOOL_BASIC),
+        titleKey: 'tool.basic.title',
+        descKey: 'tool.basic.desc',
+        summaryKey: 'tool.basic.summary',
+        status: () => STATUS_RUNNING,
+        Settings: BasicSettings,
+      },
       {
         id: TOOL_NAV,
         order: 10,
@@ -254,13 +273,14 @@ export function createClientModule(React) {
         descKey: 'tool.marks.desc',
         summaryKey: () => (countMarks() === 0 ? 'tool.marks.summaryEmpty' : 'tool.marks.summary'),
         summaryVars: () => ({ count: countMarks() }),
-        status: () => (countMarks() === 0 ? STATUS_NEEDS_CONFIG : STATUS_RUNNING),
+        // The attention list also works before a session is manually marked.
+        status: () => STATUS_RUNNING,
         subscribe: (listener) => marks.subscribe(listener),
         Settings: MarkSettings,
       },
     ];
 
-    const ToolsetCard = createToolsetCard(React, { tools, store: toolStore, t: fallbackT });
+    const ToolsetCard = createToolsetCard(React, { tools, store: toolStore, t: fallbackT, shortcutPreferences: preferences });
 
     // Same call the chat's own "load earlier" button makes: session.loadOlder().
     // Preferring the service over a guessed DOM button removes a whole class of
@@ -473,19 +493,20 @@ export function createClientModule(React) {
       } catch (error) {
         console.warn('[nav-history] workspace tracking unavailable:', error);
       }
+      disposers.push(registerBasicShortcuts(ctx, composer, fallbackT, preferences));
       disposers.push(installGated(navGate, () => installSequence([
         () => installMouseButtons(controller),
-        () => installRepeatNavigation(ctx),
-        () => installPageMessageNavigation(),
-        () => registerShortcuts(ctx, controller, fallbackT),
+        () => installRepeatNavigation(ctx, preferences),
+        () => installPageMessageNavigation(preferences),
+        () => registerShortcuts(ctx, controller, fallbackT, preferences),
       ])));
       disposers.push(installGated(
         presetsGate,
-        () => registerPresetShortcuts(ctx.shortcuts, presets, presetT),
+        () => registerPresetShortcuts(ctx.shortcuts, presets, presetT, preferences),
       ));
       disposers.push(installGated(
         marksGate,
-        () => registerSessionMarkShortcuts(ctx.shortcuts, marks, marksT),
+        () => registerSessionMarkShortcuts(ctx.shortcuts, marks, marksT, preferences),
       ));
       /* Native session context-menu row: the shared menu supplies the row
          style, separators and keyboard handling, so the mark action matches

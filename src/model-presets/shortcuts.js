@@ -8,6 +8,7 @@
  * removed slot disappears from Settings → Shortcuts immediately.
  */
 import { LABEL_PREFIX } from '../constants.js';
+import { registerPluginShortcut } from '../shortcuts.js';
 import { migrateLegacyCommandIds } from '../shortcut-migration.js';
 import {
   MP_EFFORT_DOWN_ID,
@@ -19,7 +20,8 @@ import {
   MP_REGIONS,
   presetCommandId,
 } from './constants.js';
-import { installCaretTracking, returnToComposer } from './caret.js';
+import { fixedPageKey, pageOwnsKeys } from '../toolset/context-keys.js';
+import { composerSessionOf } from '../basic/composer-focus.js';
 import { orderedPresetSlots } from './engine.js';
 import { slotBadge } from './utils.js';
 
@@ -46,7 +48,6 @@ function presetDefaultBinding(code) {
  * `[data-slot="<key>"]` wrapper around every slot render site; the trigger is
  * the menu button inside the `conversation.input.model` slot.
  */
-const MODEL_TRIGGER_SELECTOR = '[data-slot="conversation.input.model"] button[aria-haspopup="menu"]';
 const PRESET_MENU_SELECTOR = '[data-dsh-nav-history="model-presets-menu"]';
 
 /** The visible model-menu section while it is open, or null when it is not mounted. */
@@ -85,27 +86,15 @@ function focusActivePresetRow(doc) {
   if (row === null || typeof row.focus !== 'function') return false;
   try {
     row.focus();
-    verifyPresetRowFocus(doc, row);
+    // Let this mount's layout effects settle before the next user input.
+    const menu = section.closest?.('[role="menu"]');
+    if (menu?.contains) queueMicrotask(() => {
+      if (row.isConnected && doc.activeElement !== row && menu.contains(doc.activeElement)) row.focus();
+    });
     return true;
   } catch (error) {
     return false;
   }
-}
-
-/** DSH may focus a menu cell in its own layout effect right after opening. */
-function verifyPresetRowFocus(doc, row) {
-  if (!doc || typeof doc.activeElement === 'undefined' || typeof setTimeout !== 'function') return;
-  const focusRow = () => {
-    try {
-      if (!row || row.isConnected === false) return;
-      if (doc.activeElement !== row && typeof row.focus === 'function') row.focus();
-    } catch (error) {
-      /* ignore */
-    }
-  };
-  setTimeout(focusRow, 0);
-  setTimeout(focusRow, 50);
-  setTimeout(focusRow, 150);
 }
 
 /** Retry the initial row focus until the portaled section has mounted. */
@@ -120,10 +109,22 @@ function scheduleFocusPresetRow(doc) {
   attempt(4);
 }
 
+/** Capture the portaled menu's owner before the host unmounts it. */
+function presetMenuSession(section, controller) {
+  return section?.getAttribute?.('data-preset-session') || controller.currentSessionId?.();
+}
+
+function focusAfterPresetMenuCloses(controller, sessionId) {
+  if (!sessionId) return;
+  setTimeout(() => { controller.focusComposer?.(sessionId); }, 0);
+}
+
 /** Click the visible native model trigger, then park the keyboard on the active preset. */
 function openModelMenu(controller, t) {
   const doc = typeof document === 'undefined' ? null : document;
-  const trigger = findModelTrigger(doc);
+  const section = presetMenuSection(doc);
+  const sessionId = presetMenuSession(section, controller);
+  const trigger = findModelTrigger(doc, sessionId);
   if (trigger === null) {
     if (controller && typeof controller.notifyUser === 'function') {
       controller.notifyUser(t('toast.noComposer'));
@@ -137,7 +138,7 @@ function openModelMenu(controller, t) {
   } catch (error) {
     wasOpen = false;
   }
-  if (!wasOpen) wasOpen = presetMenuSection(doc) !== null;
+  if (!wasOpen) wasOpen = section !== null;
   try {
     trigger.click();
   } catch (error) {
@@ -146,33 +147,24 @@ function openModelMenu(controller, t) {
   }
   if (wasOpen) {
     /* The same shortcut closes an open menu: return the keyboard to the draft. */
-    if (typeof setTimeout === 'function') {
-      setTimeout(() => { returnToComposer(controller); }, 0);
-    }
+    focusAfterPresetMenuCloses(controller, sessionId);
     return;
   }
   scheduleFocusPresetRow(doc);
 }
 
 /** The first visible trigger of the active composer, or null when there is none. */
-function findModelTrigger(doc) {
-  if (doc === null || typeof doc.querySelectorAll !== 'function') return null;
-  let fallback = null;
-  try {
-    const anchors = doc.querySelectorAll('[data-slot="conversation.input.model"]');
-    for (const anchor of anchors) {
-      if (anchor === null || typeof anchor.querySelectorAll !== 'function') continue;
-      for (const candidate of anchor.querySelectorAll('button[aria-haspopup="menu"]')) {
-        if (candidate === null || typeof candidate.click !== 'function') continue;
-        if (fallback === null) fallback = candidate;
-        const rects = typeof candidate.getClientRects === 'function' ? candidate.getClientRects() : null;
-        if (rects === null || rects.length > 0) return candidate;
-      }
+function findModelTrigger(doc, sessionId) {
+  if (!doc || sessionId === null || typeof doc.querySelectorAll !== 'function') return null;
+  const anchors = doc.querySelectorAll('[data-slot="conversation.input.model"]');
+  for (const anchor of anchors) {
+    if (sessionId && typeof anchor.closest === 'function' && composerSessionOf(anchor) !== sessionId) continue;
+    for (const candidate of anchor.querySelectorAll('button[aria-haspopup="menu"]')) {
+      if (!candidate.disabled && typeof candidate.click === 'function'
+        && (!candidate.getClientRects || candidate.getClientRects().length > 0)) return candidate;
     }
-  } catch (error) {
-    return fallback;
   }
-  return fallback;
+  return null;
 }
 
 /** Desktop Alt+M; the Web runtime needs a primary-modifier chord. */
@@ -185,50 +177,24 @@ function presetModelMenuBinding() {
   };
 }
 
-const DIGIT_CODE = /^(?:Digit|Numpad)([1-9])$/u;
-
-/** The preset row a bare digit selects while the menu section is open, or null. */
-function menuDigitRow(event, doc) {
-  if (!event || event.defaultPrevented || event.isComposing) return null;
-  if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return null;
-  const match = DIGIT_CODE.exec(typeof event.code === 'string' ? event.code : '');
-  if (match === null) return null;
-  const section = presetMenuSection(doc);
-  if (section === null || typeof section.querySelector !== 'function') return null;
-  /* Only intercept inside an open menu: the section is portaled with it. */
-  if (typeof section.closest === 'function' && section.closest('[role="menu"]') === null) return null;
-  let row = null;
-  try {
-    row = section.querySelector(`[data-preset-slot="${match[1]}"]`);
-  } catch (error) {
-    row = null;
-  }
-  return row !== null && typeof row.click === 'function' ? row : null;
-}
-
-/**
- * Keys owned by the open menu: bare digits 1–9 pick the preset with that slot
- * number, and Escape closes the menu through the native path while returning
- * the keyboard to the draft afterwards. Neither needs a global slot shortcut.
- */
-function installMenuKeys(controller) {
+/** Digits activate visible preset rows. The native menu closes on Escape before focus returns. */
+function installMenuKeys(controller, preferences) {
   const doc = typeof document === 'undefined' ? null : document;
   if (doc === null || typeof doc.addEventListener !== 'function') return () => {};
   const onKeyDown = (event) => {
-    if (!event || event.isComposing) return;
+    if (preferences?.isRecording?.()) return;
+    const key = fixedPageKey(event);
+    if (key !== 'Escape' && !/^[1-9]$/u.test(key)) return;
     const section = presetMenuSection(doc);
     if (section === null) return;
     if (typeof section.closest === 'function' && section.closest('[role="menu"]') === null) return;
-    if (event.key === 'Escape' || event.code === 'Escape') {
-      if (event.defaultPrevented) return;
-      /* Let the native menu close, then restore the composer caret. */
-      if (typeof setTimeout === 'function') {
-        setTimeout(() => { returnToComposer(controller); }, 0);
-      }
+    if (!pageOwnsKeys(section, event)) return;
+    if (key === 'Escape') {
+      focusAfterPresetMenuCloses(controller, presetMenuSession(section, controller));
       return;
     }
-    const row = menuDigitRow(event, doc);
-    if (row === null) return;
+    const row = section.querySelector?.(`[data-preset-slot="${key}"]`);
+    if (!row || row.disabled || typeof row.click !== 'function') return;
     event.preventDefault();
     if (typeof event.stopPropagation === 'function') event.stopPropagation();
     row.click();
@@ -252,31 +218,34 @@ function occupiedSlots(snapshot) {
 }
 
 /** Register the preset commands for the slots that currently exist. */
-function registerPresetShortcuts(shortcuts, controller, t) {
+function registerPresetShortcuts(shortcuts, controller, t, preferences) {
   if (!shortcuts || typeof shortcuts.register !== 'function') return () => {};
   const disposers = [];
   const slotDisposers = new Map();
 
   const add = (id, label, aliases, defaults, run) => {
     try {
-      disposers.push(shortcuts.register({
+      disposers.push(registerPluginShortcut(shortcuts, {
         id,
         label,
         aliases,
         defaults,
         regions: MP_REGIONS,
         modals: [],
-        resolve: () => ({ status: 'handled', run }),
+        resolve: () => preferences?.isRecording?.() ? { status: 'pass' } : { status: 'handled', run },
       }));
     } catch (error) {
       console.warn(`[nav-history] preset shortcut ${id} registration failed:`, error);
     }
   };
 
-  const runSlot = (slot) => {
-    const task = controller.applySlot(slot, { fromShortcut: true });
-    if (task && typeof task.catch === 'function') {
-      task.catch((error) => console.warn('[nav-history] preset switch failed:', error));
+  const runSlot = async (slot) => {
+    const sessionId = controller.currentSessionId?.();
+    try {
+      const applied = await controller.applySlot(slot, { fromShortcut: true });
+      if (applied && sessionId) controller.focusComposer?.(sessionId);
+    } catch (error) {
+      console.warn('[nav-history] preset switch failed:', error);
     }
   };
   const runEffort = (delta) => {
@@ -298,7 +267,9 @@ function registerPresetShortcuts(shortcuts, controller, t) {
         defaults: {},
         regions: MP_REGIONS,
         modals: [],
-        resolve: () => ({ status: 'handled', run: () => runSlot(slot) }),
+        resolve: () => preferences?.isRecording?.()
+          ? { status: 'pass' }
+          : { status: 'handled', run: () => runSlot(slot) },
       }));
     } catch (error) {
       console.warn(`[nav-history] preset shortcut ${presetCommandId(slot)} registration failed:`, error);
@@ -364,11 +335,7 @@ function registerPresetShortcuts(shortcuts, controller, t) {
     [MP_LEGACY_EFFORT_DOWN_ID, MP_EFFORT_DOWN_ID],
   ]));
 
-  /* Track the composer caret while the menu takes the keyboard. */
-  disposers.push(installCaretTracking());
-
-  /* Bare digits pick preset rows and Escape restores the draft focus. */
-  disposers.push(installMenuKeys(controller));
+  disposers.push(installMenuKeys(controller, preferences));
 
   sync();
 

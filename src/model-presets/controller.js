@@ -5,6 +5,8 @@
  * plugin keeps working (in reduced form) when an optional service is absent.
  */
 import { MP_TOAST_MS, presetCommandId } from './constants.js';
+import { createComposerFocus } from '../basic/composer-focus.js';
+import { describeShortcutEdit } from '../shortcuts.js';
 import { loadPresetState, savePresetState } from './storage.js';
 import {
   clearPresets,
@@ -32,6 +34,7 @@ import {
 function createPresetController(options) {
   const ctx = options.ctx;
   const t = options.t;
+  const composer = options.composer ?? createComposerFocus(ctx);
   /** Tool on/off switch owned by the toolset card; disabled means "hands off". */
   const isEnabled = typeof options.isEnabled === 'function' ? options.isEnabled : () => true;
 
@@ -342,8 +345,7 @@ function createPresetController(options) {
    * Select one complete model route; `describe` builds the confirmation toast.
    * @returns whether the host accepted the selection.
    */
-  async function applySelection(selection, describe) {
-    const sessionId = currentSessionId();
+  async function applySelection(sessionId, selection, describe) {
     if (!sessionId) {
       notify(format('toast.noSession'));
       return false;
@@ -397,8 +399,10 @@ function createPresetController(options) {
       return false;
     }
 
-    lastRoute = route;
-    lastEffort = effort === undefined ? null : effort;
+    if (sessionId === activeSession) {
+      lastRoute = route;
+      lastEffort = effort === undefined ? null : effort;
+    }
     if (state.rememberEffort) {
       const next = effort === undefined ? null : effort;
       if (state.memory[route] !== next) {
@@ -435,6 +439,7 @@ function createPresetController(options) {
       ? (info) => format('toast.preset', { slot: badge, label, effort: info.effortName })
       : null;
     return applySelection(
+      opts.sessionId === undefined ? currentSessionId() : opts.sessionId,
       { provider: preset.provider, model: preset.model, effort: preset.effort },
       describe,
     );
@@ -477,6 +482,7 @@ function createPresetController(options) {
       return false;
     }
     return applySelection(
+      sessionId,
       { provider: current.provider, model: current.model, effort: step.id },
       state.showToast ? (info) => format('toast.effort', { effort: info.effortName }) : null,
     );
@@ -622,12 +628,14 @@ function createPresetController(options) {
     return swapSlotsWithShortcuts(Number(slot), target);
   }
 
-  /** Bindings compare by code plus modifier set, regardless of order. */
+  /** Compare the physical key or key pair and the complete modifier set. */
   function sameShortcutBinding(left, right) {
     const leftBinding = left === undefined ? null : left;
     const rightBinding = right === undefined ? null : right;
     if (leftBinding === null || rightBinding === null) return leftBinding === rightBinding;
-    if (leftBinding.code !== rightBinding.code) return false;
+    const sameKeys = (leftBinding.code === rightBinding.code && leftBinding.secondCode === rightBinding.secondCode)
+      || (leftBinding.code === rightBinding.secondCode && leftBinding.secondCode === rightBinding.code);
+    if (!sameKeys) return false;
     const leftModifiers = Array.isArray(leftBinding.modifiers) ? leftBinding.modifiers : [];
     const rightModifiers = Array.isArray(rightBinding.modifiers) ? rightBinding.modifiers : [];
     return leftModifiers.length === rightModifiers.length
@@ -783,43 +791,9 @@ function createPresetController(options) {
     return setSlotShortcut(slot, binding);
   }
 
-  /**
-   * Return the keyboard to the session composer. The composer restores its last
-   * caret, so a menu pick that took focus leaves the caret where the user had
-   * it instead of parking it on the model trigger.
-   * @returns whether a session composer was reached.
-   */
-  function focusComposer() {
-    const sessionId = currentSessionId();
-    const sessions = service('sessions');
-    if (!sessionId || !sessions || typeof sessions.scope !== 'function') return false;
-    let actx = null;
-    try {
-      actx = sessions.scope(sessionId);
-    } catch (error) {
-      actx = null;
-    }
-    if (!actx || typeof actx.get !== 'function') return false;
-    try {
-      const conversation = actx.get('conversation');
-      const input = conversation && conversation.input;
-      if (!input || typeof input.for !== 'function') return false;
-      input.for(actx).focus();
-      return true;
-    } catch (error) {
-      return false;
-    }
-  }
-
   /** Validate a candidate physical binding through the host (issues/conflicts). */
-  function describeShortcut(binding) {
-    const shortcuts = shortcutsService();
-    if (!shortcuts || typeof shortcuts.describeBinding !== 'function') return null;
-    try {
-      return shortcuts.describeBinding(binding);
-    } catch (error) {
-      return null;
-    }
+  function describeShortcut(binding, commandId) {
+    return describeShortcutEdit(shortcutsService(), binding, commandId);
   }
 
   async function editSlotShortcut(edit) {
@@ -917,7 +891,7 @@ function createPresetController(options) {
     describeShortcut,
     slotChord,
     followSlotShortcut,
-    focusComposer,
+    focusComposer: composer.focus,
     setSlotShortcut,
     clearSlotShortcut,
     resetSlotShortcut,

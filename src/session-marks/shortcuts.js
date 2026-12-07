@@ -1,4 +1,5 @@
-/** Shortcut commands for session marks. Every command starts unbound. */
+/** Editable global shortcuts for marking the active session and opening its attention list. */
+import { registerPluginShortcut } from '../shortcuts.js';
 import { LABEL_PREFIX } from '../constants.js';
 import { SM_ATTENTION_ID, SM_REGIONS, SM_TOGGLE_ID } from './constants.js';
 
@@ -26,20 +27,24 @@ function attentionBinding() {
   };
 }
 
-function registerSessionMarkShortcuts(shortcuts, controller, t) {
+function registerSessionMarkShortcuts(shortcuts, controller, t, preferences) {
   if (!shortcuts || typeof shortcuts.register !== 'function') return () => {};
   const disposers = [];
 
   const add = (id, labelKey, aliases, run, defaults = {}) => {
     try {
-      disposers.push(shortcuts.register({
+      disposers.push(registerPluginShortcut(shortcuts, {
         id,
         label: () => `${LABEL_PREFIX}${t(labelKey)}`,
         aliases,
         defaults,
         regions: SM_REGIONS,
-        modals: [],
-        resolve: () => ({ status: 'handled', run }),
+        modals: id === SM_ATTENTION_ID ? [SM_ATTENTION_ID] : [],
+        resolve: (context) => {
+          if (preferences?.isRecording?.() || context?.region === 'terminal') return { status: 'pass' };
+          if (context?.modal && !(id === SM_ATTENTION_ID && context.modal === SM_ATTENTION_ID)) return { status: 'pass' };
+          return { status: 'handled', run };
+        },
       }));
     } catch (error) {
       console.warn(`[nav-history] session-mark shortcut ${id} registration failed:`, error);

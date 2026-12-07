@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Nav History",
-    "description": "Adds browser-style back and forward history to the DSH Web GUI: the bottom bar records every session and full-page panel you visit and Alt+← / Alt+→ (⌘[ / ⌘]) step through them. Ctrl+PgUp / Ctrl+PgDn navigate user messages, while Alt+↑ / Alt+↓ switch sessions in the current workspace. The Model presets tool stores up to nine model + reasoning-effort slots, switchable from the model menu or Alt+M, with per-model effort memory. Session marks lets you flag sidebar sessions with Ctrl+Alt+S, open the attention list with Alt+~, filter running / completed items, follow the actual sidebar order, hide archived sessions, and press S inside the list to mark or unmark the highlighted row. Each tool toggles independently; data stays in this browser and the plugin never opens a network connection."
+    "description": "Basic tools are always on. By default, use Ctrl+Up or Ctrl+Down to switch workspace sessions and Alt+I to return to your draft. Navigation history records visited sessions and full-page panels in the bottom bar. Use Ctrl+PgUp or Ctrl+PgDn to move between user messages. Save up to nine model and reasoning-effort combinations in Model presets. Use Session marks to see flagged sessions in sidebar order, with filters for running sessions and unread completions. Open Tools in the plugin details to record, clear, or restore global shortcuts. The model menu and attention list show their own fixed keys. Each of the three optional tools has its own switch. Data stays on this device."
   }
 }

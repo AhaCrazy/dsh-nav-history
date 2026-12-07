@@ -1,8 +1,8 @@
 {
   "name": "dsh-nav-history",
-  "version": "1.3.0",
+  "version": "1.4.0",
   "type": "module",
-  "description": "DeepSeek Harness plugin toolkit: browser-style back/forward history, Ctrl+PgUp/PgDn message navigation, Alt+Up/Down workspace session switching, named model + reasoning-effort presets, and session marks with a unified attention list.",
+  "description": "Browser-style history, message navigation, model presets and session marks for DeepSeek Harness. Basic tools stay on and default to Ctrl+Up/Down for workspace session switching and Alt+I for composer focus. Edit global shortcuts on each tool’s settings page.",
   "keywords": [
     "dsh",
     "dsh-plugin",
@@ -37,7 +37,7 @@
   },
   "meta": {
     "title": "Nav History",
-    "description": "浏览器式后退/前进与整页面板历史；Ctrl+PgUp/PgDn 定位用户消息；Alt+↑/↓ 切换工作区会话；9 个模型+思考档位槽位；以及带后台完成/进行中筛选、按实际侧栏顺序排列、可直接按 S 标记的会话关注列表。全部能力可独立开关，数据只留在本机。"
+    "description": "基础工具集始终开启，默认用 Ctrl+↑/↓ 切换工作区会话、Alt+I 聚焦输入框。另有底栏导航历史与用户消息定位、9 个模型与思考档位槽位，以及可筛选进行中和已完成会话的关注列表。各工具页可录制、清除或恢复全局快捷键，数据保存在本机。"
   },
   "main": "index.js",
   "exports": {
@@ -73,6 +73,6 @@
   "scripts": {
     "build": "node scripts/build.mjs",
     "prepublishOnly": "npm test",
-    "test": "node scripts/build.mjs --check && node --test tests/history.test.mjs tests/conversation.test.mjs tests/apply.test.mjs tests/insets.test.mjs tests/toolset.test.mjs tests/model-presets-engine.test.mjs tests/model-presets-controller.test.mjs tests/model-presets-shortcuts.test.mjs tests/caret.test.mjs tests/session-marks.test.mjs tests/shortcut-migration.test.mjs tests/model-presets-storage.test.mjs tests/model-presets-apply.test.mjs tests/package-manifest.test.mjs tests/build.test.mjs"
+    "test": "node scripts/build.mjs --check && node --test tests/history.test.mjs tests/conversation.test.mjs tests/apply.test.mjs tests/insets.test.mjs tests/toolset.test.mjs tests/shortcut-preferences.test.mjs tests/context-keys.test.mjs tests/model-presets-engine.test.mjs tests/model-presets-controller.test.mjs tests/model-presets-shortcuts.test.mjs tests/caret.test.mjs tests/session-marks.test.mjs tests/shortcut-migration.test.mjs tests/model-presets-storage.test.mjs tests/model-presets-apply.test.mjs tests/package-manifest.test.mjs tests/build.test.mjs"
   }
 }

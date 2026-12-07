@@ -31,9 +31,10 @@ src/
   shortcuts.js  快捷键注册、鼠标侧键、Ctrl+PgUp/PgDn 消息定位（DSH 注册表不接受 PageUp/PageDown 物理键，故用本地键盘层）
   session-navigation.js  当前工作区内的上/下一个会话选择
   view.js       底栏与「导航历史」工具设置页的 React 组件工厂
-  model-presets/    常用模型配置：constants / locales / styles / utils / engine（纯逻辑）/ storage / controller / caret / shortcuts / view
+  basic/        基础工具集：composer-focus（共享的输入框焦点服务）/ shortcuts（工作区会话与聚焦命令）
+  model-presets/    常用模型配置：constants / locales / styles / utils / engine（纯逻辑）/ storage / controller / shortcuts / view
   session-marks/    会话标记：constants / locales / styles / engine（纯逻辑）/ storage / controller / shortcuts / view
-  toolset/      工具集：constants / locales / styles / storage / store（开关状态）/ routing（纯逻辑）/ view（列表与工具页）
+  toolset/      工具集：constants / locales / styles / storage / store（开关状态）/ routing（纯逻辑）/ settings（共用控件）/ context-keys（页面内固定按键与临时原生保护）/ shortcut-preferences（全局改键状态）/ shortcut-editor（共用录制界面）/ view（列表与工具页）
   apply.js      组装模块并注册进 DSH 上下文
 scripts/build.mjs  零依赖打包：拼装为 window.__ModuleLoader__ 形式的 client.js
 ```
@@ -72,7 +73,7 @@ scripts/build.mjs  零依赖打包：拼装为 window.__ModuleLoader__ 形式的
 1. 改 `package.json` 与 `src/constants.js` 的版本号，更新 README/CHANGELOG；
 2. `npm test` 通过后提交并推送 `main`；
 3. 在 npm 包设置页 `<https://www.npmjs.com/package/dsh-nav-history/access>` 的 **Trusted Publisher** 中确认已配置 GitHub Actions：`AhaCrazy` / `dsh-nav-history` / `publish.yml`，并允许 **`npm publish`**；
-4. 打并推送版本 tag（如 `v1.3.0`），`Publish` workflow 会运行测试并发布，生成 provenance；
+4. 打并推送版本 tag（如 `v1.4.0`），`Publish` workflow 会运行测试并发布，生成 provenance；
 5. 工作流最后会查询 registry 确认版本已公开。若提示 **Publish is staged**，说明 npm 把本次发布放进了 staged 区：维护者在 `npm login` 后执行 `npm stage approve dsh-nav-history@<版本>`（或在 npmjs.com 的包 staging 页面完成 2FA 批准），再重新运行 workflow；
 6. 用 `npm view dsh-nav-history version` 验证。
 
