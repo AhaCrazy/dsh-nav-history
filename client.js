@@ -5,7 +5,7 @@ window.__ModuleLoader__.load({
     const React = require('react');
   const NS = 'nav-history';
   const PKG = 'dsh-nav-history';
-  const VERSION = '1.4.1';
+  const VERSION = '1.5.0';
   /** Prefix every shortcut title so the commands are easy to find in the shortcut list. */
   const LABEL_PREFIX = 'Nav History: ';
   const LIMIT = 100;

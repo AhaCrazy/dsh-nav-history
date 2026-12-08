@@ -1,6 +1,6 @@
 {
   "name": "dsh-nav-history",
-  "version": "1.4.1",
+  "version": "1.5.0",
   "type": "module",
   "description": "Browser-style history, message navigation, model presets and session marks for DeepSeek Harness. Basic tools stay on and default to Ctrl+Up/Down for workspace session switching and Alt+I for composer focus. Edit global shortcuts on each tool’s settings page.",
   "keywords": [
