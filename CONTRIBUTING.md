@@ -66,11 +66,30 @@ scripts/build.mjs  零依赖打包：拼装为 window.__ModuleLoader__ 形式的
 
 `client.js` 是生成产物（不要手改）；DSH 客户端加载器只接受单个普通脚本，所以构建脚本把 `src/` 下的 ES 模块按依赖顺序内联进 loader factory，再交给 `createClientModule(React)`。
 
+## 版本号
+
+版本号固定为 `{A}.{B}.{C}` 三段，每一段都有固定含义，不是 semver：
+
+| 段 | 含义 | 什么时候改 |
+| --- | --- | --- |
+| `A` | 大版本号 | 几乎整个插件重构时才 +1（例：工具集体系化改造、客户端加载方式重写） |
+| `B` | **工具集数量** | 永远等于工具集卡片里登记的工具数；新增或移除工具时改成新的数量，同时把 `C` 归零 |
+| `C` | 累加的小版本号 | 其余一切改动（新功能、修复、体验优化、文案、文档）都 +1 |
+
+当前 bundle 登记 4 个工具（基础工具集 / 导航历史 / 常用模型配置 / 会话标记），所以现在这条线是 `1.4.x`：
+
+- 只改功能、工具数仍是 4 → `1.4.1` → `1.4.2` → `1.4.3` …
+- 新增第 5 个工具 → `1.5.0`（`B` 变成 5，`C` 归零）
+- 移除一个工具 → `1.3.0`（`B` 是数量，所以数值**可能比上一版小**）
+- 整体重构、工具数仍是 4 → `2.4.0`
+
+发版前必须一起改：`package.json` 的 `version`、`src/constants.js` 的 `VERSION`、`tests/package-manifest.test.mjs` 的版本守卫、README「更新记录」的标题（`npm test` 会校验前两者一致，版本守卫会拦住忘记改的情况）。
+
 ## 发布
 
 发布走 GitHub Actions 的 **npm Trusted Publishing（OIDC）**，不需要 npm token：
 
-1. 改 `package.json` 与 `src/constants.js` 的版本号，更新 README/CHANGELOG；
+1. 按上面的**版本号**规则改 `package.json` 与 `src/constants.js` 的版本号，同步版本守卫与 README「更新记录」；
 2. `npm test` 通过后提交并推送 `main`；
 3. 在 npm 包设置页 `<https://www.npmjs.com/package/dsh-nav-history/access>` 的 **Trusted Publisher** 中确认已配置 GitHub Actions：`AhaCrazy` / `dsh-nav-history` / `publish.yml`，并允许 **`npm publish`**；
 4. 打并推送版本 tag（如 `v1.4.0`），`Publish` workflow 会运行测试并发布，生成 provenance；
