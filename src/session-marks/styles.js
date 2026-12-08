@@ -461,6 +461,10 @@ const SM_CSS = `
     white-space: nowrap;
     font-size: 12.5px;
   }
+  /* A row whose session the client catalog cannot resolve yet. */
+  .smk-picker-item-unresolved {
+    color: var(--dsw-alias-label-tertiary);
+  }
   .smk-picker-pending {
     display: inline-flex;
     flex: 0 0 auto;

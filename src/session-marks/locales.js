@@ -29,6 +29,7 @@ const marksZh = {
   'picker.page': '{key} 页',
   'picker.pagePrev': '上一页',
   'picker.pageNext': '下一页',
+  'picker.unresolved': '会话暂不可用',
 
   'filter.markedToggle': '包含已标记的会话',
   'filter.running': '包含进行中的会话',
@@ -62,6 +63,8 @@ const marksZh = {
   'toast.noCurrent': '没有打开的会话',
   'toast.marked': '已标记会话',
   'toast.unmarked': '已取消标记',
+  'toast.missing': '该会话已不存在，可能已被删除',
+  'toast.openFailed': '无法打开该会话',
 };
 
 const marksEn = {
@@ -94,6 +97,7 @@ const marksEn = {
   'picker.page': 'Page {key}',
   'picker.pagePrev': 'Previous page',
   'picker.pageNext': 'Next page',
+  'picker.unresolved': 'Session unavailable',
 
   'filter.markedToggle': 'Include marked sessions',
   'filter.running': 'Include running sessions',
@@ -127,6 +131,8 @@ const marksEn = {
   'toast.noCurrent': 'No session is open',
   'toast.marked': 'Session marked',
   'toast.unmarked': 'Session unmarked',
+  'toast.missing': 'That session no longer exists; it may have been deleted',
+  'toast.openFailed': 'Could not open that session',
 };
 
 export { marksEn, marksZh };

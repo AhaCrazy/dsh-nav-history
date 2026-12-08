@@ -621,6 +621,7 @@ export function createClientModule(React) {
           },
           marks: {
             dump: () => marks.getSnapshot(),
+            attentionData: () => marks.attentionSummary(),
             toggle: () => {
               const sessionId = marks.currentSessionId();
               return sessionId === null ? false : marks.toggle(sessionId);

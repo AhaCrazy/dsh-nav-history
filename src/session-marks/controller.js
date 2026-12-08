@@ -107,6 +107,16 @@ function createSessionMarks(options) {
     return list && list.byId ? list.byId[sessionId] : null;
   }
 
+  /**
+   * Whether the client session catalog finished its first Host pull. Until that
+   * edge, `ids`/`byId` are empty, so an id without a summary means "not loaded
+   * yet" rather than "deleted" and marks must not be treated as gone.
+   */
+  function catalogReady() {
+    const list = sessionList();
+    return Boolean(list) && list.phase === 'ready';
+  }
+
   function cwdOf(sessionId) {
     const summary = summaryOf(sessionId);
     return summary && typeof summary.cwd === 'string' ? summary.cwd : '';
@@ -116,11 +126,16 @@ function createSessionMarks(options) {
   function entries() {
     const list = sessionList();
     const sessionIds = list && Array.isArray(list.ids) ? list.ids : [];
-    return orderMarkedSessions(state.ids, sessionIds).map((sessionId) => ({
-      sessionId,
-      title: titleOf(sessionId),
-      cwd: cwdOf(sessionId),
-    }));
+    const ready = catalogReady();
+    return orderMarkedSessions(state.ids, sessionIds)
+      // A mark whose session the Host catalog no longer knows belongs to a
+      // deleted session: keep the id stored, but do not surface it.
+      .filter((sessionId) => !ready || summaryOf(sessionId) !== null)
+      .map((sessionId) => ({
+        sessionId,
+        title: titleOf(sessionId),
+        cwd: cwdOf(sessionId),
+      }));
   }
 
   function statusMap() {
@@ -262,6 +277,7 @@ function createSessionMarks(options) {
     const statuses = statusMap();
     const list = sessionList();
     const sessionIds = list && Array.isArray(list.ids) ? list.ids : [];
+    const catalogComplete = Boolean(list) && list.phase === 'ready';
     const markedIds = new Set(state.ids);
     const pendingById = new Map();
     const runningIds = new Set();
@@ -297,11 +313,17 @@ function createSessionMarks(options) {
       if (!candidates.has(sessionId) || seen.has(sessionId) || archived.has(sessionId)) return;
       const summary = summaryOf(sessionId);
       if (summary && summary.origin === 'subagent') return;
+      // The Host catalog no longer knows this session: it was deleted (the Host
+      // forwards exactly that through `api-session/removed`, which drops the row
+      // from the client catalog). Listing it would show a raw id whose click
+      // cannot open anything, and the dock chips would keep counting it.
+      if (!summary && catalogComplete) return;
       seen.add(sessionId);
       allOrdered.push({
         sessionId,
         title: titleOf(sessionId),
         cwd: cwdOf(sessionId),
+        unresolved: !summary,
         marked: markedIds.has(sessionId),
         pending: pendingById.get(sessionId) || null,
         completed: completedIds.has(sessionId),
@@ -310,7 +332,8 @@ function createSessionMarks(options) {
     };
     for (const sessionId of order) add(sessionId);
     // Marks or status rows missing from the workspace projection stay reachable
-    // at the end instead of silently disappearing.
+    // at the end instead of silently disappearing; only sessions the catalog has
+    // already confirmed are excluded above.
     for (const sessionId of candidates) add(sessionId);
 
     const showMarked = state.includeMarked !== false;
@@ -439,9 +462,26 @@ function createSessionMarks(options) {
     const chosen = Number.isInteger(index)
       ? picker.items[Math.max(0, Math.min(index, picker.items.length - 1))]
       : picker.items[picker.index];
+    if (!chosen) {
+      markPicker = null;
+      publish();
+      return false;
+    }
+    // Re-check at click time: a deletion that landed after this list was built
+    // must not turn into a silent no-op on an id the Host no longer knows.
+    if (catalogReady()
+      && !summaryOf(chosen.sessionId)
+      && !archivedSessionIds().has(chosen.sessionId)) {
+      notify(t('toast.missing'));
+      return false;
+    }
     markPicker = null;
     publish();
-    return chosen ? open(chosen.sessionId) : false;
+    if (!open(chosen.sessionId)) {
+      notify(t('toast.openFailed'));
+      return false;
+    }
+    return true;
   }
 
   /** Open the row on the currently selected page whose 1–9 / 0 key was pressed. */

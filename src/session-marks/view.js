@@ -611,6 +611,9 @@ function createSessionAttentionHud(React, controller, t, preferences, shortcuts)
     const renderRow = (entry, globalIndex, offsetInPage, isActivePage) => {
       const badgeKey = pickerKeyForOffset(offsetInPage);
       const pendingLabels = entry.pending ? smkPendingLabels(t, entry.pending) : null;
+      // A row without a resolved summary cannot show a title; never fall back to
+      // the raw session id, which reads like corruption and cannot be opened.
+      const label = entry.title || (entry.unresolved ? t('picker.unresolved') : entry.sessionId);
       return h('button', {
         key: entry.sessionId,
         type: 'button',
@@ -633,9 +636,9 @@ function createSessionAttentionHud(React, controller, t, preferences, shortcuts)
           : null,
         h('span', {
           key: 'title',
-          className: 'smk-picker-item-title',
-          title: entry.title || entry.sessionId,
-        }, entry.title || entry.sessionId),
+          className: `smk-picker-item-title${entry.unresolved ? ' smk-picker-item-unresolved' : ''}`,
+          title: entry.title || label,
+        }, label),
         entry.pending ? h('span', {
           key: 'pending',
           className: 'smk-picker-pending',

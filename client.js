@@ -5,7 +5,7 @@ window.__ModuleLoader__.load({
     const React = require('react');
   const NS = 'nav-history';
   const PKG = 'dsh-nav-history';
-  const VERSION = '1.5.0';
+  const VERSION = '1.5.1';
   /** Prefix every shortcut title so the commands are easy to find in the shortcut list. */
   const LABEL_PREFIX = 'Nav History: ';
   const LIMIT = 100;
@@ -7231,6 +7231,7 @@ window.__ModuleLoader__.load({
     'picker.page': '{key} 页',
     'picker.pagePrev': '上一页',
     'picker.pageNext': '下一页',
+    'picker.unresolved': '会话暂不可用',
 
     'filter.markedToggle': '包含已标记的会话',
     'filter.running': '包含进行中的会话',
@@ -7264,6 +7265,8 @@ window.__ModuleLoader__.load({
     'toast.noCurrent': '没有打开的会话',
     'toast.marked': '已标记会话',
     'toast.unmarked': '已取消标记',
+    'toast.missing': '该会话已不存在，可能已被删除',
+    'toast.openFailed': '无法打开该会话',
   };
 
   const marksEn = {
@@ -7296,6 +7299,7 @@ window.__ModuleLoader__.load({
     'picker.page': 'Page {key}',
     'picker.pagePrev': 'Previous page',
     'picker.pageNext': 'Next page',
+    'picker.unresolved': 'Session unavailable',
 
     'filter.markedToggle': 'Include marked sessions',
     'filter.running': 'Include running sessions',
@@ -7329,6 +7333,8 @@ window.__ModuleLoader__.load({
     'toast.noCurrent': 'No session is open',
     'toast.marked': 'Session marked',
     'toast.unmarked': 'Session unmarked',
+    'toast.missing': 'That session no longer exists; it may have been deleted',
+    'toast.openFailed': 'Could not open that session',
   };
 
   /** Inline CSS for the attention list, session row controls and toast. */
@@ -7794,6 +7800,10 @@ window.__ModuleLoader__.load({
       white-space: nowrap;
       font-size: 12.5px;
     }
+    /* A row whose session the client catalog cannot resolve yet. */
+    .smk-picker-item-unresolved {
+      color: var(--dsw-alias-label-tertiary);
+    }
     .smk-picker-pending {
       display: inline-flex;
       flex: 0 0 auto;
@@ -7979,6 +7989,16 @@ window.__ModuleLoader__.load({
       return list && list.byId ? list.byId[sessionId] : null;
     }
 
+    /**
+     * Whether the client session catalog finished its first Host pull. Until that
+     * edge, `ids`/`byId` are empty, so an id without a summary means "not loaded
+     * yet" rather than "deleted" and marks must not be treated as gone.
+     */
+    function catalogReady() {
+      const list = sessionList();
+      return Boolean(list) && list.phase === 'ready';
+    }
+
     function cwdOf(sessionId) {
       const summary = summaryOf(sessionId);
       return summary && typeof summary.cwd === 'string' ? summary.cwd : '';
@@ -7988,11 +8008,16 @@ window.__ModuleLoader__.load({
     function entries() {
       const list = sessionList();
       const sessionIds = list && Array.isArray(list.ids) ? list.ids : [];
-      return orderMarkedSessions(state.ids, sessionIds).map((sessionId) => ({
-        sessionId,
-        title: titleOf(sessionId),
-        cwd: cwdOf(sessionId),
-      }));
+      const ready = catalogReady();
+      return orderMarkedSessions(state.ids, sessionIds)
+        // A mark whose session the Host catalog no longer knows belongs to a
+        // deleted session: keep the id stored, but do not surface it.
+        .filter((sessionId) => !ready || summaryOf(sessionId) !== null)
+        .map((sessionId) => ({
+          sessionId,
+          title: titleOf(sessionId),
+          cwd: cwdOf(sessionId),
+        }));
     }
 
     function statusMap() {
@@ -8134,6 +8159,7 @@ window.__ModuleLoader__.load({
       const statuses = statusMap();
       const list = sessionList();
       const sessionIds = list && Array.isArray(list.ids) ? list.ids : [];
+      const catalogComplete = Boolean(list) && list.phase === 'ready';
       const markedIds = new Set(state.ids);
       const pendingById = new Map();
       const runningIds = new Set();
@@ -8169,11 +8195,17 @@ window.__ModuleLoader__.load({
         if (!candidates.has(sessionId) || seen.has(sessionId) || archived.has(sessionId)) return;
         const summary = summaryOf(sessionId);
         if (summary && summary.origin === 'subagent') return;
+        // The Host catalog no longer knows this session: it was deleted (the Host
+        // forwards exactly that through `api-session/removed`, which drops the row
+        // from the client catalog). Listing it would show a raw id whose click
+        // cannot open anything, and the dock chips would keep counting it.
+        if (!summary && catalogComplete) return;
         seen.add(sessionId);
         allOrdered.push({
           sessionId,
           title: titleOf(sessionId),
           cwd: cwdOf(sessionId),
+          unresolved: !summary,
           marked: markedIds.has(sessionId),
           pending: pendingById.get(sessionId) || null,
           completed: completedIds.has(sessionId),
@@ -8182,7 +8214,8 @@ window.__ModuleLoader__.load({
       };
       for (const sessionId of order) add(sessionId);
       // Marks or status rows missing from the workspace projection stay reachable
-      // at the end instead of silently disappearing.
+      // at the end instead of silently disappearing; only sessions the catalog has
+      // already confirmed are excluded above.
       for (const sessionId of candidates) add(sessionId);
 
       const showMarked = state.includeMarked !== false;
@@ -8311,9 +8344,26 @@ window.__ModuleLoader__.load({
       const chosen = Number.isInteger(index)
         ? picker.items[Math.max(0, Math.min(index, picker.items.length - 1))]
         : picker.items[picker.index];
+      if (!chosen) {
+        markPicker = null;
+        publish();
+        return false;
+      }
+      // Re-check at click time: a deletion that landed after this list was built
+      // must not turn into a silent no-op on an id the Host no longer knows.
+      if (catalogReady()
+        && !summaryOf(chosen.sessionId)
+        && !archivedSessionIds().has(chosen.sessionId)) {
+        notify(t('toast.missing'));
+        return false;
+      }
       markPicker = null;
       publish();
-      return chosen ? open(chosen.sessionId) : false;
+      if (!open(chosen.sessionId)) {
+        notify(t('toast.openFailed'));
+        return false;
+      }
+      return true;
     }
 
     /** Open the row on the currently selected page whose 1–9 / 0 key was pressed. */
@@ -9347,6 +9397,9 @@ window.__ModuleLoader__.load({
       const renderRow = (entry, globalIndex, offsetInPage, isActivePage) => {
         const badgeKey = pickerKeyForOffset(offsetInPage);
         const pendingLabels = entry.pending ? smkPendingLabels(t, entry.pending) : null;
+        // A row without a resolved summary cannot show a title; never fall back to
+        // the raw session id, which reads like corruption and cannot be opened.
+        const label = entry.title || (entry.unresolved ? t('picker.unresolved') : entry.sessionId);
         return h('button', {
           key: entry.sessionId,
           type: 'button',
@@ -9369,9 +9422,9 @@ window.__ModuleLoader__.load({
             : null,
           h('span', {
             key: 'title',
-            className: 'smk-picker-item-title',
-            title: entry.title || entry.sessionId,
-          }, entry.title || entry.sessionId),
+            className: `smk-picker-item-title${entry.unresolved ? ' smk-picker-item-unresolved' : ''}`,
+            title: entry.title || label,
+          }, label),
           entry.pending ? h('span', {
             key: 'pending',
             className: 'smk-picker-pending',
@@ -10198,6 +10251,7 @@ window.__ModuleLoader__.load({
             },
             marks: {
               dump: () => marks.getSnapshot(),
+              attentionData: () => marks.attentionSummary(),
               toggle: () => {
                 const sessionId = marks.currentSessionId();
                 return sessionId === null ? false : marks.toggle(sessionId);

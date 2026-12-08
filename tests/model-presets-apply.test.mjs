@@ -71,6 +71,8 @@ function makeContext(initial) {
   const sessionListeners = new Set();
   let archivedSessionIds = [];
   let sessionIds = ['s1', 's2', 's3', 'sub1'];
+  // Mirrors SessionListState.phase: 'pending' until the first Host pull lands.
+  let sessionPhase = 'ready';
   let sessionById = {
     s1: { displayTitle: 'Session One', cwd: 'C:/one' },
     s2: { displayTitle: 'Session Two', cwd: 'C:/two' },
@@ -96,6 +98,11 @@ function makeContext(initial) {
     workspaceSessionIds = [...ids];
     for (const listener of Array.from(sessionListeners)) listener();
     for (const listener of Array.from(workspaceListeners)) listener();
+  };
+  /** Flip SessionListState.phase and notify, like the first Host list pull. */
+  const setSessionPhase = (next) => {
+    sessionPhase = next === 'pending' ? 'pending' : 'ready';
+    for (const listener of Array.from(sessionListeners)) listener();
   };
   const ctx = {
     effect(callback, label) {
@@ -197,6 +204,7 @@ function makeContext(initial) {
         getSnapshot: () => ({
           ids: sessionIds,
           byId: sessionById,
+          phase: sessionPhase,
           projectionsBySession,
         }),
         subscribe: (listener) => {
@@ -233,7 +241,7 @@ function makeContext(initial) {
   services.layout = ctx.layout;
   services.modelDirectories = { directoryFor: () => directory };
 
-  return { ctx, selections, openedSessions, selectionState, composerFocuses, registeredSlots, registeredShortcuts, contextMenuContributions, effectLabels, store, shortcutEdits, shortcutRecordings, shortcutRows, setStatuses, setProjections, setArchived, setSessions };
+  return { ctx, selections, openedSessions, selectionState, composerFocuses, registeredSlots, registeredShortcuts, contextMenuContributions, effectLabels, store, shortcutEdits, shortcutRecordings, shortcutRows, setStatuses, setProjections, setArchived, setSessions, setSessionPhase };
 }
 
 function applyBundle(initial, React) {
@@ -1617,6 +1625,81 @@ test('attention list hides archived sessions but keeps their marks', () => {
     ['s2', 's3'],
     'unarchiving restores the session immediately',
   );
+});
+
+test('a deleted session leaves the attention list and the dock count', () => {
+  resetStorage();
+  const runtime = createHookRuntime();
+  const harness = applyBundle(undefined, runtime.React);
+  harness.setSessions(['s1', 's2', 's3']);
+  harness.setStatuses(new Map([
+    ['s1', { completionUnread: true }],
+    ['s2', { completionUnread: true }],
+    ['s3', { completionUnread: true }],
+  ]));
+  const contribution = harness.contextMenuContributions.find((item) => item.id === 'nav-history.session-mark');
+  for (const id of ['s1', 's2', 's3']) contribution.resolve({ sessionId: id })[0].run();
+  const marks = harness.bundleWindow.__dshNavHistory.marks;
+  assert.equal(marks.attentionData().counts.marked, 3);
+
+  // The Host forwards a deletion through `api-session/removed`; the client
+  // catalog drops the row and notifies its subscribers. The deleted session
+  // must stop counting and must never render as a raw id row.
+  harness.setSessions(['s1', 's2']);
+  assert.equal(marks.attentionData().counts.marked, 2, 'the dock chip stops counting the deleted session');
+  assert.equal(marks.attentionData().totalCount, 2);
+  marks.attention();
+  assert.deepEqual(marks.picker().items.map((item) => item.sessionId), ['s1', 's2']);
+
+  const hud = harness.registeredSlots.find((item) => item.options.id === 'nav-history.session-marks.attention');
+  const gate = runtime.mount(hud.component, {});
+  runtime.unmount();
+  runtime.mount(gate[0], gate[1]);
+  const titles = findAll(runtime.tree, (node) => Array.isArray(node)
+    && String(node[1]?.className || '').includes('smk-picker-item-title')).map((node) => node[2]);
+  assert.deepEqual(titles.sort(), ['Session s1', 'Session s2'], 'no raw session id row remains');
+});
+
+test('marks survive an unresolved catalog and are only dropped once it reports ready', () => {
+  resetStorage();
+  const runtime = createHookRuntime();
+  const harness = applyBundle(undefined, runtime.React);
+  harness.setSessions(['s1', 's2']);
+  harness.setStatuses(new Map([
+    ['s1', { completionUnread: true }],
+    ['s2', { completionUnread: true }],
+  ]));
+  const contribution = harness.contextMenuContributions.find((item) => item.id === 'nav-history.session-mark');
+  for (const id of ['s1', 's2']) contribution.resolve({ sessionId: id })[0].run();
+  const marks = harness.bundleWindow.__dshNavHistory.marks;
+
+  // Before the first Host list pull the catalog knows no rows: "no summary"
+  // means "not loaded yet", so the marks must stay (shown as unresolved).
+  harness.setSessionPhase('pending');
+  harness.setSessions([]);
+  const pending = marks.attentionData();
+  assert.equal(pending.counts.marked, 2, 'marks survive an unresolved catalog');
+  assert.ok(pending.items.every((item) => item.unresolved === true));
+
+  marks.attention();
+  const hud = harness.registeredSlots.find((item) => item.options.id === 'nav-history.session-marks.attention');
+  const gate = runtime.mount(hud.component, {});
+  runtime.unmount();
+  runtime.mount(gate[0], gate[1]);
+  const labels = findAll(runtime.tree, (node) => Array.isArray(node)
+    && String(node[1]?.className || '').includes('smk-picker-item-title')).map((node) => node[2]);
+  assert.deepEqual(labels, ['picker.unresolved', 'picker.unresolved'], 'unresolved rows never show a raw id');
+  assert.equal(findAll(runtime.tree, (node) => Array.isArray(node)
+    && String(node[1]?.className || '').includes('smk-picker-item-unresolved')).length, 2);
+
+  // Clicking one still reaches the Host while the catalog has not confirmed it gone.
+  marks.pickerConfirm(0);
+  assert.deepEqual(harness.openedSessions, ['s1']);
+
+  // A ready catalog without those ids is authoritative: they are deleted.
+  marks.attention();
+  harness.setSessionPhase('ready');
+  assert.equal(marks.attentionData().counts.marked, 0, 'ready catalog drops the deleted marks');
 });
 
 
