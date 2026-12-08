@@ -85,6 +85,11 @@ scripts/build.mjs  零依赖打包：拼装为 window.__ModuleLoader__ 形式的
 
 发版前必须一起改：`package.json` 的 `version`、`src/constants.js` 的 `VERSION`、`tests/package-manifest.test.mjs` 的版本守卫、README「更新记录」的标题（`npm test` 会校验前两者一致，版本守卫会拦住忘记改的情况）。
 
+> **历史例外：`1.5.0` 已发布并长期保留。** 那一版实际只有 4 个工具（误用了 minor 位），但版本已经公开且不可复用，因此把 `1.5.0` 当作当前 4 个工具的正式版本线：
+> - 日常改动、修复 → `1.5.1`、`1.5.2` …（只有 `C` 位递增）
+> - 新增第 5 个工具 → `1.6.0`（`B` 位取 6，避免与已发布的 `1.5.0` 撞号）
+> - 任何情况下都保持版本号单调递增，并在「更新记录」里写清楚为什么跳位。
+
 ## 发布
 
 发布走 GitHub Actions 的 **npm Trusted Publishing（OIDC）**，不需要 npm token：
