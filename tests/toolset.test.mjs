@@ -18,6 +18,7 @@ import { TOOL_BASIC, TOOL_MARKS, TOOL_NAV, TOOL_PRESETS, TOOLS_KEY } from '../sr
 import { toolEn, toolZh } from '../src/toolset/locales.js';
 import { zh, en } from '../src/locales.js';
 import { mpEn, mpZh } from '../src/model-presets/locales.js';
+import { marksEn, marksZh } from '../src/session-marks/locales.js';
 import { createNavBar, createNavHistorySettings } from '../src/view.js';
 import { createToolGate, createToolsetCard } from '../src/toolset/view.js';
 import { createHookRuntime } from './hook-harness.mjs';
@@ -77,7 +78,7 @@ test('every status maps to a locale key that both dictionaries provide', () => {
  * `config.title`. This test is the regression guard for that whole class.
  */
 test('every locale dictionary is a flat key -> string map', () => {
-  const dicts = { zh, en, mpZh, mpEn, toolZh, toolEn };
+  const dicts = { zh, en, mpZh, mpEn, marksZh, marksEn, toolZh, toolEn };
   for (const [name, dict] of Object.entries(dicts)) {
     for (const [key, value] of Object.entries(dict)) {
       assert.equal(typeof value, 'string', `${name}['${key}'] must be a string, not a nested object`);
@@ -85,8 +86,15 @@ test('every locale dictionary is a flat key -> string map', () => {
   }
 });
 
-test('the toolset dictionaries stay in sync', () => {
+test('the toolset and session-marks dictionaries stay in sync', () => {
   assert.deepEqual(Object.keys(toolZh).sort(), Object.keys(toolEn).sort());
+  assert.deepEqual(Object.keys(marksZh).sort(), Object.keys(marksEn).sort());
+  assert.equal(formatText((k) => marksZh[k], 'filter.soloHint', { key: 'Ctrl' }), 'Ctrl+点击仅开启此项');
+  assert.equal(formatText((k) => marksZh[k], 'filter.soloFooter', { key: '⌘' }), '点击切换 · ⌘+点击仅开启此项');
+  assert.equal(formatText((k) => marksZh[k], 'filter.soloKeyFooter', { key: 'Ctrl' }), 'Enter 切换 · Ctrl+Enter 仅开启此项 · Esc 关闭');
+  assert.equal(formatText((k) => marksEn[k], 'filter.soloHint', { key: 'Ctrl' }), 'Ctrl+click to enable only this');
+  assert.equal(formatText((k) => marksEn[k], 'filter.soloFooter', { key: '⌘' }), 'Click to toggle · ⌘+click for solo');
+  assert.equal(formatText((k) => marksEn[k], 'filter.soloKeyFooter', { key: 'Ctrl' }), 'Enter toggle · Ctrl+Enter solo · Esc close');
 });
 
 test('formatText fills the placeholders the card passes', () => {

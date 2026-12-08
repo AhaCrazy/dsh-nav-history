@@ -1,8 +1,70 @@
 /** React surfaces for session marks: settings page, row controls and toast. */
-import { SM_ATTENTION_ID, SM_TOGGLE_ID } from './constants.js';
+import { SM_ATTENTION_ID, SM_PAGE_SIZE, SM_TOGGLE_ID } from './constants.js';
+import {
+  clampPageWindowStart,
+  pickerKeyForOffset,
+  pickerNumberIndex,
+  pickerPageBounds,
+  pickerPageIndexForKey,
+  pickerPageKey,
+  pickerPageKeyRange,
+} from './engine.js';
 import { fixedPageKey, pageOwnsKeys, useFixedPageKeys } from '../toolset/context-keys.js';
+import { formatText } from '../toolset/routing.js';
 import { createSettingsSwitch, settingsField, settingsSection } from '../toolset/settings.js';
 import { useShortcutEditor } from '../toolset/shortcut-editor.js';
+
+/** Ctrl+click (or Cmd+click on macOS) solos one attention filter pill. */
+function isSoloFilterClick(event, isMac) {
+  if (!event || event.altKey || event.shiftKey || event.getModifierState?.('AltGraph')) return false;
+  return isMac
+    ? Boolean(event.metaKey && !event.ctrlKey)
+    : Boolean(event.ctrlKey && !event.metaKey);
+}
+
+const SMK_SINGLE_WIDTH = 360;
+const SMK_COL_WIDTH = 296;
+const SMK_COL_MIN_WIDTH = 264;
+const SMK_COL_GAP = 8;
+const SMK_PANEL_PAD = 16;
+const SMK_MAX_TILED_COLS = 4;
+
+function smkPendingLabels(t, kind) {
+  if (kind === 'approval') {
+    return { full: t('picker.pending.approval'), short: t('picker.pendingShort.approval') };
+  }
+  if (kind === 'plan-review') {
+    return { full: t('picker.pending.planReview'), short: t('picker.pendingShort.planReview') };
+  }
+  if (kind === 'question') {
+    return { full: t('picker.pending.question'), short: t('picker.pendingShort.question') };
+  }
+  return { full: t('picker.pending'), short: t('picker.pending') };
+}
+
+/**
+ * Box height of one surface with its own inline height lock lifted. The panel
+ * pins its box for as long as it stays open, so measuring the pinned box would
+ * feed that pin back into itself and let small rounding or box-model
+ * differences creep the panel taller on every measurement.
+ */
+function smkNaturalHeight(node) {
+  if (!node || typeof node.getBoundingClientRect !== 'function') return 0;
+  // A host without a style object has no lock to lift; measure it as-is.
+  const style = node.style ?? null;
+  const lockedMinHeight = style ? style.minHeight : '';
+  const lockedHeight = style ? style.height : '';
+  if (style) {
+    style.minHeight = '0px';
+    style.height = 'auto';
+  }
+  const height = node.getBoundingClientRect().height;
+  if (style) {
+    style.minHeight = lockedMinHeight;
+    style.height = lockedHeight;
+  }
+  return typeof height === 'number' && height > 0 ? height : 0;
+}
 
 function useMarked(React, controller, sessionId, hideWithoutButton = false) {
   // null hides the hover action. The trailing indicator only follows the mark.
@@ -153,24 +215,63 @@ function createSessionAttentionHud(React, controller, t, preferences, shortcuts)
     style: { width: `${size}px`, height: `${size}px` },
     'aria-hidden': 'true',
   });
+  const warningDot = (key, size) => h('span', {
+    key,
+    className: 'smk-state-dot',
+    'data-state': 'warning',
+    style: { width: `${size}px`, height: `${size}px` },
+    'aria-hidden': 'true',
+  });
+  const mutedFilterIcon = (key) => h('svg', {
+    key,
+    className: 'smk-attn-muted-icon',
+    viewBox: '0 0 16 16',
+    width: 14,
+    height: 14,
+    fill: 'none',
+    'aria-hidden': 'true',
+  }, h('path', {
+    d: 'M2.5 3.5h11l-4.2 4.9v3.6l-2.6 1.2V8.4L2.5 3.5Z',
+    stroke: 'currentColor',
+    strokeWidth: 1.35,
+    strokeLinejoin: 'round',
+  }));
 
   return function SessionAttentionHud() {
     const [, bump] = React.useState(0);
     const [left, setLeft] = React.useState(12);
     const [bottom, setBottom] = React.useState(48);
+    const [hintMinHeight, setHintMinHeight] = React.useState(0);
+    const [filterHovered, setFilterHovered] = React.useState(false);
+    const [filterFocused, setFilterFocused] = React.useState(false);
+    const [viewportSize, setViewportSize] = React.useState(() => {
+      const win = typeof window !== 'undefined' ? window : null;
+      const width = win && typeof win.innerWidth === 'number' && win.innerWidth > 0 ? win.innerWidth : 1280;
+      const height = win && typeof win.innerHeight === 'number' && win.innerHeight > 0 ? win.innerHeight : 800;
+      return { width, height };
+    });
     const rootRef = React.useRef(null);
     const panelRef = React.useRef(null);
+    const hintRef = React.useRef(null);
     const toggleRef = React.useRef(null);
     const previousFocus = React.useRef(null);
     const restoreOnClose = React.useRef(true);
+    const keyboardMoveRef = React.useRef(false);
+    const windowStartRef = React.useRef(0);
     const hintId = React.useId();
     React.useEffect(() => controller.subscribe(() => bump((value) => value + 1)), []);
     const picker = controller.getMarkPicker();
     const open = picker !== null;
     const panelItems = picker?.items ?? [];
     const panelIndex = picker?.index ?? 0;
+    const totalPages = picker?.pageCount ?? 0;
+    const activePage = picker?.page ?? 0;
     const anchor = controller.anchor();
-    useFixedPageKeys(React, shortcuts, 'attention', panelItems.length, t, panelRef);
+    const activeBounds = open && panelItems.length > 0
+      ? pickerPageBounds(panelItems.length, activePage, SM_PAGE_SIZE)
+      : { start: 0, end: 0 };
+    const activePageCount = activeBounds.end - activeBounds.start;
+    useFixedPageKeys(React, shortcuts, 'attention', activePageCount, t, panelRef, { pages: totalPages });
 
     useLayoutEffect(() => {
       const panel = panelRef.current;
@@ -192,12 +293,45 @@ function createSessionAttentionHud(React, controller, t, preferences, shortcuts)
       };
     }, [open]);
 
+    useLayoutEffect(() => {
+      if (!open || !keyboardMoveRef.current) return;
+      keyboardMoveRef.current = false;
+      const option = panelRef.current?.querySelector?.(`[role="option"][data-item-index="${panelIndex}"]`);
+      option?.focus?.({ preventScroll: true });
+      option?.scrollIntoView?.({ block: 'nearest' });
+    }, [open, panelIndex]);
+
     const openRow = (index) => {
       const current = controller.getMarkPicker();
       const row = index ?? current?.index;
       if (!current?.items[row]) return false;
       restoreOnClose.current = false;
       return controller.confirmMarkPicker(row);
+    };
+
+    const openNumber = (key) => {
+      const current = controller.getMarkPicker();
+      if (!current || current.items.length === 0) return false;
+      const offset = pickerNumberIndex(key);
+      if (offset === null) return false;
+      const { start, end } = pickerPageBounds(current.items.length, current.page, SM_PAGE_SIZE);
+      const target = start + offset;
+      if (target >= end) return false;
+      restoreOnClose.current = false;
+      return controller.confirmMarkPicker(target);
+    };
+
+    React.useEffect(() => {
+      if (!open) {
+        setHintMinHeight(0);
+        setFilterHovered(false);
+        setFilterFocused(false);
+      }
+    }, [open]);
+
+    const selectPage = (pageIndex) => {
+      if (!controller.selectMarkPickerPage(pageIndex)) return;
+      panelRef.current?.focus?.({ preventScroll: true });
     };
 
     React.useEffect(() => {
@@ -238,7 +372,13 @@ function createSessionAttentionHud(React, controller, t, preferences, shortcuts)
         const bottomBar = dom.querySelector('[data-shell-bottom]');
         observe(sidebar);
         observe(bottomBar);
+        const viewportW = win && typeof win.innerWidth === 'number' && win.innerWidth > 0 ? win.innerWidth : 1280;
         const viewport = win && typeof win.innerHeight === 'number' ? win.innerHeight : 0;
+        setViewportSize((prev) => (
+          prev.width === viewportW && prev.height === (viewport > 0 ? viewport : prev.height)
+            ? prev
+            : { width: viewportW, height: viewport > 0 ? viewport : prev.height }
+        ));
         if (viewport <= 0) {
           setBottom(48);
           return;
@@ -324,9 +464,29 @@ function createSessionAttentionHud(React, controller, t, preferences, shortcuts)
         switch (key) {
           case 'ArrowUp':
           case 'ArrowDown': {
-            if (!controller.moveMarkPicker(key === 'ArrowUp' ? -1 : 1)) return;
-            const selected = controller.getMarkPicker()?.index;
-            panel?.querySelectorAll('[role="option"]')[selected]?.focus();
+            keyboardMoveRef.current = true;
+            if (!controller.moveMarkPicker(key === 'ArrowUp' ? -1 : 1)) {
+              keyboardMoveRef.current = false;
+              return;
+            }
+            break;
+          }
+          case 'ArrowLeft':
+          case 'PageUp': {
+            keyboardMoveRef.current = true;
+            if (!controller.moveMarkPickerPage(-1)) {
+              keyboardMoveRef.current = false;
+              return;
+            }
+            break;
+          }
+          case 'ArrowRight':
+          case 'PageDown': {
+            keyboardMoveRef.current = true;
+            if (!controller.moveMarkPickerPage(1)) {
+              keyboardMoveRef.current = false;
+              return;
+            }
             break;
           }
           case 'Enter': {
@@ -343,8 +503,17 @@ function createSessionAttentionHud(React, controller, t, preferences, shortcuts)
             // Unmarking may remove the focused row while the dialog stays open.
             panel?.focus({ preventScroll: true });
             break;
-          default:
-            if (!openRow(Number(key) - 1)) return;
+          default: {
+            if (pickerPageIndexForKey(key) !== null) {
+              keyboardMoveRef.current = true;
+              if (!controller.selectMarkPickerPageKey(key)) {
+                keyboardMoveRef.current = false;
+                return;
+              }
+              break;
+            }
+            if (!openNumber(key)) return;
+          }
         }
         event.preventDefault();
         event.stopPropagation();
@@ -353,55 +522,129 @@ function createSessionAttentionHud(React, controller, t, preferences, shortcuts)
       return () => dom.removeEventListener('keydown', onKeyDown, true);
     }, [open]);
 
-    const entries = controller.attentionEntries();
-    if (entries.length === 0 && !open) return null;
-    const filterRow = h('div', { key: 'filters', className: 'smk-attn-filters' }, [
-      h('button', {
-        key: 'running',
-        type: 'button',
-        className: 'smk-attn-filter-pill',
-        'data-filter': 'running',
-        'aria-pressed': controller.includeRunning() ? 'true' : 'false',
-        title: t('filter.running'),
-        onClick: () => controller.setIncludeRunning(!controller.includeRunning()),
-      }, [
-        h('span', { key: 'icon', className: 'smk-attn-filter-ring', 'aria-hidden': 'true' }),
-        h('span', { key: 'label' }, t('filter.runningShort')),
+    const attention = controller.attentionSummary();
+    const { counts, totalCount, hiddenCount } = attention;
+    if (totalCount === 0 && !open) return null;
+
+    if (!open) {
+      windowStartRef.current = 0;
+    }
+
+    const isMac = shortcuts?.platform === 'macos';
+    const modifierKey = isMac ? '⌘' : 'Ctrl';
+    const soloHint = formatText(t, 'filter.soloHint', { key: modifierKey });
+    const lockHintHeight = () => {
+      if (filterHovered || filterFocused) return;
+      const height = smkNaturalHeight(hintRef.current);
+      if (height > 0) setHintMinHeight(Math.ceil(height));
+    };
+    const isAlreadySolo = (filter) => controller.includeMarked() === (filter === 'marked')
+      && controller.includeCompleted() === (filter === 'completed')
+      && controller.includeRunning() === (filter === 'running');
+    const applyFilterAction = (filter, solo) => {
+      if (solo && isAlreadySolo(filter)) return;
+      if (solo) {
+        controller.soloFilter(filter);
+        return;
+      }
+      if (filter === 'marked') controller.setIncludeMarked(!controller.includeMarked());
+      else if (filter === 'completed') controller.setIncludeCompleted(!controller.includeCompleted());
+      else controller.setIncludeRunning(!controller.includeRunning());
+    };
+    const filterPillProps = (filter, titleKey, pressed) => ({
+      key: filter,
+      type: 'button',
+      className: 'smk-attn-filter-pill',
+      'data-filter': filter,
+      'aria-pressed': pressed ? 'true' : 'false',
+      title: `${t(titleKey)} · ${soloHint}`,
+      onPointerDown: (event) => {
+        if (event && typeof event.preventDefault === 'function') event.preventDefault();
+        panelRef.current?.focus?.({ preventScroll: true });
+      },
+      onKeyDown: (event) => {
+        if (!event || event.repeat || event.isComposing || preferences?.isRecording?.()) return;
+        if ((event.key === 'Enter' || event.key === ' ') && isSoloFilterClick(event, isMac)) {
+          event.preventDefault?.();
+          event.stopPropagation?.();
+          applyFilterAction(filter, true);
+        }
+      },
+      onClick: (event) => applyFilterAction(filter, isSoloFilterClick(event, isMac)),
+    });
+    const filterRow = h('div', {
+      key: 'filters',
+      className: 'smk-attn-filters',
+      onMouseEnter: () => {
+        lockHintHeight();
+        setFilterHovered(true);
+      },
+      onMouseLeave: () => {
+        setFilterHovered(false);
+        if (!filterFocused) setHintMinHeight(0);
+      },
+      onFocus: () => {
+        lockHintHeight();
+        setFilterFocused(true);
+      },
+      onBlur: (event) => {
+        if (!event?.currentTarget?.contains?.(event.relatedTarget)) {
+          setFilterFocused(false);
+          if (!filterHovered) setHintMinHeight(0);
+        }
+      },
+    }, [
+      h('button', filterPillProps('marked', 'filter.markedToggle', controller.includeMarked()), [
+        h('span', { key: 'icon', className: 'smk-attn-filter-flag', 'aria-hidden': 'true' }, '⚑'),
+        h('span', { key: 'label' }, t('filter.markedShort')),
       ]),
-      h('button', {
-        key: 'completed',
-        type: 'button',
-        className: 'smk-attn-filter-pill',
-        'data-filter': 'completed',
-        'aria-pressed': controller.includeCompleted() ? 'true' : 'false',
-        title: t('filter.completed'),
-        onClick: () => controller.setIncludeCompleted(!controller.includeCompleted()),
-      }, [
+      h('button', filterPillProps('completed', 'filter.completed', controller.includeCompleted()), [
         completedDot('icon', 10),
         h('span', { key: 'label' }, t('filter.completedShort')),
       ]),
+      h('button', filterPillProps('running', 'filter.running', controller.includeRunning()), [
+        h('span', { key: 'icon', className: 'smk-attn-filter-ring', 'aria-hidden': 'true' }),
+        h('span', { key: 'label' }, t('filter.runningShort')),
+      ]),
     ]);
-    const list = panelItems.length === 0
-      ? h('div', { key: 'empty', className: 'smk-attn-empty' }, t('attn.empty'))
-      : h('div', { key: 'list', className: 'smk-picker-list', role: 'listbox' }, panelItems.map((entry, index) => h('button', {
+
+    const renderRow = (entry, globalIndex, offsetInPage, isActivePage) => {
+      const badgeKey = pickerKeyForOffset(offsetInPage);
+      const pendingLabels = entry.pending ? smkPendingLabels(t, entry.pending) : null;
+      return h('button', {
         key: entry.sessionId,
         type: 'button',
         role: 'option',
-        tabIndex: index === panelIndex ? 0 : -1,
-        'aria-selected': index === panelIndex ? 'true' : 'false',
-        className: `smk-picker-item${index === panelIndex ? ' smk-picker-item-active' : ''}`,
+        'data-item-index': String(globalIndex),
+        tabIndex: globalIndex === panelIndex ? 0 : -1,
+        'aria-selected': globalIndex === panelIndex ? 'true' : 'false',
+        className: `smk-picker-item${globalIndex === panelIndex ? ' smk-picker-item-active' : ''}`,
         onPointerDown: (event) => {
           if (event && typeof event.preventDefault === 'function') event.preventDefault();
         },
-        onClick: () => openRow(index),
+        onClick: () => openRow(globalIndex),
       }, [
-        index < 9 ? h('span', { key: 'badge', className: 'smk-picker-badge' }, String(index + 1)) : null,
-        h('span', { key: 'title', className: 'smk-picker-item-title' }, entry.title || entry.sessionId),
-        entry.marked ? h('span', {
-          key: 'marked',
-          className: 'smk-picker-mark',
-          title: t('picker.marked'),
-        }, '⚑') : null,
+        badgeKey !== ''
+          ? h('span', {
+            key: 'badge',
+            className: `smk-picker-badge${isActivePage ? '' : ' smk-picker-badge-muted'}`,
+            'aria-hidden': isActivePage ? undefined : 'true',
+          }, badgeKey)
+          : null,
+        h('span', {
+          key: 'title',
+          className: 'smk-picker-item-title',
+          title: entry.title || entry.sessionId,
+        }, entry.title || entry.sessionId),
+        entry.pending ? h('span', {
+          key: 'pending',
+          className: 'smk-picker-pending',
+          'data-pending-kind': entry.pending,
+          title: pendingLabels.full,
+        }, [
+          warningDot('dot', 10),
+          h('span', { key: 'label', className: 'smk-picker-pending-label' }, pendingLabels.short),
+        ]) : null,
         entry.completed ? h('span', {
           key: 'done',
           className: 'smk-picker-done',
@@ -412,14 +655,169 @@ function createSessionAttentionHud(React, controller, t, preferences, shortcuts)
           className: 'smk-picker-running',
           title: t('picker.running'),
         }, runningSpinner('spinner', 14)) : null,
-      ])));
-    const markedCount = entries.filter((entry) => entry.marked).length;
-    const completedCount = entries.filter((entry) => entry.completed).length;
-    const runningCount = entries.filter((entry) => entry.running).length;
-    const summary = String(t('attn.summary'))
-      .replace('{marked}', String(markedCount))
-      .replace('{running}', String(runningCount))
-      .replace('{completed}', String(completedCount));
+        // The mark is the row's own flag rather than one more status: it sits
+        // last so the live status group (waiting / done / running) stays put.
+        entry.marked ? h('span', {
+          key: 'marked',
+          className: 'smk-picker-mark',
+          title: t('picker.marked'),
+        }, '⚑') : null,
+      ]);
+    };
+
+    const availWidth = Math.max(260, viewportSize.width - left - 16);
+    const availHeight = Math.max(220, viewportSize.height - (anchor === 'bottom' ? bottom : 48) - 16);
+    const maxColumns = Math.max(
+      1,
+      Math.min(
+        SMK_MAX_TILED_COLS,
+        Math.floor((availWidth - SMK_PANEL_PAD + SMK_COL_GAP) / (SMK_COL_MIN_WIDTH + SMK_COL_GAP)),
+      ),
+    );
+    // A list that can page keeps the column layout even when the active filters
+    // fit on one page: the column head is part of that layout's height, so
+    // switching between the plain list and the columns would resize the box.
+    const paged = totalPages > 1;
+    const visibleCols = paged ? Math.min(Math.max(totalPages, 1), maxColumns) : 1;
+    const windowStart = paged
+      ? clampPageWindowStart(windowStartRef.current, activePage, totalPages, visibleCols)
+      : 0;
+    windowStartRef.current = windowStart;
+    const windowEnd = paged ? Math.min(totalPages, windowStart + visibleCols) : totalPages;
+
+    const desiredWidth = visibleCols <= 1
+      ? SMK_SINGLE_WIDTH
+      : (visibleCols * SMK_COL_WIDTH + (visibleCols - 1) * SMK_COL_GAP + SMK_PANEL_PAD);
+    const panelWidth = Math.min(desiredWidth, availWidth);
+
+    // Tiling several pages means the panel is at least two columns wide, so the
+    // pager can ride in the header row instead of claiming a line of its own.
+    const pagerInline = visibleCols > 1;
+    const pager = paged && totalPages > visibleCols
+      ? h('div', {
+        key: 'pager',
+        className: `smk-picker-pager${pagerInline ? ' is-inline' : ''}`,
+      }, [
+        h('button', {
+          key: 'prev',
+          type: 'button',
+          className: 'smk-picker-pager-nav',
+          title: t('picker.pagePrev'),
+          'aria-label': t('picker.pagePrev'),
+          onPointerDown: (event) => {
+            if (event && typeof event.preventDefault === 'function') event.preventDefault();
+          },
+          onClick: () => {
+            controller.moveMarkPickerPage(-1);
+            panelRef.current?.focus?.({ preventScroll: true });
+          },
+        }, '‹'),
+        ...Array.from({ length: totalPages }, (_, pageIdx) => {
+          const isCurrent = pageIdx === activePage;
+          const isVisible = pageIdx >= windowStart && pageIdx < windowEnd;
+          const pageKey = pickerPageKey(pageIdx) || String(pageIdx + 1);
+          return h('button', {
+            key: `p-${pageIdx}`,
+            type: 'button',
+            className: `smk-picker-pager-tab${isCurrent ? ' is-active' : ''}${isVisible ? ' is-visible' : ''}`,
+            'data-pager-page': String(pageIdx),
+            'aria-pressed': isCurrent ? 'true' : 'false',
+            onPointerDown: (event) => {
+              if (event && typeof event.preventDefault === 'function') event.preventDefault();
+            },
+            onClick: () => selectPage(pageIdx),
+          }, pageKey);
+        }),
+        h('button', {
+          key: 'next',
+          type: 'button',
+          className: 'smk-picker-pager-nav',
+          title: t('picker.pageNext'),
+          'aria-label': t('picker.pageNext'),
+          onPointerDown: (event) => {
+            if (event && typeof event.preventDefault === 'function') event.preventDefault();
+          },
+          onClick: () => {
+            controller.moveMarkPickerPage(1);
+            panelRef.current?.focus?.({ preventScroll: true });
+          },
+        }, '›'),
+      ])
+      : null;
+
+    let list;
+    if (panelItems.length === 0) {
+      list = h('div', { key: 'empty', className: 'smk-attn-empty' }, t('attn.empty'));
+    } else if (!paged) {
+      list = h(
+        'div',
+        { key: 'list', className: 'smk-picker-list', role: 'listbox' },
+        panelItems.map((entry, index) => renderRow(entry, index, index, true)),
+      );
+    } else {
+      const columns = [];
+      for (let pageIdx = windowStart; pageIdx < windowEnd; pageIdx += 1) {
+        const { start, end } = pickerPageBounds(panelItems.length, pageIdx, SM_PAGE_SIZE);
+        const pageItems = panelItems.slice(start, end);
+        const isActivePage = pageIdx === activePage;
+        const pageKey = pickerPageKey(pageIdx) || String(pageIdx + 1);
+        const pageLabel = String(t('picker.page')).replace('{key}', pageKey);
+        columns.push(h('div', {
+          key: `col-${pageIdx}`,
+          className: `smk-picker-col${isActivePage ? ' is-active' : ''}`,
+          'data-page': String(pageIdx),
+          'data-page-key': pageKey,
+          'data-active-page': isActivePage ? 'true' : 'false',
+        }, [
+          h('button', {
+            key: 'col-head',
+            type: 'button',
+            className: 'smk-picker-col-head',
+            'data-page-header': String(pageIdx),
+            'aria-pressed': isActivePage ? 'true' : 'false',
+            onPointerDown: (event) => {
+              if (event && typeof event.preventDefault === 'function') event.preventDefault();
+            },
+            onClick: () => selectPage(pageIdx),
+          }, h('span', { className: 'smk-picker-col-title' }, pageLabel)),
+          h(
+            'div',
+            { key: 'col-list', className: 'smk-picker-col-list' },
+            pageItems.map((entry, offset) => renderRow(entry, start + offset, offset, isActivePage)),
+          ),
+        ]));
+      }
+      list = h('div', {
+        key: 'columns',
+        className: 'smk-picker-columns',
+        role: 'listbox',
+        'data-columns': String(visibleCols),
+        'data-pages': String(totalPages),
+      }, columns);
+    }
+
+    const baseHint = panelItems.length === 0
+      ? t('picker.emptyHint')
+      : totalPages > 1
+        ? String(t('picker.hintPaged')).replace('{pages}', pickerPageKeyRange(totalPages))
+        : panelItems.length >= SM_PAGE_SIZE
+          ? t('picker.hintTen')
+          : t('picker.hint');
+    const hintText = filterHovered
+      ? formatText(t, 'filter.soloFooter', { key: modifierKey })
+      : filterFocused
+        ? formatText(t, 'filter.soloKeyFooter', { key: modifierKey })
+        : baseHint;
+
+    const hasVisibleChips = counts.marked > 0 || counts.pending > 0 || counts.completed > 0 || counts.running > 0;
+    const summary = hasVisibleChips
+      ? String(t('attn.summary'))
+        .replace('{marked}', String(counts.marked))
+        .replace('{pending}', String(counts.pending))
+        .replace('{completed}', String(counts.completed))
+        .replace('{running}', String(counts.running))
+      : String(t('attn.summaryHidden')).replace('{hidden}', String(hiddenCount));
+
     const chip = (key, kind, count, label) => (count > 0 ? h('span', {
       key,
       className: `smk-attn-stat smk-attn-stat-${kind}`,
@@ -428,11 +826,38 @@ function createSessionAttentionHud(React, controller, t, preferences, shortcuts)
     }, [
       kind === 'running'
         ? runningSpinner('icon', 10)
-        : kind === 'completed'
-          ? completedDot('icon', 10)
-          : h('span', { key: 'glyph', 'aria-hidden': 'true' }, '⚑'),
+        : kind === 'pending'
+          ? warningDot('icon', 10)
+          : kind === 'completed'
+            ? completedDot('icon', 10)
+            : h('span', { key: 'glyph', 'aria-hidden': 'true' }, '⚑'),
       h('span', { key: 'count', className: 'smk-attn-stat-count' }, String(count)),
     ]) : null);
+
+    const head = h('div', { key: 'head', className: 'smk-picker-head' }, [
+      h('span', { key: 'title', className: 'smk-picker-title' }, t('picker.title')),
+      filterRow,
+      // Placed after the pills so a pager appearing or leaving never shifts
+      // them; it takes the remaining header width.
+      pagerInline ? pager : null,
+    ]);
+    const hint = h('div', {
+      key: 'hint',
+      ref: hintRef,
+      id: hintId,
+      className: 'smk-picker-hint',
+      style: hintMinHeight > 0 ? { minHeight: `${hintMinHeight}px` } : undefined,
+    }, hintText);
+    // A bottom-left dock pins the panel's bottom edge and lets it grow upward,
+    // so the title/filter row belongs on that fixed edge: moving it to the top
+    // would drag the pills away from the pointer whenever the list resizes.
+    // The dock at the top-left grows downward, where the header already stands
+    // still, so that layout keeps the reading order (header, list, hint).
+    const pagerRow = pagerInline ? null : pager;
+    const panelChildren = (anchor === 'bottom'
+      ? [hint, list, pagerRow, head]
+      : [head, pagerRow, list, hint]).filter(Boolean);
+
     return h('div', {
       ref: rootRef,
       className: 'smk-attn',
@@ -445,19 +870,27 @@ function createSessionAttentionHud(React, controller, t, preferences, shortcuts)
         key: 'toggle',
         ref: toggleRef,
         type: 'button',
-        className: 'smk-attn-toggle',
+        className: `smk-attn-toggle${hasVisibleChips ? '' : ' smk-attn-toggle-muted'}`,
+        'data-muted': hasVisibleChips ? 'false' : 'true',
         title: summary,
         'aria-label': summary,
         onClick: () => controller.openMarkPicker(),
-      }, [
-        chip('marked', 'marked', markedCount, t('filter.marked')),
-        chip('completed', 'completed', completedCount, t('picker.completed')),
-        chip('running', 'running', runningCount, t('picker.running')),
+      }, hasVisibleChips ? [
+        chip('marked', 'marked', counts.marked, t('filter.marked')),
+        chip('completed', 'completed', counts.completed, t('picker.completed')),
+        chip('pending', 'pending', counts.pending, t('picker.pending')),
+        chip('running', 'running', counts.running, t('picker.running')),
+      ] : [
+        mutedFilterIcon('muted'),
       ]),
       open ? h('div', {
         key: 'panel',
         ref: panelRef,
-        className: 'smk-attn-panel',
+        className: `smk-attn-panel${paged ? ' is-paged' : ''}`,
+        style: {
+          width: `${panelWidth}px`,
+          maxHeight: `${availHeight}px`,
+        },
         tabIndex: -1,
         role: 'dialog',
         'aria-label': t('picker.title'),
@@ -470,15 +903,7 @@ function createSessionAttentionHud(React, controller, t, preferences, shortcuts)
         },
         'data-shortcut-modal': SM_ATTENTION_ID,
         'data-dsh-nav-history': 'attention-list',
-      }, [
-        h('div', { key: 'head', className: 'smk-picker-head' }, [
-          h('span', { key: 'title', className: 'smk-picker-title' }, t('picker.title')),
-          filterRow,
-        ]),
-        list,
-        h('div', { key: 'hint', id: hintId, className: 'smk-picker-hint' },
-          t(panelItems.length ? 'picker.hint' : 'picker.emptyHint')),
-      ]) : null,
+      }, panelChildren) : null,
     ]);
   };
 }
@@ -490,4 +915,5 @@ export {
   createSessionMarkRowButton,
   createSessionMarksSettings,
   createSessionMarkToast,
+  smkNaturalHeight,
 };

@@ -3,7 +3,7 @@
  * list, resolves titles and the visible session order from the host services,
  * and performs the actual session switch through `uiWorkspace.openSession`.
  */
-import { SM_SHORTCUT_IDS, SM_TOAST_MS } from './constants.js';
+import { SM_PAGE_SIZE, SM_SHORTCUT_IDS, SM_TOAST_MS } from './constants.js';
 import { describeShortcutEdit } from '../shortcuts.js';
 import { workspaceSessionOrder } from '../session-navigation.js';
 import { loadMarkState, saveMarkState } from './storage.js';
@@ -11,10 +11,16 @@ import {
   addMark,
   clearMarks,
   hasMark,
+  movePickerPageIndex,
   nextMarkedId,
   orderMarkedSessions,
   pickerNumberIndex,
+  pickerPageBounds,
+  pickerPageCount,
+  pickerPageIndexForKey,
+  pickerPageOf,
   removeMark,
+  selectPickerPageIndex,
 } from './engine.js';
 
 /** Build the marks controller once per plugin instance. */
@@ -160,13 +166,42 @@ function createSessionMarks(options) {
   function activityOf(sessionId, statuses, list) {
     const status = statuses.get(sessionId) || null;
     const kind = status?.pendingInteraction?.kind;
+    const pendingKind = typeof kind === 'string' && VISIBLE_PENDING_KINDS.has(kind) ? kind : null;
     return {
       status,
       running: isRunningSession(sessionId, status),
       subagents: runningSubagentCount(sessionId, statuses, list),
-      pending: typeof kind === 'string' && VISIBLE_PENDING_KINDS.has(kind),
+      pendingKind,
+      pending: pendingKind !== null,
       completionUnread: status?.completionUnread === true,
     };
+  }
+
+  /**
+   * Sessions awaiting user action (question, approval, or plan review), in
+   * sidebar order. Pending interactions outrank running activity so a blocked
+   * session is never misreported as still running in the background.
+   */
+  function pendingEntries() {
+    const statuses = statusMap();
+    if (statuses.size === 0) return [];
+    const list = sessionList();
+    const sessionIds = list && Array.isArray(list.ids) ? list.ids : [];
+    const result = [];
+    for (const sessionId of sessionIds) {
+      const activity = activityOf(sessionId, statuses, list);
+      if (!activity.pending) continue;
+      const summary = summaryOf(sessionId);
+      if (summary && summary.origin === 'subagent') continue;
+      result.push({
+        sessionId,
+        title: titleOf(sessionId),
+        cwd: cwdOf(sessionId),
+        reason: 'pending',
+        pending: activity.pendingKind,
+      });
+    }
+    return result;
   }
 
   /**
@@ -196,8 +231,7 @@ function createSessionMarks(options) {
 
   /**
    * Sessions the native row shows as active right now — the session itself or
-   * any of its subagents — in sidebar order. The official status wins over the
-   * summary fallback.
+   * any of its subagents — excluding sessions blocked on a pending interaction.
    */
   function runningEntries() {
     const statuses = statusMap();
@@ -206,7 +240,7 @@ function createSessionMarks(options) {
     return sessionIds
       .filter((sessionId) => {
         const activity = activityOf(sessionId, statuses, list);
-        if (!activity.running && activity.subagents === 0) return false;
+        if (activity.pending || (!activity.running && activity.subagents === 0)) return false;
         const summary = summaryOf(sessionId);
         return !(summary && summary.origin === 'subagent');
       })
@@ -219,43 +253,101 @@ function createSessionMarks(options) {
   }
 
   /**
-   * Marked sessions plus optionally completed/running sessions, in the order
-   * the workspace browser actually presents them. Each session appears once
-   * with flags for every matching reason.
+   * Unified attention projection: resolves every active non-archived main
+   * session once in workspace order, filters visible items by the three filter
+   * pills (Marked / Running+Pending / Completed), and derives dock counts so
+   * the dock and detail list always agree.
    */
-  function attentionEntries() {
+  function collectAttentionData() {
+    const statuses = statusMap();
+    const list = sessionList();
+    const sessionIds = list && Array.isArray(list.ids) ? list.ids : [];
     const markedIds = new Set(state.ids);
-    const completedIds = new Set(state.includeCompleted !== false
-      ? completedEntries().map((entry) => entry.sessionId)
-      : []);
-    const runningIds = new Set(state.includeRunning === true
-      ? runningEntries().map((entry) => entry.sessionId)
-      : []);
-    const candidates = new Set([...markedIds, ...completedIds, ...runningIds]);
-    if (candidates.size === 0) return [];
+    const pendingById = new Map();
+    const runningIds = new Set();
+    const completedIds = new Set();
+    for (const sessionId of sessionIds) {
+      const summary = summaryOf(sessionId);
+      if (summary && summary.origin === 'subagent') continue;
+      const activity = activityOf(sessionId, statuses, list);
+      if (activity.pending) {
+        pendingById.set(sessionId, activity.pendingKind);
+      } else if (activity.running || activity.subagents > 0) {
+        runningIds.add(sessionId);
+      } else if (activity.completionUnread) {
+        completedIds.add(sessionId);
+      }
+    }
+
+    const candidates = new Set([...markedIds, ...pendingById.keys(), ...runningIds, ...completedIds]);
+    if (candidates.size === 0) {
+      return {
+        items: [],
+        counts: { marked: 0, pending: 0, completed: 0, running: 0 },
+        totalCount: 0,
+        hiddenCount: 0,
+      };
+    }
+
     const archived = archivedSessionIds();
     const order = workspaceSessionOrder(ctx);
-    const ordered = [];
+    const allOrdered = [];
     const seen = new Set();
     const add = (sessionId) => {
       if (!candidates.has(sessionId) || seen.has(sessionId) || archived.has(sessionId)) return;
       const summary = summaryOf(sessionId);
       if (summary && summary.origin === 'subagent') return;
       seen.add(sessionId);
-      ordered.push({
+      allOrdered.push({
         sessionId,
         title: titleOf(sessionId),
         cwd: cwdOf(sessionId),
         marked: markedIds.has(sessionId),
+        pending: pendingById.get(sessionId) || null,
         completed: completedIds.has(sessionId),
         running: runningIds.has(sessionId),
       });
     };
     for (const sessionId of order) add(sessionId);
-    // Marks or completion/running rows missing from the workspace projection
-    // stay reachable at the end instead of silently disappearing.
+    // Marks or status rows missing from the workspace projection stay reachable
+    // at the end instead of silently disappearing.
     for (const sessionId of candidates) add(sessionId);
-    return ordered;
+
+    const showMarked = state.includeMarked !== false;
+    const showRunning = state.includeRunning === true;
+    const showCompleted = state.includeCompleted !== false;
+
+    const items = [];
+    const counts = { marked: 0, pending: 0, completed: 0, running: 0 };
+    for (const entry of allOrdered) {
+      const visible = (showMarked && entry.marked)
+        || (showRunning && (entry.pending !== null || entry.running))
+        || (showCompleted && entry.completed);
+      if (visible) items.push(entry);
+      if (showMarked && entry.marked) counts.marked += 1;
+      if (showRunning && entry.pending !== null) counts.pending += 1;
+      if (showCompleted && entry.completed) counts.completed += 1;
+      if (showRunning && entry.running) counts.running += 1;
+    }
+
+    return {
+      items,
+      counts,
+      totalCount: allOrdered.length,
+      hiddenCount: Math.max(0, allOrdered.length - items.length),
+    };
+  }
+
+  /**
+   * Filtered attention entries in workspace browser order. Each session appears
+   * once with its live mark / pending / completed / running flags.
+   */
+  function attentionEntries() {
+    return collectAttentionData().items;
+  }
+
+  function attentionSummary() {
+    return collectAttentionData();
   }
 
   function markPickerItems() {
@@ -266,7 +358,9 @@ function createSessionMarks(options) {
     if (markPicker === null) return null;
     const items = markPickerItems();
     const index = items.length === 0 ? 0 : Math.max(0, Math.min(markPicker.index, items.length - 1));
-    return { index, items };
+    const pageCount = pickerPageCount(items.length, SM_PAGE_SIZE);
+    const page = items.length === 0 ? 0 : pickerPageOf(index, SM_PAGE_SIZE);
+    return { index, page, pageCount, pageSize: SM_PAGE_SIZE, items };
   }
 
   /** Open the unified attention detail list; no session opens until Enter. */
@@ -308,6 +402,37 @@ function createSessionMarks(options) {
     return true;
   }
 
+  /** Move the selected column/page left or right, keeping row offset when possible. */
+  function moveMarkPickerPage(delta) {
+    const picker = getMarkPicker();
+    if (picker === null || picker.pageCount <= 1) return false;
+    markPicker = {
+      index: movePickerPageIndex(picker.items.length, picker.index, delta, SM_PAGE_SIZE),
+    };
+    publish();
+    return true;
+  }
+
+  /** Select a specific 0-based page directly (e.g. clicking a column header or pager tab). */
+  function selectMarkPickerPage(page) {
+    const picker = getMarkPicker();
+    if (picker === null || picker.items.length === 0) return false;
+    const nextIndex = selectPickerPageIndex(picker.items.length, picker.index, page, SM_PAGE_SIZE);
+    if (nextIndex === picker.index) return true;
+    markPicker = { index: nextIndex };
+    publish();
+    return true;
+  }
+
+  /** Jump directly to the page bound to Q/W/E/R… when multiple pages are shown. */
+  function selectMarkPickerPageKey(key) {
+    const picker = getMarkPicker();
+    if (picker === null || picker.pageCount <= 1) return false;
+    const page = pickerPageIndexForKey(key);
+    if (page === null || page >= picker.pageCount) return false;
+    return selectMarkPickerPage(page);
+  }
+
   function confirmMarkPicker(index) {
     const picker = getMarkPicker();
     if (picker === null) return false;
@@ -319,12 +444,15 @@ function createSessionMarks(options) {
     return chosen ? open(chosen.sessionId) : false;
   }
 
-  /** Open the row whose visible 1-based number was pressed, if it exists. */
+  /** Open the row on the currently selected page whose 1–9 / 0 key was pressed. */
   function confirmMarkPickerNumber(key) {
-    const index = pickerNumberIndex(key);
+    const offset = pickerNumberIndex(key);
     const picker = getMarkPicker();
-    if (index === null || picker === null || index >= picker.items.length) return false;
-    return confirmMarkPicker(index);
+    if (offset === null || picker === null || picker.items.length === 0) return false;
+    const { start, end } = pickerPageBounds(picker.items.length, picker.page, SM_PAGE_SIZE);
+    const target = start + offset;
+    if (target >= end) return false;
+    return confirmMarkPicker(target);
   }
 
   function closeMarkPicker() {
@@ -339,6 +467,7 @@ function createSessionMarks(options) {
       version: 1,
       ids: state.ids.slice(),
       showRowButton: state.showRowButton !== false,
+      includeMarked: state.includeMarked !== false,
       includeRunning: state.includeRunning === true,
       includeCompleted: state.includeCompleted !== false,
       anchor: state.anchor === 'top' ? 'top' : 'bottom',
@@ -391,6 +520,15 @@ function createSessionMarks(options) {
     return true;
   }
 
+  function setIncludeMarked(value) {
+    const enabled = value !== false;
+    if (state.includeMarked === enabled) return false;
+    state = { ...state, includeMarked: enabled };
+    persist();
+    publish();
+    return true;
+  }
+
   function setIncludeRunning(value) {
     const enabled = value === true;
     if (state.includeRunning === enabled) return false;
@@ -404,6 +542,21 @@ function createSessionMarks(options) {
     const enabled = value !== false;
     if (state.includeCompleted === enabled) return false;
     state = { ...state, includeCompleted: enabled };
+    persist();
+    publish();
+    return true;
+  }
+
+  /** Enable only one filter pill and turn the others off atomically. */
+  function soloFilter(filter) {
+    if (filter !== 'marked' && filter !== 'completed' && filter !== 'running') return false;
+    const includeMarked = filter === 'marked';
+    const includeCompleted = filter === 'completed';
+    const includeRunning = filter === 'running';
+    if (state.includeMarked === includeMarked
+      && state.includeCompleted === includeCompleted
+      && state.includeRunning === includeRunning) return false;
+    state = { ...state, includeMarked, includeCompleted, includeRunning };
     persist();
     publish();
     return true;
@@ -592,18 +745,23 @@ function createSessionMarks(options) {
   return {
     getSnapshot,
     entries,
+    pendingEntries,
     completedEntries,
     attentionEntries,
+    attentionSummary,
     currentSessionId,
     isMarked,
     toggle,
     clear,
     setShowRowButton,
     showRowButton: () => state.showRowButton !== false,
+    setIncludeMarked,
+    includeMarked: () => state.includeMarked !== false,
     setIncludeRunning,
     includeRunning: () => state.includeRunning === true,
     setIncludeCompleted,
     includeCompleted: () => state.includeCompleted !== false,
+    soloFilter,
     setAnchor,
     anchor: () => (state.anchor === 'top' ? 'top' : 'bottom'),
     open,
@@ -612,6 +770,9 @@ function createSessionMarks(options) {
     toggleMarkPicker,
     getMarkPicker,
     moveMarkPicker,
+    moveMarkPickerPage,
+    selectMarkPickerPage,
+    selectMarkPickerPageKey,
     toggleMarkPickerItem,
     confirmMarkPicker,
     confirmMarkPickerNumber,

@@ -20,6 +20,7 @@ function saveMarkState(state) {
       version: 1,
       ids: state.ids,
       showRowButton: state.showRowButton !== false,
+      includeMarked: state.includeMarked !== false,
       includeRunning: state.includeRunning === true,
       includeCompleted: state.includeCompleted !== false,
       anchor: state.anchor === 'top' ? 'top' : 'bottom',

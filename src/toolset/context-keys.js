@@ -15,6 +15,9 @@ export function pageOwnsKeys(surface, event) {
   return owner === top && (!targetLayer || targetLayer === owner || targetLayer.contains?.(owner));
 }
 
+const REPEATABLE_PAGE_KEYS = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'PageUp', 'PageDown']);
+const PAGE_LETTER_CODES = ['KeyQ', 'KeyW', 'KeyE', 'KeyR', 'KeyT', 'KeyY', 'KeyU', 'KeyI', 'KeyO', 'KeyP'];
+
 /** The open model menu and attention list interpret these unmodified keys locally. */
 export function fixedPageKey(event) {
   if (!event || event.defaultPrevented || event.cancelBubble || event.isComposing || event.keyCode === 229
@@ -24,18 +27,31 @@ export function fixedPageKey(event) {
   const code = event.code === 'Unidentified' ? '' : event.code;
   // A keypad digit can act as a navigation key when Num Lock is off.
   const key = code?.startsWith('Numpad') && event.key && event.key !== 'Unidentified' ? event.key : code || event.key;
-  if (key === 'ArrowUp' || key === 'ArrowDown') return key;
+  if (REPEATABLE_PAGE_KEYS.has(key)) return key;
   if (event.repeat) return null;
   if (key === 'Enter' || key === 'NumpadEnter') return 'Enter';
   if (key === 'Escape' || key === 'Esc') return 'Escape';
   if (key === 'KeyS' || key === 's' || key === 'S') return 's';
-  return /^(?:Digit|Numpad)?([1-9])$/u.exec(key)?.[1] ?? null;
+  const pageLetter = /^(?:Key)?([QWERTYUIOP])$/iu.exec(key);
+  if (pageLetter) return pageLetter[1].toLowerCase();
+  return /^(?:Digit|Numpad)?([0-9])$/u.exec(key)?.[1] ?? null;
 }
+
+const FIXED_KEY_LABELS = {
+  ArrowLeft: '←',
+  ArrowRight: '→',
+  PageUp: 'PgUp',
+  PageDown: 'PgDn',
+};
 
 /** Windows and macOS intercept global bindings before DOM keydown. While this
  * surface is in front, let the DOM receive any of its keys bound by the user. */
-export function useFixedPageKeys(React, shortcuts, scope, count, t, surfaceRef) {
-  const limit = Math.min(count, 9);
+export function useFixedPageKeys(React, shortcuts, scope, count, t, surfaceRef, extra) {
+  const maxDigits = scope === 'attention' ? 10 : 9;
+  const limit = Math.min(Math.max(0, count || 0), maxDigits);
+  const pageCount = scope === 'attention' ? Math.max(0, Math.floor(Number(extra?.pages) || 0)) : 0;
+  const paged = pageCount > 1;
+  const pageLetterCount = paged ? Math.min(pageCount, PAGE_LETTER_CODES.length) : 0;
   const instance = React.useId();
   const useLayoutEffect = React.useLayoutEffect ?? React.useEffect;
   useLayoutEffect(() => {
@@ -43,8 +59,13 @@ export function useFixedPageKeys(React, shortcuts, scope, count, t, surfaceRef) 
         || !shortcuts.registerFixed || !shortcuts.catalog) return undefined;
     const surface = surfaceRef.current;
     if (!surface) return undefined;
-    const pageCodes = Array.from({ length: limit }, (_, index) => `Digit${index + 1}`);
+    const pageCodes = Array.from({ length: Math.min(limit, 9) }, (_, index) => `Digit${index + 1}`);
+    if (limit >= 10) pageCodes.push('Digit0');
     if (scope === 'attention') pageCodes.push('KeyS');
+    if (paged) {
+      for (let index = 0; index < pageLetterCount; index += 1) pageCodes.push(PAGE_LETTER_CODES[index]);
+      pageCodes.push('ArrowLeft', 'ArrowRight', 'PageUp', 'PageDown');
+    }
     const id = `nav-history.${scope}.fixed-${instance.replace(/[^a-zA-Z0-9-]/gu, '')}`;
     const label = () => t(scope === 'attention' ? 'picker.title' : 'presets.title');
     let overlaps = [];
@@ -59,7 +80,10 @@ export function useFixedPageKeys(React, shortcuts, scope, count, t, surfaceRef) 
       release = undefined;
       if (wanted) {
         release = shortcuts.registerFixed({
-          id, label, group: 'menus', keys: overlaps.map((code) => code.replace(/^(Digit|Key)/u, '')),
+          id,
+          label,
+          group: 'menus',
+          keys: overlaps.map((code) => FIXED_KEY_LABELS[code] || code.replace(/^(Digit|Key)/u, '')),
           bindings: overlaps.map((code) => ({ code, modifiers: [] })),
         });
       }
@@ -83,5 +107,5 @@ export function useFixedPageKeys(React, shortcuts, scope, count, t, surfaceRef) 
     const off = shortcuts.catalog.subscribe(sync);
     sync();
     return () => { off(); observer?.disconnect(); release?.(); };
-  }, [shortcuts, scope, limit, t, surfaceRef, instance]);
+  }, [shortcuts, scope, limit, paged, pageLetterCount, t, surfaceRef, instance]);
 }

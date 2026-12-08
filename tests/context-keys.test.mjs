@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import { fixedPageKey, pageOwnsKeys, useFixedPageKeys } from '../src/toolset/context-keys.js';
 import { createHookRuntime } from './hook-harness.mjs';
 
-test('the fixed page controls recognize the nine physical digits and the S key', () => {
-  for (let position = 1; position <= 9; position++) {
+test('the fixed page controls recognize physical digits 0–9 and the S key', () => {
+  for (let position = 0; position <= 9; position++) {
     const key = String(position);
     assert.equal(fixedPageKey({ code: `Digit${position}` }), key);
     assert.equal(fixedPageKey({ code: `Numpad${position}`, key }), key);
@@ -12,23 +12,34 @@ test('the fixed page controls recognize the nine physical digits and the S key',
   }
   assert.equal(fixedPageKey({ code: 'KeyS' }), 's');
   assert.equal(fixedPageKey({ key: 'S' }), 's');
+  assert.equal(fixedPageKey({ code: 'KeyQ' }), 'q');
+  assert.equal(fixedPageKey({ key: 'W' }), 'w');
+  assert.equal(fixedPageKey({ code: 'KeyP' }), 'p');
   assert.equal(fixedPageKey({ code: 'KeyX', key: 's' }), null);
-  assert.equal(fixedPageKey({ code: 'Digit0' }), null);
   assert.equal(fixedPageKey(null), null);
 });
 
-test('keypad navigation follows Num Lock and Enter and Escape keep their meanings', () => {
+test('keypad navigation follows Num Lock and paging, Enter and Escape keep their meanings', () => {
   assert.equal(fixedPageKey({ code: 'Numpad2', key: 'ArrowDown' }), 'ArrowDown');
+  assert.equal(fixedPageKey({ code: 'Numpad4', key: 'ArrowLeft' }), 'ArrowLeft');
+  assert.equal(fixedPageKey({ code: 'Numpad6', key: 'ArrowRight' }), 'ArrowRight');
   assert.equal(fixedPageKey({ code: 'Numpad1', key: 'End' }), null);
   assert.equal(fixedPageKey({ code: 'NumpadEnter' }), 'Enter');
   assert.equal(fixedPageKey({ key: 'Escape' }), 'Escape');
   assert.equal(fixedPageKey({ key: 'Tab' }), null);
-  assert.equal(fixedPageKey({ key: 'ArrowRight' }), null);
+  assert.equal(fixedPageKey({ key: 'ArrowLeft' }), 'ArrowLeft');
+  assert.equal(fixedPageKey({ key: 'ArrowRight' }), 'ArrowRight');
+  assert.equal(fixedPageKey({ key: 'PageUp' }), 'PageUp');
+  assert.equal(fixedPageKey({ key: 'PageDown' }), 'PageDown');
 });
 
-test('held arrows move the list repeatedly, while selecting, marking and dismissing run once', () => {
-  for (const key of ['ArrowUp', 'ArrowDown']) assert.equal(fixedPageKey({ key, repeat: true }), key);
-  for (const code of ['Digit3', 'KeyS', 'Enter', 'Escape']) assert.equal(fixedPageKey({ code, repeat: true }), null);
+test('held navigation keys repeat, while selecting, marking and dismissing run once', () => {
+  for (const key of ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'PageUp', 'PageDown']) {
+    assert.equal(fixedPageKey({ key, repeat: true }), key);
+  }
+  for (const code of ['Digit0', 'Digit3', 'KeyS', 'KeyQ', 'Enter', 'Escape']) {
+    assert.equal(fixedPageKey({ code, repeat: true }), null);
+  }
 });
 
 test('modified keys, text composition and consumed events do not trigger page controls', () => {
@@ -89,11 +100,16 @@ test('a desktop menu temporarily releases only overlapping native chords to its 
   const layers = [layer];
   const surface = { current: { ownerDocument: { documentElement: {}, querySelectorAll: () => layers }, closest: () => layer } };
   const tKey = (key) => key;
-  const mount = (scope, count) => runtime.mount(() => useFixedPageKeys(runtime.React, shortcuts, scope, count, tKey, surface));
+  const mount = (scope, count, extra) => runtime.mount(
+    () => useFixedPageKeys(runtime.React, shortcuts, scope, count, tKey, surface, extra),
+  );
   mount('preset-menu', 2);
   assert.equal(writes, 0, 'with ordinary global defaults there is no additional catalog entry');
   rows.push({ binding: { code: 'Digit1', modifiers: [] } }, { binding: { code: 'KeyJ', secondCode: 'Digit2', modifiers: [] } },
-    { binding: { code: 'Digit9', modifiers: [] } }, { binding: { code: 'KeyS', modifiers: [] } });
+    { binding: { code: 'Digit9', modifiers: [] } }, { binding: { code: 'Digit0', modifiers: [] } },
+    { binding: { code: 'KeyQ', modifiers: [] } }, { binding: { code: 'KeyW', modifiers: [] } },
+    { binding: { code: 'KeyE', modifiers: [] } },
+    { binding: { code: 'ArrowRight', modifiers: [] } }, { binding: { code: 'KeyS', modifiers: [] } });
   notify();
   assert.deepEqual(fixed.keys, ['1', '2']);
   assert.equal(writes, 1, 'publishing a fixed row does not register it again');
@@ -110,6 +126,9 @@ test('a desktop menu temporarily releases only overlapping native chords to its 
   assert.equal(fixed, null);
   mount('attention', 1);
   assert.deepEqual(fixed.keys, ['1', 'S']);
+  runtime.unmount();
+  mount('attention', 10, { pages: 2 });
+  assert.deepEqual(fixed.keys, ['1', '9', '0', 'S', 'Q', 'W', '→'], 'two-page attention list releases Q/W but leaves unused E alone');
   runtime.unmount();
   mount('attention', 0);
   assert.equal(fixed, null, 'a closed or empty list makes no reservations');

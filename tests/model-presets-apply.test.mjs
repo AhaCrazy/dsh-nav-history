@@ -68,7 +68,16 @@ function makeContext(initial) {
   let statuses = new Map();
   let projectionsBySession = {};
   const workspaceListeners = new Set();
+  const sessionListeners = new Set();
   let archivedSessionIds = [];
+  let sessionIds = ['s1', 's2', 's3', 'sub1'];
+  let sessionById = {
+    s1: { displayTitle: 'Session One', cwd: 'C:/one' },
+    s2: { displayTitle: 'Session Two', cwd: 'C:/two' },
+    s3: { displayTitle: 'Session Three', cwd: 'C:/three' },
+    sub1: { displayTitle: 'Subagent One', cwd: 'C:/sub', origin: 'subagent' },
+  };
+  let workspaceSessionIds = ['s1', 's2', 's3'];
   const setStatuses = (next) => {
     statuses = next;
     for (const listener of Array.from(statusListeners)) listener();
@@ -78,6 +87,14 @@ function makeContext(initial) {
   };
   const setArchived = (next) => {
     archivedSessionIds = Array.isArray(next) ? [...next] : [];
+    for (const listener of Array.from(workspaceListeners)) listener();
+  };
+  const setSessions = (ids) => {
+    sessionIds = [...ids, 'sub1'];
+    sessionById = { sub1: { displayTitle: 'Subagent One', cwd: 'C:/sub', origin: 'subagent' } };
+    for (const id of ids) sessionById[id] = { displayTitle: `Session ${id}`, cwd: `C:/${id}` };
+    workspaceSessionIds = [...ids];
+    for (const listener of Array.from(sessionListeners)) listener();
     for (const listener of Array.from(workspaceListeners)) listener();
   };
   const ctx = {
@@ -178,16 +195,14 @@ function makeContext(initial) {
       subagentAddress: () => undefined,
       list: {
         getSnapshot: () => ({
-          ids: ['s1', 's2', 's3', 'sub1'],
-          byId: {
-            s1: { displayTitle: 'Session One', cwd: 'C:/one' },
-            s2: { displayTitle: 'Session Two', cwd: 'C:/two' },
-            s3: { displayTitle: 'Session Three', cwd: 'C:/three' },
-            sub1: { displayTitle: 'Subagent One', cwd: 'C:/sub', origin: 'subagent' },
-          },
+          ids: sessionIds,
+          byId: sessionById,
           projectionsBySession,
         }),
-        subscribe: () => () => {},
+        subscribe: (listener) => {
+          sessionListeners.add(listener);
+          return () => sessionListeners.delete(listener);
+        },
       },
       scope: () => ({
         get: (name) => (name === 'conversation'
@@ -198,7 +213,7 @@ function makeContext(initial) {
     workspaces: {
       list: {
         getSnapshot: () => ({
-          items: [{ workspaceId: 'w1', sessionIds: ['s1', 's2', 's3'] }],
+          items: [{ workspaceId: 'w1', sessionIds: workspaceSessionIds }],
           pinnedSessionIds: [],
           archivedSessionIds,
         }),
@@ -218,7 +233,7 @@ function makeContext(initial) {
   services.layout = ctx.layout;
   services.modelDirectories = { directoryFor: () => directory };
 
-  return { ctx, selections, openedSessions, selectionState, composerFocuses, registeredSlots, registeredShortcuts, contextMenuContributions, effectLabels, store, shortcutEdits, shortcutRecordings, shortcutRows, setStatuses, setProjections, setArchived };
+  return { ctx, selections, openedSessions, selectionState, composerFocuses, registeredSlots, registeredShortcuts, contextMenuContributions, effectLabels, store, shortcutEdits, shortcutRecordings, shortcutRows, setStatuses, setProjections, setArchived, setSessions };
 }
 
 function applyBundle(initial, React) {
@@ -1072,9 +1087,11 @@ test('attention list number keys open the corresponding row', () => {
   assert.ok(harness.bundleWindow.__dshNavHistory.marks.picker());
 });
 
-test('attention filters include running and completed sessions', () => {
+test('attention filters toggle marked, running and completed sessions', () => {
   resetStorage();
   const harness = applyBundle();
+  const contribution = harness.contextMenuContributions.find((item) => item.id === 'nav-history.session-mark');
+  contribution.resolve({ sessionId: 's3' })[0].run();
   harness.setStatuses(new Map([
     ['s1', { running: true }],
     ['s2', { completionUnread: true }],
@@ -1084,31 +1101,174 @@ test('attention filters include running and completed sessions', () => {
 
   const hudSlot = harness.registeredSlots.find((item) => item.options.id === 'nav-history.session-marks.attention');
   let hud = renderComponent(hudSlot.component, {});
-  const pills = () => findAll(hud, (node) => Array.isArray(node) && node[1] && String(node[1].className || '').includes('smk-attn-filter-pill'));
-  assert.equal(pills()[0][1]['aria-pressed'], 'false', 'running is excluded by default');
-  assert.equal(pills()[1][1]['aria-pressed'], 'true', 'completed is included by default');
+  const allPills = findAll(hud, (node) => Array.isArray(node) && node[1] && node[1]['data-filter']);
+  assert.deepEqual(allPills.map((node) => node[1]['data-filter']), ['marked', 'completed', 'running'],
+    'completed appears before running in the filter bar');
+  const pill = (name) => findAll(hud, (node) => Array.isArray(node) && node[1] && node[1]['data-filter'] === name)[0];
+  assert.equal(pill('marked')[1]['aria-pressed'], 'true', 'marked is included by default');
+  assert.equal(pill('running')[1]['aria-pressed'], 'false', 'running is excluded by default');
+  assert.equal(pill('completed')[1]['aria-pressed'], 'true', 'completed is included by default');
   assert.ok(findAll(hud, (node) => Array.isArray(node) && node[1] && node[1]['data-state'] === 'done').length >= 2,
     'the filter icon and completed row use the DSH-style state dot');
-  assert.deepEqual(harness.bundleWindow.__dshNavHistory.marks.picker().items.map((item) => item.sessionId), ['s2']);
+  assert.deepEqual(harness.bundleWindow.__dshNavHistory.marks.picker().items.map((item) => item.sessionId), ['s2', 's3']);
 
-  pills()[0][1].onClick();
+  pill('marked')[1].onClick();
+  hud = renderComponent(hudSlot.component, {});
+  assert.equal(pill('marked')[1]['aria-pressed'], 'false');
+  assert.deepEqual(harness.bundleWindow.__dshNavHistory.marks.picker().items.map((item) => item.sessionId), ['s2']);
+  assert.equal(JSON.parse(storage.get('dsh.nav-history.marks.v1')).includeMarked, false);
+
+  pill('running')[1].onClick();
   hud = renderComponent(hudSlot.component, {});
   assert.deepEqual(harness.bundleWindow.__dshNavHistory.marks.picker().items.map((item) => item.sessionId), ['s1', 's2']);
-  assert.equal(pills()[0][1]['aria-pressed'], 'true');
+  assert.equal(pill('running')[1]['aria-pressed'], 'true');
   assert.ok(findAll(hud, (node) => Array.isArray(node) && node[1] && String(node[1].className || '').includes('smk-running-spinner')).length > 0,
     'running rows use the DSH-style spinner');
   assert.equal(JSON.parse(storage.get('dsh.nav-history.marks.v1')).includeRunning, true);
 
-  pills()[1][1].onClick();
+  pill('completed')[1].onClick();
   hud = renderComponent(hudSlot.component, {});
   assert.deepEqual(harness.bundleWindow.__dshNavHistory.marks.picker().items.map((item) => item.sessionId), ['s1']);
   assert.equal(JSON.parse(storage.get('dsh.nav-history.marks.v1')).includeCompleted, false);
 
-  pills()[0][1].onClick();
+  pill('running')[1].onClick();
   hud = renderComponent(hudSlot.component, {});
   assert.deepEqual(harness.bundleWindow.__dshNavHistory.marks.picker().items, []);
   assert.ok(findAll(hud, (node) => Array.isArray(node) && node[1] && node[1].className === 'smk-attn-empty').length > 0,
     'the open panel remains visible with filters when empty');
+});
+
+test('Ctrl+click on an attention filter pill enables only that pill', () => {
+  resetStorage();
+  const runtime = createHookRuntime();
+  const harness = applyBundle(undefined, runtime.React);
+  const contribution = harness.contextMenuContributions.find((item) => item.id === 'nav-history.session-mark');
+  contribution.resolve({ sessionId: 's3' })[0].run();
+  harness.setStatuses(new Map([
+    ['s1', { running: true }],
+    ['s2', { completionUnread: true }],
+  ]));
+  const attention = shortcut(harness, 'nav-history.marks.attention');
+  attention.resolve({ region: 'page' }).run();
+  const hudSlot = harness.registeredSlots.find((item) => item.options.id === 'nav-history.session-marks.attention');
+  const gateTree = runtime.mount(hudSlot.component, {});
+  runtime.unmount();
+  runtime.mount(gateTree[0], gateTree[1]);
+  const pill = (name) => findAll(runtime.tree, (node) => Array.isArray(node) && node[1] && node[1]['data-filter'] === name)[0];
+  const filtersBar = () => findAll(runtime.tree, (node) => Array.isArray(node) && node[1] && node[1].className === 'smk-attn-filters')[0];
+  const hint = () => findAll(runtime.tree, (node) => Array.isArray(node) && node[1] && node[1].className === 'smk-picker-hint')[0][2];
+  const items = () => harness.bundleWindow.__dshNavHistory.marks.picker().items.map((item) => item.sessionId);
+  const stored = () => JSON.parse(storage.get('dsh.nav-history.marks.v1'));
+
+  try {
+    // Default: marked on, completed on, running off.
+    assert.equal(pill('marked')[1]['aria-pressed'], 'true');
+    assert.equal(pill('completed')[1]['aria-pressed'], 'true');
+    assert.equal(pill('running')[1]['aria-pressed'], 'false');
+    assert.match(pill('running')[1].title, /filter\.soloHint/);
+    assert.equal(hint(), 'picker.hint');
+
+    // Hovering surfaces the pointer hint; keyboard focus surfaces the keyboard hint.
+    filtersBar()[1].onMouseEnter();
+    assert.equal(hint(), 'filter.soloFooter');
+    filtersBar()[1].onMouseLeave();
+    assert.equal(hint(), 'picker.hint');
+    filtersBar()[1].onFocus();
+    assert.equal(hint(), 'filter.soloKeyFooter');
+    filtersBar()[1].onMouseEnter();
+    assert.equal(hint(), 'filter.soloFooter');
+    filtersBar()[1].onMouseLeave();
+    assert.equal(hint(), 'filter.soloKeyFooter');
+    filtersBar()[1].onBlur({ currentTarget: { contains: () => false }, relatedTarget: {} });
+    assert.equal(hint(), 'picker.hint');
+
+    // Pointer-down on a pill prevents moving focus off the dialog so Enter opens the highlighted row.
+    let pointerPrevented = false;
+    pill('running')[1].onPointerDown({ preventDefault() { pointerPrevented = true; } });
+    assert.equal(pointerPrevented, true);
+
+    // Ctrl+click running turns running on and turns both marked and completed off atomically.
+    pill('running')[1].onClick({ ctrlKey: true });
+    assert.equal(pill('marked')[1]['aria-pressed'], 'false');
+    assert.equal(pill('completed')[1]['aria-pressed'], 'false');
+    assert.equal(pill('running')[1]['aria-pressed'], 'true');
+    assert.deepEqual(items(), ['s1']);
+    assert.deepEqual(
+      { m: stored().includeMarked, c: stored().includeCompleted, r: stored().includeRunning },
+      { m: false, c: false, r: true },
+    );
+
+    // Ctrl+clicking the already-soloed pill stays idempotent instead of toggling it off.
+    pill('running')[1].onClick({ ctrlKey: true });
+    assert.equal(pill('running')[1]['aria-pressed'], 'true');
+    assert.deepEqual(items(), ['s1']);
+
+    // Ctrl+click marked solos marked; Ctrl+click completed solos completed.
+    pill('marked')[1].onClick({ ctrlKey: true });
+    assert.equal(pill('marked')[1]['aria-pressed'], 'true');
+    assert.equal(pill('completed')[1]['aria-pressed'], 'false');
+    assert.equal(pill('running')[1]['aria-pressed'], 'false');
+    assert.deepEqual(items(), ['s3']);
+
+    pill('completed')[1].onClick({ ctrlKey: true });
+    assert.equal(pill('marked')[1]['aria-pressed'], 'false');
+    assert.equal(pill('completed')[1]['aria-pressed'], 'true');
+    assert.equal(pill('running')[1]['aria-pressed'], 'false');
+    assert.deepEqual(items(), ['s2']);
+
+    // Extra modifiers or Meta on Windows keep normal toggle semantics.
+    pill('marked')[1].onClick({ ctrlKey: true, shiftKey: true });
+    assert.equal(pill('marked')[1]['aria-pressed'], 'true');
+    assert.equal(pill('completed')[1]['aria-pressed'], 'true');
+    pill('completed')[1].onClick({ metaKey: true });
+    assert.equal(pill('marked')[1]['aria-pressed'], 'true');
+    assert.equal(pill('completed')[1]['aria-pressed'], 'false');
+
+    // Keyboard Ctrl+Enter on a focused pill also solos that pill; repeat/composing events are ignored.
+    let keyPrevented = false;
+    pill('running')[1].onKeyDown({
+      key: 'Enter',
+      ctrlKey: true,
+      repeat: true,
+      preventDefault() { keyPrevented = true; },
+      stopPropagation() {},
+    });
+    assert.equal(keyPrevented, false);
+    pill('running')[1].onKeyDown({
+      key: 'Enter',
+      ctrlKey: true,
+      preventDefault() { keyPrevented = true; },
+      stopPropagation() {},
+    });
+    assert.equal(keyPrevented, true);
+    assert.equal(pill('marked')[1]['aria-pressed'], 'false');
+    assert.equal(pill('completed')[1]['aria-pressed'], 'false');
+    assert.equal(pill('running')[1]['aria-pressed'], 'true');
+
+    // All three off -> Ctrl+click completed enables only completed.
+    pill('running')[1].onClick({});
+    assert.deepEqual(items(), []);
+    pill('completed')[1].onClick({ ctrlKey: true });
+    assert.equal(pill('marked')[1]['aria-pressed'], 'false');
+    assert.equal(pill('completed')[1]['aria-pressed'], 'true');
+    assert.equal(pill('running')[1]['aria-pressed'], 'false');
+    assert.deepEqual(items(), ['s2']);
+
+    // On macOS, Cmd+click (metaKey) solos while plain ctrlKey stays an ordinary toggle.
+    harness.ctx.shortcuts.platform = 'macos';
+    runtime.unmount();
+    runtime.mount(gateTree[0], gateTree[1]);
+    pill('marked')[1].onClick({ ctrlKey: true });
+    assert.equal(pill('marked')[1]['aria-pressed'], 'true');
+    assert.equal(pill('completed')[1]['aria-pressed'], 'true');
+    pill('running')[1].onClick({ metaKey: true });
+    assert.equal(pill('marked')[1]['aria-pressed'], 'false');
+    assert.equal(pill('completed')[1]['aria-pressed'], 'false');
+    assert.equal(pill('running')[1]['aria-pressed'], 'true');
+    assert.deepEqual(items(), ['s1']);
+  } finally {
+    runtime.unmount();
+  }
 });
 
 test('active goal, plan and subagent sessions never show the completed marker', () => {
@@ -1131,14 +1291,19 @@ test('active goal, plan and subagent sessions never show the completed marker', 
   const items = () => harness.bundleWindow.__dshNavHistory.marks.picker().items;
   assert.deepEqual(items().map((item) => item.sessionId), ['s1'],
     'only the finished idle session is completed');
-  const pills = () => findAll(hud, (node) => Array.isArray(node) && node[1] && String(node[1].className || '').includes('smk-attn-filter-pill'));
+  const pill = (name) => findAll(hud, (node) => Array.isArray(node) && node[1] && node[1]['data-filter'] === name)[0];
 
-  pills()[0][1].onClick();
+  pill('running')[1].onClick();
   hud = renderComponent(hudSlot.component, {});
-  assert.deepEqual(items().map((item) => item.sessionId), ['s1', 's2']);
+  assert.deepEqual(items().map((item) => item.sessionId), ['s1', 's2', 's3'],
+    'enabling running surfaces both active subagent work and pending interactions');
   const subagentParent = items().find((item) => item.sessionId === 's2');
   assert.equal(subagentParent.running, true, 'a running subagent keeps its parent active');
   assert.equal(subagentParent.completed, false);
+  const planReview = items().find((item) => item.sessionId === 's3');
+  assert.equal(planReview.pending, 'plan-review', 'plan review stays categorized as pending');
+  assert.equal(planReview.running, false, 'pending interactions are not lumped into running');
+  assert.equal(planReview.completed, false);
 
   harness.setStatuses(new Map([
     ['s1', { completionUnread: true }],
@@ -1150,6 +1315,199 @@ test('active goal, plan and subagent sessions never show the completed marker', 
   const running = items().find((item) => item.sessionId === 's3');
   assert.equal(running.running, true);
   assert.equal(running.completed, false, 'a running session is not completed');
+});
+
+test('pending interactions get an independent dock group and follow the running filter', () => {
+  resetStorage();
+  const harness = applyBundle();
+  harness.setStatuses(new Map([
+    ['s1', { running: true, pendingInteraction: { kind: 'question' } }],
+    ['s2', { running: true, pendingInteraction: { kind: 'approval' } }],
+    ['s3', { running: true }],
+  ]));
+  const hudSlot = harness.registeredSlots.find((item) => item.options.id === 'nav-history.session-marks.attention');
+  const statCount = (tree, kind) => {
+    const chip = findAll(tree, (node) => Array.isArray(node) && node[1] && node[1]['data-kind'] === kind)[0];
+    return chip ? findAll(chip, (node) => Array.isArray(node) && node[1] && node[1].className === 'smk-attn-stat-count')[0][2] : null;
+  };
+
+  // Running filter is off by default (A3 + B1): no pending/running chips, muted fallback entry stays reachable.
+  const closedOff = renderComponent(hudSlot.component, {});
+  assert.equal(statCount(closedOff, 'pending'), null);
+  assert.equal(statCount(closedOff, 'running'), null);
+  const mutedToggle = findAll(closedOff, (node) => Array.isArray(node) && node[1] && node[1]['data-muted'] === 'true')[0];
+  assert.ok(mutedToggle, 'a muted dock entry remains reachable when active sessions are hidden by filters');
+
+  // Turn on the running filter: pending splits out as its own amber group and is excluded from running.
+  shortcut(harness, 'nav-history.marks.attention').resolve({ region: 'page' }).run();
+  let opened = renderComponent(hudSlot.component, {});
+  const runningPill = findAll(opened, (node) => Array.isArray(node) && node[1] && node[1]['data-filter'] === 'running')[0];
+  runningPill[1].onClick();
+  opened = renderComponent(hudSlot.component, {});
+  assert.equal(findAll(opened, (node) => Array.isArray(node) && node[1] && node[1]['data-pending-kind'] === 'question').length, 1);
+  assert.equal(findAll(opened, (node) => Array.isArray(node) && node[1] && node[1]['data-pending-kind'] === 'approval').length, 1);
+  assert.equal(findAll(opened, (node) => Array.isArray(node) && node[1] && String(node[1].className || '').includes('smk-running-spinner')).length, 1,
+    'only the truly running session renders a spinner');
+
+  harness.bundleWindow.__dshNavHistory.marks.pickerCancel();
+  const closedOn = renderComponent(hudSlot.component, {});
+  assert.equal(statCount(closedOn, 'pending'), '2', 'pending sessions have their own dock group');
+  assert.equal(statCount(closedOn, 'running'), '1', 'pending sessions are not double-counted as running');
+  assert.ok(findAll(closedOn, (node) => Array.isArray(node) && node[1] && node[1]['data-state'] === 'warning').length >= 1);
+
+  // Verify the full dock chip order matches the filter bar: marked -> completed -> pending -> running.
+  harness.setSessions(['s1', 's2', 's3', 's4']);
+  const contribution = harness.contextMenuContributions.find((item) => item.id === 'nav-history.session-mark');
+  contribution.resolve({ sessionId: 's4' })[0].run();
+  harness.setStatuses(new Map([
+    ['s1', { running: true, pendingInteraction: { kind: 'question' } }],
+    ['s2', { completionUnread: true }],
+    ['s3', { running: true }],
+  ]));
+  const allFour = renderComponent(hudSlot.component, {});
+  const chipKinds = findAll(allFour, (node) => Array.isArray(node) && node[1] && node[1]['data-kind'])
+    .map((node) => node[1]['data-kind']);
+  assert.deepEqual(chipKinds, ['marked', 'completed', 'pending', 'running']);
+});
+
+test('disabling all filters keeps a muted dock button until no attention sessions remain', () => {
+  resetStorage();
+  const harness = applyBundle();
+  const contribution = harness.contextMenuContributions.find((item) => item.id === 'nav-history.session-mark');
+  contribution.resolve({ sessionId: 's1' })[0].run();
+  const hudSlot = harness.registeredSlots.find((item) => item.options.id === 'nav-history.session-marks.attention');
+
+  shortcut(harness, 'nav-history.marks.attention').resolve({ region: 'page' }).run();
+  const opened = renderComponent(hudSlot.component, {});
+  const markedPill = findAll(opened, (node) => Array.isArray(node) && node[1] && node[1]['data-filter'] === 'marked')[0];
+  markedPill[1].onClick();
+  harness.bundleWindow.__dshNavHistory.marks.pickerCancel();
+
+  const muted = renderComponent(hudSlot.component, {});
+  const toggle = findAll(muted, (node) => Array.isArray(node) && node[1] && node[1]['data-muted'] === 'true')[0];
+  assert.ok(toggle, 'muted fallback entry stays visible while hidden marked sessions exist');
+  assert.equal(findAll(muted, (node) => Array.isArray(node) && node[1] && String(node[1].className || '').includes('smk-attn-stat')).length, 0);
+
+  harness.bundleWindow.__dshNavHistory.marks.clear();
+  assert.equal(renderComponent(hudSlot.component, {}), null, 'dock disappears once real attention count reaches zero');
+});
+
+test('more than ten sessions tile into pages with 1-9 and 0 scoped to the selected page', () => {
+  resetStorage();
+  const runtime = createHookRuntime();
+  const harness = applyBundle(undefined, runtime.React);
+  const ids = Array.from({ length: 23 }, (_, idx) => `s${idx + 1}`);
+  harness.setSessions(ids);
+  const contribution = harness.contextMenuContributions.find((item) => item.id === 'nav-history.session-mark');
+  for (const id of ids) contribution.resolve({ sessionId: id })[0].run();
+
+  const marks = harness.bundleWindow.__dshNavHistory.marks;
+  const hud = harness.registeredSlots.find((item) => item.options.id === 'nav-history.session-marks.attention');
+  shortcut(harness, 'nav-history.marks.attention').resolve({ region: 'page' }).run();
+  const surface = runtime.mount(hud.component, {});
+  runtime.unmount();
+  runtime.mount(surface[0], surface[1]);
+
+  const press = (code) => {
+    const event = { code, preventDefault() { this.defaultPrevented = true; }, stopPropagation() {} };
+    documentStub.dispatch('keydown', event);
+    return Boolean(event.defaultPrevented);
+  };
+
+  try {
+    assert.equal(marks.picker().pageCount, 3);
+    assert.equal(marks.picker().page, 0);
+    const cols = () => findAll(runtime.tree, (node) => Array.isArray(node) && node[1] && node[1]['data-page'] !== undefined);
+    assert.equal(cols().length, 3, '23 items tile into 3 columns on a wide viewport');
+    assert.deepEqual(cols().map((col) => col[1]['data-page-key']), ['Q', 'W', 'E'], 'pages are labeled Q, W, E');
+    assert.equal(findAll(runtime.tree, (node) => Array.isArray(node) && node[1]?.className === 'smk-picker-total').length, 0,
+      'header omits redundant total count');
+    assert.equal(findAll(runtime.tree, (node) => Array.isArray(node) && node[1]?.className === 'smk-picker-col-range').length, 0,
+      'column headers omit redundant range labels');
+    assert.equal(findAll(runtime.tree, (node) => Array.isArray(node) && node[1]?.className === 'smk-picker-col-keys').length, 0,
+      'column headers omit redundant shortcut badges');
+    assert.equal(cols()[0][1]['data-active-page'], 'true');
+    assert.equal(cols()[1][1]['data-active-page'], 'false');
+    const activeBadges = findAll(cols()[0], (node) => Array.isArray(node) && node[1] && node[1].className === 'smk-picker-badge');
+    assert.deepEqual(activeBadges.map((node) => node[2]), ['1', '2', '3', '4', '5', '6', '7', '8', '9', '0']);
+    const mutedBadges = findAll(cols()[1], (node) => Array.isArray(node) && node[1] && String(node[1].className || '').includes('smk-picker-badge-muted'));
+    assert.deepEqual(mutedBadges.map((node) => node[2]), ['1', '2', '3', '4', '5', '6', '7', '8', '9', '0'],
+      'inactive columns keep muted badges for instant visual targeting without shifting layout');
+    const hint = () => findAll(runtime.tree, (node) => Array.isArray(node) && node[1]?.className === 'smk-picker-hint')[0][2];
+    assert.equal(hint(), 'picker.hintPaged');
+
+    // Pressing 0 on Q page opens the 10th session.
+    assert.equal(press('Digit0'), true);
+    assert.deepEqual(harness.openedSessions, ['s10']);
+    assert.equal(marks.picker(), null);
+
+    // Reopen, jump straight to W page via KeyW, then press 4 => opens the 14th session.
+    shortcut(harness, 'nav-history.marks.attention').resolve({ region: 'page' }).run();
+    assert.equal(press('KeyR'), false, 'no R page exists for 3 pages');
+    assert.equal(press('KeyW'), true);
+    assert.equal(marks.picker().page, 1);
+    assert.equal(marks.picker().index, 10);
+    assert.equal(cols()[1][1]['data-active-page'], 'true');
+    assert.equal(press('Digit4'), true);
+    assert.deepEqual(harness.openedSessions, ['s10', 's14']);
+
+    // Reopen, jump to E page via KeyE (only 3 rows: s21, s22, s23).
+    shortcut(harness, 'nav-history.marks.attention').resolve({ region: 'page' }).run();
+    assert.equal(press('KeyE'), true);
+    assert.equal(marks.picker().page, 2);
+    assert.equal(press('Digit5'), false, 'out-of-range digit on the short last page does nothing');
+    assert.ok(marks.picker());
+    assert.equal(press('Digit3'), true);
+    assert.deepEqual(harness.openedSessions, ['s10', 's14', 's23']);
+
+    // 45 items (5 pages: Q, W, E, R, T) exceed the 4-column cap and render a sliding pager strip.
+    const manyIds = Array.from({ length: 45 }, (_, idx) => `m${idx + 1}`);
+    harness.setSessions(manyIds);
+    marks.clear();
+    for (const id of manyIds) contribution.resolve({ sessionId: id })[0].run();
+    shortcut(harness, 'nav-history.marks.attention').resolve({ region: 'page' }).run();
+    assert.equal(marks.picker().pageCount, 5);
+    assert.equal(cols().length, 4, 'at most four pages tile simultaneously');
+    const pagerTab5 = findAll(runtime.tree, (node) => Array.isArray(node) && node[1] && node[1]['data-pager-page'] === '4')[0];
+    assert.ok(pagerTab5, 'pager strip exposes pages beyond the visible tile cap');
+    assert.equal(pagerTab5[2], 'T', 'fifth page tab uses the T shortcut letter');
+    assert.equal(press('KeyT'), true, 'pressing T slides directly to the 5th page');
+    assert.equal(marks.picker().page, 4);
+    assert.deepEqual(cols().map((col) => col[1]['data-page']), ['1', '2', '3', '4'], 'column window slides to include T page');
+    assert.equal(press('Digit5'), true);
+    assert.deepEqual(harness.openedSessions, ['s10', 's14', 's23', 'm45']);
+
+    // Clicking a filter pill must not move the pills themselves. The bottom-left
+    // dock anchors the panel's bottom edge and lets it grow upward, so the
+    // title/filter row is rendered last (pinned to that edge) and the hint text
+    // leads the panel. The list stays content-sized: no reserved row slots.
+    shortcut(harness, 'nav-history.marks.attention').resolve({ region: 'page' }).run();
+    const panelOf = () => findAll(runtime.tree, (node) => Array.isArray(node)
+      && node[1]?.['data-dsh-nav-history'] === 'attention-list')[0];
+    const orderOf = (panel) => (panel[2] || []).map((child) => String(child?.[1]?.className || ''));
+    const bottomOrder = orderOf(panelOf());
+    assert.equal(bottomOrder[0], 'smk-picker-hint', 'the hint text leads a bottom-docked panel');
+    assert.equal(bottomOrder[bottomOrder.length - 1], 'smk-picker-head', 'the header is pinned to the fixed bottom edge');
+    assert.ok(bottomOrder.indexOf('smk-picker-columns') > 0, 'the list sits above the pinned header');
+    const headChildren = (findAll(panelOf(), (node) => Array.isArray(node)
+      && node[1]?.className === 'smk-picker-head')[0][2] || []).map((child) => String(child?.[1]?.className || ''));
+    assert.ok(headChildren.includes('smk-picker-pager is-inline'), 'the pager rides in the header row');
+    assert.ok(headChildren.indexOf('smk-attn-filters') < headChildren.indexOf('smk-picker-pager is-inline'),
+      'the pills stay in front of the pager so its presence cannot shift them');
+    const slotCount = findAll(panelOf(), (node) => Array.isArray(node)
+      && String(node[1]?.className || '').split(/\s+/u).includes('smk-picker-item')).length;
+    assert.equal(slotCount, 40, 'the list renders exactly its rows, never padded placeholders');
+    const markedPill = findAll(runtime.tree, (node) => Array.isArray(node) && node[1]?.['data-filter'] === 'marked')[0];
+    markedPill[1].onClick();
+    assert.equal(marks.picker().items.length, 0, 'no attention session matches the remaining filters');
+    assert.equal(findAll(panelOf(), (node) => Array.isArray(node) && node[1]?.className === 'smk-attn-empty').length, 1,
+      'an empty result renders the compact message');
+    marks.pickerCancel();
+    shortcut(harness, 'nav-history.marks.attention').resolve({ region: 'page' }).run();
+    assert.equal(panelOf()[1].style.height, undefined, 'the panel keeps its content height, not a pinned one');
+  } finally {
+    runtime.unmount();
+  }
 });
 
 test('attention anchor setting moves the dock between bottom-left and top-left', () => {
@@ -1176,6 +1534,43 @@ test('attention anchor setting moves the dock between bottom-left and top-left',
   assert.equal(renderComponent(hudSlot.component, {})[1]['data-anchor'], 'top');
   anchors[1][1].onClick();
   assert.equal(JSON.parse(storage.get('dsh.nav-history.marks.v1')).anchor, 'bottom');
+});
+
+test('the attention panel pins its header to the edge the dock grows away from', () => {
+  const orderFor = (anchor) => {
+    resetStorage();
+    if (anchor === 'top') {
+      storage.set('dsh.nav-history.marks.v1', JSON.stringify({ ids: [], anchor: 'top' }));
+    }
+    const runtime = createHookRuntime();
+    const harness = applyBundle(undefined, runtime.React);
+    harness.setStatuses(new Map([['s2', { completionUnread: true }]]));
+    shortcut(harness, 'nav-history.marks.attention').resolve({ region: 'page' }).run();
+    const hudSlot = harness.registeredSlots.find((item) => item.options.id === 'nav-history.session-marks.attention');
+    try {
+      // The slot registers a gate wrapper; unwrap it before mounting the HUD.
+      const gate = runtime.mount(hudSlot.component, {});
+      runtime.unmount();
+      runtime.mount(gate[0], gate[1]);
+      const panel = findAll(runtime.tree, (node) => Array.isArray(node)
+        && node[1]?.['data-dsh-nav-history'] === 'attention-list')[0];
+      assert.ok(panel, 'the opened panel renders');
+      return (panel[2] || []).map((child) => String(child?.[1]?.className || ''));
+    } finally {
+      runtime.unmount();
+    }
+  };
+
+  // Bottom-left dock: the panel grows upward from a fixed bottom edge, so the
+  // header must ride that edge and the hint text leads the box.
+  const bottom = orderFor('bottom');
+  assert.equal(bottom[0], 'smk-picker-hint', 'bottom dock floats the hint to the top');
+  assert.equal(bottom[bottom.length - 1], 'smk-picker-head', 'bottom dock pins the pills to the bottom edge');
+
+  // Top-left dock: the panel grows downward, the header is already still.
+  const top = orderFor('top');
+  assert.equal(top[0], 'smk-picker-head', 'top dock keeps the header first');
+  assert.equal(top[top.length - 1], 'smk-picker-hint', 'top dock keeps the hint last');
 });
 
 test('attention list follows the rendered sidebar row order', () => {

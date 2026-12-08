@@ -1190,6 +1190,9 @@ window.__ModuleLoader__.load({
     return owner === top && (!targetLayer || targetLayer === owner || targetLayer.contains?.(owner));
   }
 
+  const REPEATABLE_PAGE_KEYS = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'PageUp', 'PageDown']);
+  const PAGE_LETTER_CODES = ['KeyQ', 'KeyW', 'KeyE', 'KeyR', 'KeyT', 'KeyY', 'KeyU', 'KeyI', 'KeyO', 'KeyP'];
+
   /** The open model menu and attention list interpret these unmodified keys locally. */
   function fixedPageKey(event) {
     if (!event || event.defaultPrevented || event.cancelBubble || event.isComposing || event.keyCode === 229
@@ -1199,18 +1202,31 @@ window.__ModuleLoader__.load({
     const code = event.code === 'Unidentified' ? '' : event.code;
     // A keypad digit can act as a navigation key when Num Lock is off.
     const key = code?.startsWith('Numpad') && event.key && event.key !== 'Unidentified' ? event.key : code || event.key;
-    if (key === 'ArrowUp' || key === 'ArrowDown') return key;
+    if (REPEATABLE_PAGE_KEYS.has(key)) return key;
     if (event.repeat) return null;
     if (key === 'Enter' || key === 'NumpadEnter') return 'Enter';
     if (key === 'Escape' || key === 'Esc') return 'Escape';
     if (key === 'KeyS' || key === 's' || key === 'S') return 's';
-    return /^(?:Digit|Numpad)?([1-9])$/u.exec(key)?.[1] ?? null;
+    const pageLetter = /^(?:Key)?([QWERTYUIOP])$/iu.exec(key);
+    if (pageLetter) return pageLetter[1].toLowerCase();
+    return /^(?:Digit|Numpad)?([0-9])$/u.exec(key)?.[1] ?? null;
   }
+
+  const FIXED_KEY_LABELS = {
+    ArrowLeft: '←',
+    ArrowRight: '→',
+    PageUp: 'PgUp',
+    PageDown: 'PgDn',
+  };
 
   /** Windows and macOS intercept global bindings before DOM keydown. While this
    * surface is in front, let the DOM receive any of its keys bound by the user. */
-  function useFixedPageKeys(React, shortcuts, scope, count, t, surfaceRef) {
-    const limit = Math.min(count, 9);
+  function useFixedPageKeys(React, shortcuts, scope, count, t, surfaceRef, extra) {
+    const maxDigits = scope === 'attention' ? 10 : 9;
+    const limit = Math.min(Math.max(0, count || 0), maxDigits);
+    const pageCount = scope === 'attention' ? Math.max(0, Math.floor(Number(extra?.pages) || 0)) : 0;
+    const paged = pageCount > 1;
+    const pageLetterCount = paged ? Math.min(pageCount, PAGE_LETTER_CODES.length) : 0;
     const instance = React.useId();
     const useLayoutEffect = React.useLayoutEffect ?? React.useEffect;
     useLayoutEffect(() => {
@@ -1218,8 +1234,13 @@ window.__ModuleLoader__.load({
           || !shortcuts.registerFixed || !shortcuts.catalog) return undefined;
       const surface = surfaceRef.current;
       if (!surface) return undefined;
-      const pageCodes = Array.from({ length: limit }, (_, index) => `Digit${index + 1}`);
+      const pageCodes = Array.from({ length: Math.min(limit, 9) }, (_, index) => `Digit${index + 1}`);
+      if (limit >= 10) pageCodes.push('Digit0');
       if (scope === 'attention') pageCodes.push('KeyS');
+      if (paged) {
+        for (let index = 0; index < pageLetterCount; index += 1) pageCodes.push(PAGE_LETTER_CODES[index]);
+        pageCodes.push('ArrowLeft', 'ArrowRight', 'PageUp', 'PageDown');
+      }
       const id = `nav-history.${scope}.fixed-${instance.replace(/[^a-zA-Z0-9-]/gu, '')}`;
       const label = () => t(scope === 'attention' ? 'picker.title' : 'presets.title');
       let overlaps = [];
@@ -1234,7 +1255,10 @@ window.__ModuleLoader__.load({
         release = undefined;
         if (wanted) {
           release = shortcuts.registerFixed({
-            id, label, group: 'menus', keys: overlaps.map((code) => code.replace(/^(Digit|Key)/u, '')),
+            id,
+            label,
+            group: 'menus',
+            keys: overlaps.map((code) => FIXED_KEY_LABELS[code] || code.replace(/^(Digit|Key)/u, '')),
             bindings: overlaps.map((code) => ({ code, modifiers: [] })),
           });
         }
@@ -1258,7 +1282,7 @@ window.__ModuleLoader__.load({
       const off = shortcuts.catalog.subscribe(sync);
       sync();
       return () => { off(); observer?.disconnect(); release?.(); };
-    }, [shortcuts, scope, limit, t, surfaceRef, instance]);
+    }, [shortcuts, scope, limit, paged, pageLetterCount, t, surfaceRef, instance]);
   }
 
   const shortcutModifiers = ['control', 'alt', 'shift', 'meta'];
@@ -6930,6 +6954,8 @@ window.__ModuleLoader__.load({
   const SM_STORE_KEY = 'dsh.nav-history.marks.v1';
   const SM_VERSION = 1;
   const SM_MAX_MARKS = 200;
+  const SM_PAGE_SIZE = 10;
+  const SM_PAGE_KEYS = ['Q', 'W', 'E', 'R', 'T', 'Y', 'U', 'I', 'O', 'P'];
 
   const SM_TOGGLE_ID = 'nav-history.marks.toggle';
   const SM_ATTENTION_ID = 'nav-history.marks.attention';
@@ -6950,6 +6976,7 @@ window.__ModuleLoader__.load({
       version: SM_VERSION,
       ids: [],
       showRowButton: true,
+      includeMarked: true,
       includeRunning: false,
       includeCompleted: true,
       anchor: 'bottom',
@@ -6973,6 +7000,7 @@ window.__ModuleLoader__.load({
       version: SM_VERSION,
       ids,
       showRowButton: raw.showRowButton !== false,
+      includeMarked: raw.includeMarked !== false,
       includeRunning: raw.includeRunning === true,
       includeCompleted: raw.includeCompleted !== false,
       anchor: raw.anchor === 'top' ? 'top' : 'bottom',
@@ -7039,12 +7067,106 @@ window.__ModuleLoader__.load({
   }
 
   /**
-   * Zero-based detail-list row for a one-key shortcut: 1–9 map to rows 1–9.
-   * Other keys, including 0, are not quick-open shortcuts.
+   * Zero-based row offset within the selected page for a one-key shortcut:
+   * 1–9 map to rows 1–9 (0–8) and 0 maps to row 10 (9).
    */
   function pickerNumberIndex(key) {
-    if (typeof key !== 'string' || !/^[1-9]$/u.test(key)) return null;
-    return Number(key) - 1;
+    if (typeof key !== 'string' || !/^[0-9]$/u.test(key)) return null;
+    return key === '0' ? 9 : Number(key) - 1;
+  }
+
+  /** Display badge label for a 0-based row offset inside one page (1–9, then 0). */
+  function pickerKeyForOffset(offset) {
+    if (!Number.isInteger(offset) || offset < 0 || offset >= SM_PAGE_SIZE) return '';
+    return offset === 9 ? '0' : String(offset + 1);
+  }
+
+  /** Page shortcut letter (Q, W, E, R...) for a 0-based page index, or '' beyond the key row. */
+  function pickerPageKey(page) {
+    if (!Number.isInteger(page) || page < 0 || page >= SM_PAGE_KEYS.length) return '';
+    return SM_PAGE_KEYS[page];
+  }
+
+  /** Zero-based page index for a page shortcut key (q..p), or null for other keys. */
+  function pickerPageIndexForKey(key) {
+    if (typeof key !== 'string' || key.length !== 1) return null;
+    const index = SM_PAGE_KEYS.indexOf(key.toUpperCase());
+    return index >= 0 ? index : null;
+  }
+
+  /** Concise page-key range text for the footer hint, e.g. "Q/W" or "Q–R". */
+  function pickerPageKeyRange(totalPages) {
+    const count = Math.max(0, Math.floor(Number(totalPages) || 0));
+    if (count <= 1) return '';
+    if (count === 2) return `${SM_PAGE_KEYS[0]}/${SM_PAGE_KEYS[1]}`;
+    const last = SM_PAGE_KEYS[Math.min(count, SM_PAGE_KEYS.length) - 1];
+    return `${SM_PAGE_KEYS[0]}–${last}`;
+  }
+
+  /** Total page count for `total` items at `pageSize` rows per page. */
+  function pickerPageCount(total, pageSize = SM_PAGE_SIZE) {
+    const count = Math.max(0, Math.floor(Number(total) || 0));
+    const size = Math.max(1, Math.floor(Number(pageSize) || SM_PAGE_SIZE));
+    return count === 0 ? 0 : Math.ceil(count / size);
+  }
+
+  /** Zero-based page holding `index`. */
+  function pickerPageOf(index, pageSize = SM_PAGE_SIZE) {
+    const size = Math.max(1, Math.floor(Number(pageSize) || SM_PAGE_SIZE));
+    return Math.floor(Math.max(0, Math.floor(Number(index) || 0)) / size);
+  }
+
+  /** Inclusive start and exclusive end indices for `page`. */
+  function pickerPageBounds(total, page, pageSize = SM_PAGE_SIZE) {
+    const count = Math.max(0, Math.floor(Number(total) || 0));
+    const size = Math.max(1, Math.floor(Number(pageSize) || SM_PAGE_SIZE));
+    const start = Math.max(0, Math.floor(Number(page) || 0)) * size;
+    const clampedStart = Math.min(start, count);
+    return { start: clampedStart, end: Math.min(clampedStart + size, count) };
+  }
+
+  /** Move selection horizontally to the next/previous page, keeping the row offset when possible. */
+  function movePickerPageIndex(total, currentIndex, delta, pageSize = SM_PAGE_SIZE) {
+    const count = Math.max(0, Math.floor(Number(total) || 0));
+    if (count === 0) return 0;
+    const size = Math.max(1, Math.floor(Number(pageSize) || SM_PAGE_SIZE));
+    const pages = pickerPageCount(count, size);
+    const safeIndex = Math.max(0, Math.min(Math.floor(Number(currentIndex) || 0), count - 1));
+    if (pages <= 1) return safeIndex;
+    const currentPage = pickerPageOf(safeIndex, size);
+    const rowInPage = safeIndex % size;
+    const nextPage = (currentPage + (Number(delta) >= 0 ? 1 : -1) + pages) % pages;
+    const { start, end } = pickerPageBounds(count, nextPage, size);
+    return start + Math.min(rowInPage, Math.max(0, end - start - 1));
+  }
+
+  /** Jump selection directly to `targetPage`, keeping the row offset when possible. */
+  function selectPickerPageIndex(total, currentIndex, targetPage, pageSize = SM_PAGE_SIZE) {
+    const count = Math.max(0, Math.floor(Number(total) || 0));
+    if (count === 0) return 0;
+    const size = Math.max(1, Math.floor(Number(pageSize) || SM_PAGE_SIZE));
+    const pages = pickerPageCount(count, size);
+    const safeIndex = Math.max(0, Math.min(Math.floor(Number(currentIndex) || 0), count - 1));
+    const clampedPage = Math.max(0, Math.min(Math.floor(Number(targetPage) || 0), pages - 1));
+    const rowInPage = safeIndex % size;
+    const { start, end } = pickerPageBounds(count, clampedPage, size);
+    return start + Math.min(rowInPage, Math.max(0, end - start - 1));
+  }
+
+  /**
+   * Sticky visible-page window start: keeps the current window still while the
+   * active page stays inside it, and slides only when the active page leaves.
+   */
+  function clampPageWindowStart(currentStart, activePage, totalPages, maxColumns) {
+    const pages = Math.max(0, Math.floor(Number(totalPages) || 0));
+    const cols = Math.max(1, Math.floor(Number(maxColumns) || 1));
+    if (pages <= cols) return 0;
+    const maxStart = pages - cols;
+    const active = Math.max(0, Math.min(Math.floor(Number(activePage) || 0), pages - 1));
+    let start = Math.max(0, Math.min(Math.floor(Number(currentStart) || 0), maxStart));
+    if (active < start) start = active;
+    else if (active >= start + cols) start = active - cols + 1;
+    return Math.max(0, Math.min(start, maxStart));
   }
 
   /** localStorage persistence for the independent session-mark list. */
@@ -7068,6 +7190,7 @@ window.__ModuleLoader__.load({
         version: 1,
         ids: state.ids,
         showRowButton: state.showRowButton !== false,
+        includeMarked: state.includeMarked !== false,
         includeRunning: state.includeRunning === true,
         includeCompleted: state.includeCompleted !== false,
         anchor: state.anchor === 'top' ? 'top' : 'bottom',
@@ -7083,7 +7206,8 @@ window.__ModuleLoader__.load({
     'shortcut.attention': '关注：打开详情列表',
 
     'attn.title': '关注会话',
-    'attn.summary': '关注会话：已标记 {marked}，进行中 {running}，已完成 {completed}',
+    'attn.summary': '关注会话：已标记 {marked}，已完成 {completed}，待处理 {pending}，进行中 {running}',
+    'attn.summaryHidden': '关注会话：当前筛选已隐藏 {hidden} 个会话',
     'attn.completed': '已完成（{count}）',
     'attn.marked': '已标记（{count}）',
     'attn.empty': '没有符合当前筛选的会话',
@@ -7091,13 +7215,30 @@ window.__ModuleLoader__.load({
 
     'picker.title': '关注会话',
     'picker.hint': '↑↓ 选择 · Enter 或 1–9 打开 · S 切换标记 · Esc 关闭',
+    'picker.hintTen': '↑↓ 选择 · Enter 或 1–9,0 打开 · S 切换标记 · Esc 关闭',
+    'picker.hintPaged': '{pages} 切页 · ↑↓ 选择 · Enter 或 1–9,0 打开 · S 切换标记 · Esc 关闭',
     'picker.emptyHint': 'Tab 移至筛选按钮 · Esc 关闭',
-    'picker.completed': '有未读完成标记',
+    'picker.completed': '已完成',
     'picker.marked': '已标记会话',
     'picker.running': '进行中',
+    'picker.pending': '待处理',
+    'picker.pending.question': '等待回答',
+    'picker.pending.approval': '等待审批',
+    'picker.pending.planReview': '计划待审',
+    'picker.pendingShort.question': '待回答',
+    'picker.pendingShort.approval': '待审批',
+    'picker.pendingShort.planReview': '计划待审',
+    'picker.page': '{key} 页',
+    'picker.pagePrev': '上一页',
+    'picker.pageNext': '下一页',
 
+    'filter.markedToggle': '包含已标记的会话',
     'filter.running': '包含进行中的会话',
     'filter.completed': '包含已完成的会话',
+    'filter.soloHint': '{key}+点击仅开启此项',
+    'filter.soloFooter': '点击切换 · {key}+点击仅开启此项',
+    'filter.soloKeyFooter': 'Enter 切换 · {key}+Enter 仅开启此项 · Esc 关闭',
+    'filter.markedShort': '已标记',
     'filter.runningShort': '进行中',
     'filter.completedShort': '已完成',
     'filter.marked': '已标记会话',
@@ -7130,21 +7271,39 @@ window.__ModuleLoader__.load({
     'shortcut.attention': 'Attention: open the details list',
 
     'attn.title': 'Sessions needing attention',
-    'attn.summary': 'Attention: {marked} marked, {running} running, {completed} completed',
+    'attn.summary': 'Attention: {marked} marked, {completed} completed, {pending} waiting, {running} running',
+    'attn.summaryHidden': 'Attention: {hidden} sessions hidden by filters',
     'attn.completed': 'Completed ({count})',
     'attn.marked': 'Marked ({count})',
     'attn.empty': 'No sessions match these filters',
     'attn.open': 'Open session',
 
-    'picker.title': 'Sessions needing attention',
+    'picker.title': 'Attention',
     'picker.hint': '↑↓ select · Enter or 1–9 open · S toggle mark · Esc close',
+    'picker.hintTen': '↑↓ select · Enter or 1–9,0 open · S toggle mark · Esc close',
+    'picker.hintPaged': '{pages} page · ↑↓ select · Enter or 1–9,0 open · S toggle mark · Esc close',
     'picker.emptyHint': 'Tab to filters · Esc to close',
-    'picker.completed': 'Has an unread completion',
+    'picker.completed': 'Completed',
     'picker.marked': 'Marked session',
     'picker.running': 'Running',
+    'picker.pending': 'Waiting',
+    'picker.pending.question': 'Waiting for answer',
+    'picker.pending.approval': 'Waiting for approval',
+    'picker.pending.planReview': 'Plan awaiting review',
+    'picker.pendingShort.question': 'Answer',
+    'picker.pendingShort.approval': 'Approval',
+    'picker.pendingShort.planReview': 'Plan review',
+    'picker.page': 'Page {key}',
+    'picker.pagePrev': 'Previous page',
+    'picker.pageNext': 'Next page',
 
+    'filter.markedToggle': 'Include marked sessions',
     'filter.running': 'Include running sessions',
     'filter.completed': 'Include completed sessions',
+    'filter.soloHint': '{key}+click to enable only this',
+    'filter.soloFooter': 'Click to toggle · {key}+click for solo',
+    'filter.soloKeyFooter': 'Enter toggle · {key}+Enter solo · Esc close',
+    'filter.markedShort': 'Marked',
     'filter.runningShort': 'Running',
     'filter.completedShort': 'Completed',
     'filter.marked': 'Marked sessions',
@@ -7272,6 +7431,21 @@ window.__ModuleLoader__.load({
       outline: 2px solid var(--dsw-alias-brand-primary);
       outline-offset: 1px;
     }
+    .smk-attn-toggle-muted {
+      min-width: 30px;
+      padding: 0 8px;
+      opacity: 0.72;
+      color: var(--dsw-alias-label-tertiary);
+    }
+    .smk-attn-toggle-muted:hover,
+    .smk-attn-toggle-muted:focus-visible {
+      opacity: 1;
+      color: var(--dsw-alias-label-secondary);
+    }
+    .smk-attn-muted-icon {
+      display: block;
+      flex: none;
+    }
     .smk-attn-stat {
       display: inline-flex;
       align-items: center;
@@ -7286,6 +7460,9 @@ window.__ModuleLoader__.load({
     }
     .smk-attn-stat-marked {
       color: var(--dsw-alias-brand-primary);
+    }
+    .smk-attn-stat-pending {
+      color: var(--dsw-alias-state-warn-label, var(--dsw-alias-state-warn-primary, #d97706));
     }
     .smk-attn-stat-completed {
       color: var(--dsw-alias-label-primary);
@@ -7312,13 +7489,19 @@ window.__ModuleLoader__.load({
     .smk-state-dot[data-state='done'] {
       color: var(--dsw-alias-state-success-primary, #3fb950);
     }
+    .smk-state-dot[data-state='warning'] {
+      color: var(--dsw-alias-state-warn-primary, #f59e0b);
+    }
     .smk-attn-panel {
+      /* DSH ships no global box-sizing reset; keep the declared width the outer
+         width so the border never widens the panel past its column budget. */
+      box-sizing: border-box;
       position: absolute;
       left: 0;
       bottom: 36px;
       z-index: 2300;
-      width: min(340px, 80vw);
-      max-height: min(400px, 60vh);
+      width: min(360px, 88vw);
+      max-height: min(560px, 82vh);
       display: flex;
       flex-direction: column;
       overflow: hidden;
@@ -7326,6 +7509,7 @@ window.__ModuleLoader__.load({
       border-radius: 12px;
       background: var(--dsw-alias-bg-layer-2);
       box-shadow: var(--dsw-elevation-prominent);
+      transition: width 140ms ease;
     }
     .smk-attn[data-anchor='top'] .smk-attn-panel {
       top: 36px;
@@ -7346,17 +7530,16 @@ window.__ModuleLoader__.load({
     .smk-attn-filters {
       display: flex;
       flex-wrap: nowrap;
-      gap: 5px;
-      margin-left: auto;
+      gap: 4px;
       padding: 0;
     }
     .smk-attn-filter-pill {
       appearance: none;
       display: inline-flex;
       align-items: center;
-      gap: 5px;
+      gap: 4px;
       height: 24px;
-      padding: 0 9px;
+      padding: 0 8px;
       border: 1px solid var(--dsw-alias-border-l1);
       border-radius: 999px;
       background: transparent;
@@ -7364,6 +7547,7 @@ window.__ModuleLoader__.load({
       font: inherit;
       font-size: 11px;
       line-height: 1;
+      white-space: nowrap;
       cursor: pointer;
       user-select: none;
       transition: background 120ms ease, border-color 120ms ease, color 120ms ease;
@@ -7381,6 +7565,14 @@ window.__ModuleLoader__.load({
       outline: 2px solid var(--dsw-alias-brand-primary);
       outline-offset: 1px;
     }
+    .smk-attn-filter-flag {
+      font-size: 11px;
+      line-height: 1;
+      color: inherit;
+    }
+    .smk-attn-filter-pill[aria-pressed='true'] .smk-attn-filter-flag {
+      color: var(--dsw-alias-brand-primary);
+    }
     .smk-attn-filter-ring {
       width: 7px;
       height: 7px;
@@ -7389,6 +7581,10 @@ window.__ModuleLoader__.load({
       border: 1.5px solid var(--dsw-alias-brand-primary);
     }
     .smk-attn-empty {
+      flex: 1 1 auto;
+      display: flex;
+      align-items: center;
+      justify-content: center;
       padding: 12px;
       color: var(--dsw-alias-label-tertiary);
       font-size: 12px;
@@ -7397,8 +7593,10 @@ window.__ModuleLoader__.load({
     .smk-picker-head {
       display: flex;
       align-items: center;
-      justify-content: space-between;
-      gap: 8px;
+      justify-content: flex-start;
+      flex-wrap: wrap;
+      gap: 10px;
+      row-gap: 6px;
       min-height: 38px;
       padding: 8px 12px;
     }
@@ -7406,13 +7604,142 @@ window.__ModuleLoader__.load({
       font-size: 13px;
       font-weight: 600;
       color: var(--dsw-alias-label-primary);
+      white-space: nowrap;
+    }
+    .smk-picker-pager {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      padding: 0 10px 6px;
+      overflow-x: auto;
+    }
+    /* Several tiled pages widen the panel, so the strip shares the header row:
+       it takes the leftover width after the title and pills, and never adds a
+       line (no scrollbar height either, so the header cannot grow). */
+    .smk-picker-pager.is-inline {
+      flex: 1 1 0;
+      min-width: 0;
+      padding: 0;
+      scrollbar-width: none;
+    }
+    .smk-picker-pager.is-inline::-webkit-scrollbar {
+      width: 0;
+      height: 0;
+    }
+    /* Bottom-left dock: the strip sits right above the pinned title row. */
+    .smk-attn[data-anchor='bottom'] .smk-picker-pager:not(.is-inline) {
+      padding: 6px 10px 0;
+    }
+    .smk-picker-pager-nav,
+    .smk-picker-pager-tab {
+      appearance: none;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-width: 24px;
+      height: 22px;
+      padding: 0 6px;
+      border: 1px solid var(--dsw-alias-border-l1);
+      border-radius: 6px;
+      background: transparent;
+      color: var(--dsw-alias-label-tertiary);
+      font: inherit;
+      font-size: 11px;
+      font-variant-numeric: tabular-nums;
+      line-height: 1;
+      cursor: pointer;
+      user-select: none;
+      transition: background 120ms ease, border-color 120ms ease, color 120ms ease;
+    }
+    .smk-picker-pager-nav:hover,
+    .smk-picker-pager-tab:hover {
+      background: var(--dsw-alias-interactive-bg-hover);
+      color: var(--dsw-alias-label-primary);
+    }
+    .smk-picker-pager-tab.is-visible {
+      background: var(--dsw-alias-bg-layer-1);
+      color: var(--dsw-alias-label-secondary);
+    }
+    .smk-picker-pager-tab.is-active {
+      border-color: var(--dsw-alias-brand-primary);
+      background: var(--dsw-alias-interactive-bg-active);
+      color: var(--dsw-alias-brand-primary);
+      font-weight: 600;
+    }
+    .smk-picker-pager-nav:focus-visible,
+    .smk-picker-pager-tab:focus-visible {
+      outline: 2px solid var(--dsw-alias-brand-primary);
+      outline-offset: 1px;
     }
     .smk-picker-list {
       flex: 1 1 auto;
       min-height: 0;
-      max-height: min(340px, 48vh);
-      overflow: auto;
+      overflow-y: auto;
       padding: 0 6px 6px;
+    }
+    .smk-picker-columns {
+      display: flex;
+      flex: 1 1 auto;
+      min-height: 0;
+      gap: 8px;
+      padding: 0 8px 8px;
+      overflow: hidden;
+    }
+    .smk-picker-col {
+      flex: 1 1 0;
+      min-width: 0;
+      display: flex;
+      flex-direction: column;
+      min-height: 0;
+      border: 1px solid var(--dsw-alias-border-l1);
+      border-radius: 10px;
+      background: var(--dsw-alias-bg-layer-1);
+      overflow: hidden;
+      transition: border-color 120ms ease, background 120ms ease;
+    }
+    .smk-picker-col.is-active {
+      border-color: var(--dsw-alias-brand-primary);
+      background: var(--dsw-alias-bg-layer-2);
+    }
+    .smk-picker-col-head {
+      appearance: none;
+      width: 100%;
+      flex: none;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      height: 28px;
+      padding: 0 9px;
+      border: 0;
+      border-bottom: 1px solid var(--dsw-alias-border-l1);
+      background: transparent;
+      color: var(--dsw-alias-label-tertiary);
+      font: inherit;
+      font-size: 11px;
+      text-align: left;
+      cursor: pointer;
+      user-select: none;
+    }
+    .smk-picker-col-head:hover {
+      background: var(--dsw-alias-interactive-bg-hover);
+      color: var(--dsw-alias-label-secondary);
+    }
+    .smk-picker-col-head:focus-visible {
+      outline: 2px solid var(--dsw-alias-brand-primary);
+      outline-offset: -2px;
+    }
+    .smk-picker-col.is-active .smk-picker-col-head {
+      color: var(--dsw-alias-brand-primary);
+    }
+    .smk-picker-col-title {
+      font-weight: 600;
+      white-space: nowrap;
+    }
+    .smk-picker-col-list {
+      flex: 1 1 auto;
+      min-height: 0;
+      overflow-y: auto;
+      padding: 4px;
     }
     .smk-picker-item {
       appearance: none;
@@ -7420,7 +7747,7 @@ window.__ModuleLoader__.load({
       display: flex;
       align-items: center;
       gap: 8px;
-      padding: 8px 9px;
+      padding: 7px 8px;
       border: 0;
       border-radius: 8px;
       background: none;
@@ -7443,11 +7770,21 @@ window.__ModuleLoader__.load({
       height: 18px;
       border-radius: 5px;
       background: var(--dsw-alias-bg-layer-1);
-      color: var(--dsw-alias-label-tertiary);
+      color: var(--dsw-alias-label-secondary);
       font-size: 10.5px;
       font-weight: 600;
+      font-variant-numeric: tabular-nums;
       line-height: 18px;
       text-align: center;
+    }
+    .smk-picker-item-active .smk-picker-badge {
+      color: var(--dsw-alias-brand-primary);
+    }
+    .smk-picker-badge-muted {
+      background: transparent;
+      color: var(--dsw-alias-label-tertiary);
+      font-weight: 500;
+      opacity: 0.42;
     }
     .smk-picker-item-title {
       flex: 1 1 auto;
@@ -7456,6 +7793,19 @@ window.__ModuleLoader__.load({
       text-overflow: ellipsis;
       white-space: nowrap;
       font-size: 12.5px;
+    }
+    .smk-picker-pending {
+      display: inline-flex;
+      flex: 0 0 auto;
+      align-items: center;
+      gap: 3px;
+      white-space: nowrap;
+    }
+    .smk-picker-pending-label {
+      font-size: 10.5px;
+      font-weight: 500;
+      line-height: 1;
+      color: var(--dsw-alias-state-warn-label, var(--dsw-alias-state-warn-primary, #d97706));
     }
     .smk-picker-done {
       display: inline-flex;
@@ -7517,10 +7867,21 @@ window.__ModuleLoader__.load({
       }
     }
     .smk-picker-hint {
+      box-sizing: border-box;
       padding: 8px 14px 11px;
       border-top: 1px solid var(--dsw-alias-border-l1);
       color: var(--dsw-alias-label-tertiary);
       font-size: 11px;
+    }
+    /* Bottom-left dock: hint on top, title + filter pills pinned to the bottom
+       edge that the panel grows away from. */
+    .smk-attn[data-anchor='bottom'] .smk-picker-hint {
+      border-top: 0;
+      border-bottom: 1px solid var(--dsw-alias-border-l1);
+      padding: 8px 14px 9px;
+    }
+    .smk-attn[data-anchor='bottom'] .smk-picker-head {
+      border-top: 1px solid var(--dsw-alias-border-l1);
     }
   `;
 
@@ -7677,13 +8038,42 @@ window.__ModuleLoader__.load({
     function activityOf(sessionId, statuses, list) {
       const status = statuses.get(sessionId) || null;
       const kind = status?.pendingInteraction?.kind;
+      const pendingKind = typeof kind === 'string' && VISIBLE_PENDING_KINDS.has(kind) ? kind : null;
       return {
         status,
         running: isRunningSession(sessionId, status),
         subagents: runningSubagentCount(sessionId, statuses, list),
-        pending: typeof kind === 'string' && VISIBLE_PENDING_KINDS.has(kind),
+        pendingKind,
+        pending: pendingKind !== null,
         completionUnread: status?.completionUnread === true,
       };
+    }
+
+    /**
+     * Sessions awaiting user action (question, approval, or plan review), in
+     * sidebar order. Pending interactions outrank running activity so a blocked
+     * session is never misreported as still running in the background.
+     */
+    function pendingEntries() {
+      const statuses = statusMap();
+      if (statuses.size === 0) return [];
+      const list = sessionList();
+      const sessionIds = list && Array.isArray(list.ids) ? list.ids : [];
+      const result = [];
+      for (const sessionId of sessionIds) {
+        const activity = activityOf(sessionId, statuses, list);
+        if (!activity.pending) continue;
+        const summary = summaryOf(sessionId);
+        if (summary && summary.origin === 'subagent') continue;
+        result.push({
+          sessionId,
+          title: titleOf(sessionId),
+          cwd: cwdOf(sessionId),
+          reason: 'pending',
+          pending: activity.pendingKind,
+        });
+      }
+      return result;
     }
 
     /**
@@ -7713,8 +8103,7 @@ window.__ModuleLoader__.load({
 
     /**
      * Sessions the native row shows as active right now — the session itself or
-     * any of its subagents — in sidebar order. The official status wins over the
-     * summary fallback.
+     * any of its subagents — excluding sessions blocked on a pending interaction.
      */
     function runningEntries() {
       const statuses = statusMap();
@@ -7723,7 +8112,7 @@ window.__ModuleLoader__.load({
       return sessionIds
         .filter((sessionId) => {
           const activity = activityOf(sessionId, statuses, list);
-          if (!activity.running && activity.subagents === 0) return false;
+          if (activity.pending || (!activity.running && activity.subagents === 0)) return false;
           const summary = summaryOf(sessionId);
           return !(summary && summary.origin === 'subagent');
         })
@@ -7736,43 +8125,101 @@ window.__ModuleLoader__.load({
     }
 
     /**
-     * Marked sessions plus optionally completed/running sessions, in the order
-     * the workspace browser actually presents them. Each session appears once
-     * with flags for every matching reason.
+     * Unified attention projection: resolves every active non-archived main
+     * session once in workspace order, filters visible items by the three filter
+     * pills (Marked / Running+Pending / Completed), and derives dock counts so
+     * the dock and detail list always agree.
      */
-    function attentionEntries() {
+    function collectAttentionData() {
+      const statuses = statusMap();
+      const list = sessionList();
+      const sessionIds = list && Array.isArray(list.ids) ? list.ids : [];
       const markedIds = new Set(state.ids);
-      const completedIds = new Set(state.includeCompleted !== false
-        ? completedEntries().map((entry) => entry.sessionId)
-        : []);
-      const runningIds = new Set(state.includeRunning === true
-        ? runningEntries().map((entry) => entry.sessionId)
-        : []);
-      const candidates = new Set([...markedIds, ...completedIds, ...runningIds]);
-      if (candidates.size === 0) return [];
+      const pendingById = new Map();
+      const runningIds = new Set();
+      const completedIds = new Set();
+      for (const sessionId of sessionIds) {
+        const summary = summaryOf(sessionId);
+        if (summary && summary.origin === 'subagent') continue;
+        const activity = activityOf(sessionId, statuses, list);
+        if (activity.pending) {
+          pendingById.set(sessionId, activity.pendingKind);
+        } else if (activity.running || activity.subagents > 0) {
+          runningIds.add(sessionId);
+        } else if (activity.completionUnread) {
+          completedIds.add(sessionId);
+        }
+      }
+
+      const candidates = new Set([...markedIds, ...pendingById.keys(), ...runningIds, ...completedIds]);
+      if (candidates.size === 0) {
+        return {
+          items: [],
+          counts: { marked: 0, pending: 0, completed: 0, running: 0 },
+          totalCount: 0,
+          hiddenCount: 0,
+        };
+      }
+
       const archived = archivedSessionIds();
       const order = workspaceSessionOrder(ctx);
-      const ordered = [];
+      const allOrdered = [];
       const seen = new Set();
       const add = (sessionId) => {
         if (!candidates.has(sessionId) || seen.has(sessionId) || archived.has(sessionId)) return;
         const summary = summaryOf(sessionId);
         if (summary && summary.origin === 'subagent') return;
         seen.add(sessionId);
-        ordered.push({
+        allOrdered.push({
           sessionId,
           title: titleOf(sessionId),
           cwd: cwdOf(sessionId),
           marked: markedIds.has(sessionId),
+          pending: pendingById.get(sessionId) || null,
           completed: completedIds.has(sessionId),
           running: runningIds.has(sessionId),
         });
       };
       for (const sessionId of order) add(sessionId);
-      // Marks or completion/running rows missing from the workspace projection
-      // stay reachable at the end instead of silently disappearing.
+      // Marks or status rows missing from the workspace projection stay reachable
+      // at the end instead of silently disappearing.
       for (const sessionId of candidates) add(sessionId);
-      return ordered;
+
+      const showMarked = state.includeMarked !== false;
+      const showRunning = state.includeRunning === true;
+      const showCompleted = state.includeCompleted !== false;
+
+      const items = [];
+      const counts = { marked: 0, pending: 0, completed: 0, running: 0 };
+      for (const entry of allOrdered) {
+        const visible = (showMarked && entry.marked)
+          || (showRunning && (entry.pending !== null || entry.running))
+          || (showCompleted && entry.completed);
+        if (visible) items.push(entry);
+        if (showMarked && entry.marked) counts.marked += 1;
+        if (showRunning && entry.pending !== null) counts.pending += 1;
+        if (showCompleted && entry.completed) counts.completed += 1;
+        if (showRunning && entry.running) counts.running += 1;
+      }
+
+      return {
+        items,
+        counts,
+        totalCount: allOrdered.length,
+        hiddenCount: Math.max(0, allOrdered.length - items.length),
+      };
+    }
+
+    /**
+     * Filtered attention entries in workspace browser order. Each session appears
+     * once with its live mark / pending / completed / running flags.
+     */
+    function attentionEntries() {
+      return collectAttentionData().items;
+    }
+
+    function attentionSummary() {
+      return collectAttentionData();
     }
 
     function markPickerItems() {
@@ -7783,7 +8230,9 @@ window.__ModuleLoader__.load({
       if (markPicker === null) return null;
       const items = markPickerItems();
       const index = items.length === 0 ? 0 : Math.max(0, Math.min(markPicker.index, items.length - 1));
-      return { index, items };
+      const pageCount = pickerPageCount(items.length, SM_PAGE_SIZE);
+      const page = items.length === 0 ? 0 : pickerPageOf(index, SM_PAGE_SIZE);
+      return { index, page, pageCount, pageSize: SM_PAGE_SIZE, items };
     }
 
     /** Open the unified attention detail list; no session opens until Enter. */
@@ -7825,6 +8274,37 @@ window.__ModuleLoader__.load({
       return true;
     }
 
+    /** Move the selected column/page left or right, keeping row offset when possible. */
+    function moveMarkPickerPage(delta) {
+      const picker = getMarkPicker();
+      if (picker === null || picker.pageCount <= 1) return false;
+      markPicker = {
+        index: movePickerPageIndex(picker.items.length, picker.index, delta, SM_PAGE_SIZE),
+      };
+      publish();
+      return true;
+    }
+
+    /** Select a specific 0-based page directly (e.g. clicking a column header or pager tab). */
+    function selectMarkPickerPage(page) {
+      const picker = getMarkPicker();
+      if (picker === null || picker.items.length === 0) return false;
+      const nextIndex = selectPickerPageIndex(picker.items.length, picker.index, page, SM_PAGE_SIZE);
+      if (nextIndex === picker.index) return true;
+      markPicker = { index: nextIndex };
+      publish();
+      return true;
+    }
+
+    /** Jump directly to the page bound to Q/W/E/R… when multiple pages are shown. */
+    function selectMarkPickerPageKey(key) {
+      const picker = getMarkPicker();
+      if (picker === null || picker.pageCount <= 1) return false;
+      const page = pickerPageIndexForKey(key);
+      if (page === null || page >= picker.pageCount) return false;
+      return selectMarkPickerPage(page);
+    }
+
     function confirmMarkPicker(index) {
       const picker = getMarkPicker();
       if (picker === null) return false;
@@ -7836,12 +8316,15 @@ window.__ModuleLoader__.load({
       return chosen ? open(chosen.sessionId) : false;
     }
 
-    /** Open the row whose visible 1-based number was pressed, if it exists. */
+    /** Open the row on the currently selected page whose 1–9 / 0 key was pressed. */
     function confirmMarkPickerNumber(key) {
-      const index = pickerNumberIndex(key);
+      const offset = pickerNumberIndex(key);
       const picker = getMarkPicker();
-      if (index === null || picker === null || index >= picker.items.length) return false;
-      return confirmMarkPicker(index);
+      if (offset === null || picker === null || picker.items.length === 0) return false;
+      const { start, end } = pickerPageBounds(picker.items.length, picker.page, SM_PAGE_SIZE);
+      const target = start + offset;
+      if (target >= end) return false;
+      return confirmMarkPicker(target);
     }
 
     function closeMarkPicker() {
@@ -7856,6 +8339,7 @@ window.__ModuleLoader__.load({
         version: 1,
         ids: state.ids.slice(),
         showRowButton: state.showRowButton !== false,
+        includeMarked: state.includeMarked !== false,
         includeRunning: state.includeRunning === true,
         includeCompleted: state.includeCompleted !== false,
         anchor: state.anchor === 'top' ? 'top' : 'bottom',
@@ -7908,6 +8392,15 @@ window.__ModuleLoader__.load({
       return true;
     }
 
+    function setIncludeMarked(value) {
+      const enabled = value !== false;
+      if (state.includeMarked === enabled) return false;
+      state = { ...state, includeMarked: enabled };
+      persist();
+      publish();
+      return true;
+    }
+
     function setIncludeRunning(value) {
       const enabled = value === true;
       if (state.includeRunning === enabled) return false;
@@ -7921,6 +8414,21 @@ window.__ModuleLoader__.load({
       const enabled = value !== false;
       if (state.includeCompleted === enabled) return false;
       state = { ...state, includeCompleted: enabled };
+      persist();
+      publish();
+      return true;
+    }
+
+    /** Enable only one filter pill and turn the others off atomically. */
+    function soloFilter(filter) {
+      if (filter !== 'marked' && filter !== 'completed' && filter !== 'running') return false;
+      const includeMarked = filter === 'marked';
+      const includeCompleted = filter === 'completed';
+      const includeRunning = filter === 'running';
+      if (state.includeMarked === includeMarked
+        && state.includeCompleted === includeCompleted
+        && state.includeRunning === includeRunning) return false;
+      state = { ...state, includeMarked, includeCompleted, includeRunning };
       persist();
       publish();
       return true;
@@ -8109,18 +8617,23 @@ window.__ModuleLoader__.load({
     return {
       getSnapshot,
       entries,
+      pendingEntries,
       completedEntries,
       attentionEntries,
+      attentionSummary,
       currentSessionId,
       isMarked,
       toggle,
       clear,
       setShowRowButton,
       showRowButton: () => state.showRowButton !== false,
+      setIncludeMarked,
+      includeMarked: () => state.includeMarked !== false,
       setIncludeRunning,
       includeRunning: () => state.includeRunning === true,
       setIncludeCompleted,
       includeCompleted: () => state.includeCompleted !== false,
+      soloFilter,
       setAnchor,
       anchor: () => (state.anchor === 'top' ? 'top' : 'bottom'),
       open,
@@ -8129,6 +8642,9 @@ window.__ModuleLoader__.load({
       toggleMarkPicker,
       getMarkPicker,
       moveMarkPicker,
+      moveMarkPickerPage,
+      selectMarkPickerPage,
+      selectMarkPickerPageKey,
       toggleMarkPickerItem,
       confirmMarkPicker,
       confirmMarkPickerNumber,
@@ -8231,6 +8747,60 @@ window.__ModuleLoader__.load({
 
 
 
+
+
+
+  /** Ctrl+click (or Cmd+click on macOS) solos one attention filter pill. */
+  function isSoloFilterClick(event, isMac) {
+    if (!event || event.altKey || event.shiftKey || event.getModifierState?.('AltGraph')) return false;
+    return isMac
+      ? Boolean(event.metaKey && !event.ctrlKey)
+      : Boolean(event.ctrlKey && !event.metaKey);
+  }
+
+  const SMK_SINGLE_WIDTH = 360;
+  const SMK_COL_WIDTH = 296;
+  const SMK_COL_MIN_WIDTH = 264;
+  const SMK_COL_GAP = 8;
+  const SMK_PANEL_PAD = 16;
+  const SMK_MAX_TILED_COLS = 4;
+
+  function smkPendingLabels(t, kind) {
+    if (kind === 'approval') {
+      return { full: t('picker.pending.approval'), short: t('picker.pendingShort.approval') };
+    }
+    if (kind === 'plan-review') {
+      return { full: t('picker.pending.planReview'), short: t('picker.pendingShort.planReview') };
+    }
+    if (kind === 'question') {
+      return { full: t('picker.pending.question'), short: t('picker.pendingShort.question') };
+    }
+    return { full: t('picker.pending'), short: t('picker.pending') };
+  }
+
+  /**
+   * Box height of one surface with its own inline height lock lifted. The panel
+   * pins its box for as long as it stays open, so measuring the pinned box would
+   * feed that pin back into itself and let small rounding or box-model
+   * differences creep the panel taller on every measurement.
+   */
+  function smkNaturalHeight(node) {
+    if (!node || typeof node.getBoundingClientRect !== 'function') return 0;
+    // A host without a style object has no lock to lift; measure it as-is.
+    const style = node.style ?? null;
+    const lockedMinHeight = style ? style.minHeight : '';
+    const lockedHeight = style ? style.height : '';
+    if (style) {
+      style.minHeight = '0px';
+      style.height = 'auto';
+    }
+    const height = node.getBoundingClientRect().height;
+    if (style) {
+      style.minHeight = lockedMinHeight;
+      style.height = lockedHeight;
+    }
+    return typeof height === 'number' && height > 0 ? height : 0;
+  }
 
   function useMarked(React, controller, sessionId, hideWithoutButton = false) {
     // null hides the hover action. The trailing indicator only follows the mark.
@@ -8381,24 +8951,63 @@ window.__ModuleLoader__.load({
       style: { width: `${size}px`, height: `${size}px` },
       'aria-hidden': 'true',
     });
+    const warningDot = (key, size) => h('span', {
+      key,
+      className: 'smk-state-dot',
+      'data-state': 'warning',
+      style: { width: `${size}px`, height: `${size}px` },
+      'aria-hidden': 'true',
+    });
+    const mutedFilterIcon = (key) => h('svg', {
+      key,
+      className: 'smk-attn-muted-icon',
+      viewBox: '0 0 16 16',
+      width: 14,
+      height: 14,
+      fill: 'none',
+      'aria-hidden': 'true',
+    }, h('path', {
+      d: 'M2.5 3.5h11l-4.2 4.9v3.6l-2.6 1.2V8.4L2.5 3.5Z',
+      stroke: 'currentColor',
+      strokeWidth: 1.35,
+      strokeLinejoin: 'round',
+    }));
 
     return function SessionAttentionHud() {
       const [, bump] = React.useState(0);
       const [left, setLeft] = React.useState(12);
       const [bottom, setBottom] = React.useState(48);
+      const [hintMinHeight, setHintMinHeight] = React.useState(0);
+      const [filterHovered, setFilterHovered] = React.useState(false);
+      const [filterFocused, setFilterFocused] = React.useState(false);
+      const [viewportSize, setViewportSize] = React.useState(() => {
+        const win = typeof window !== 'undefined' ? window : null;
+        const width = win && typeof win.innerWidth === 'number' && win.innerWidth > 0 ? win.innerWidth : 1280;
+        const height = win && typeof win.innerHeight === 'number' && win.innerHeight > 0 ? win.innerHeight : 800;
+        return { width, height };
+      });
       const rootRef = React.useRef(null);
       const panelRef = React.useRef(null);
+      const hintRef = React.useRef(null);
       const toggleRef = React.useRef(null);
       const previousFocus = React.useRef(null);
       const restoreOnClose = React.useRef(true);
+      const keyboardMoveRef = React.useRef(false);
+      const windowStartRef = React.useRef(0);
       const hintId = React.useId();
       React.useEffect(() => controller.subscribe(() => bump((value) => value + 1)), []);
       const picker = controller.getMarkPicker();
       const open = picker !== null;
       const panelItems = picker?.items ?? [];
       const panelIndex = picker?.index ?? 0;
+      const totalPages = picker?.pageCount ?? 0;
+      const activePage = picker?.page ?? 0;
       const anchor = controller.anchor();
-      useFixedPageKeys(React, shortcuts, 'attention', panelItems.length, t, panelRef);
+      const activeBounds = open && panelItems.length > 0
+        ? pickerPageBounds(panelItems.length, activePage, SM_PAGE_SIZE)
+        : { start: 0, end: 0 };
+      const activePageCount = activeBounds.end - activeBounds.start;
+      useFixedPageKeys(React, shortcuts, 'attention', activePageCount, t, panelRef, { pages: totalPages });
 
       useLayoutEffect(() => {
         const panel = panelRef.current;
@@ -8420,12 +9029,45 @@ window.__ModuleLoader__.load({
         };
       }, [open]);
 
+      useLayoutEffect(() => {
+        if (!open || !keyboardMoveRef.current) return;
+        keyboardMoveRef.current = false;
+        const option = panelRef.current?.querySelector?.(`[role="option"][data-item-index="${panelIndex}"]`);
+        option?.focus?.({ preventScroll: true });
+        option?.scrollIntoView?.({ block: 'nearest' });
+      }, [open, panelIndex]);
+
       const openRow = (index) => {
         const current = controller.getMarkPicker();
         const row = index ?? current?.index;
         if (!current?.items[row]) return false;
         restoreOnClose.current = false;
         return controller.confirmMarkPicker(row);
+      };
+
+      const openNumber = (key) => {
+        const current = controller.getMarkPicker();
+        if (!current || current.items.length === 0) return false;
+        const offset = pickerNumberIndex(key);
+        if (offset === null) return false;
+        const { start, end } = pickerPageBounds(current.items.length, current.page, SM_PAGE_SIZE);
+        const target = start + offset;
+        if (target >= end) return false;
+        restoreOnClose.current = false;
+        return controller.confirmMarkPicker(target);
+      };
+
+      React.useEffect(() => {
+        if (!open) {
+          setHintMinHeight(0);
+          setFilterHovered(false);
+          setFilterFocused(false);
+        }
+      }, [open]);
+
+      const selectPage = (pageIndex) => {
+        if (!controller.selectMarkPickerPage(pageIndex)) return;
+        panelRef.current?.focus?.({ preventScroll: true });
       };
 
       React.useEffect(() => {
@@ -8466,7 +9108,13 @@ window.__ModuleLoader__.load({
           const bottomBar = dom.querySelector('[data-shell-bottom]');
           observe(sidebar);
           observe(bottomBar);
+          const viewportW = win && typeof win.innerWidth === 'number' && win.innerWidth > 0 ? win.innerWidth : 1280;
           const viewport = win && typeof win.innerHeight === 'number' ? win.innerHeight : 0;
+          setViewportSize((prev) => (
+            prev.width === viewportW && prev.height === (viewport > 0 ? viewport : prev.height)
+              ? prev
+              : { width: viewportW, height: viewport > 0 ? viewport : prev.height }
+          ));
           if (viewport <= 0) {
             setBottom(48);
             return;
@@ -8552,9 +9200,29 @@ window.__ModuleLoader__.load({
           switch (key) {
             case 'ArrowUp':
             case 'ArrowDown': {
-              if (!controller.moveMarkPicker(key === 'ArrowUp' ? -1 : 1)) return;
-              const selected = controller.getMarkPicker()?.index;
-              panel?.querySelectorAll('[role="option"]')[selected]?.focus();
+              keyboardMoveRef.current = true;
+              if (!controller.moveMarkPicker(key === 'ArrowUp' ? -1 : 1)) {
+                keyboardMoveRef.current = false;
+                return;
+              }
+              break;
+            }
+            case 'ArrowLeft':
+            case 'PageUp': {
+              keyboardMoveRef.current = true;
+              if (!controller.moveMarkPickerPage(-1)) {
+                keyboardMoveRef.current = false;
+                return;
+              }
+              break;
+            }
+            case 'ArrowRight':
+            case 'PageDown': {
+              keyboardMoveRef.current = true;
+              if (!controller.moveMarkPickerPage(1)) {
+                keyboardMoveRef.current = false;
+                return;
+              }
               break;
             }
             case 'Enter': {
@@ -8571,8 +9239,17 @@ window.__ModuleLoader__.load({
               // Unmarking may remove the focused row while the dialog stays open.
               panel?.focus({ preventScroll: true });
               break;
-            default:
-              if (!openRow(Number(key) - 1)) return;
+            default: {
+              if (pickerPageIndexForKey(key) !== null) {
+                keyboardMoveRef.current = true;
+                if (!controller.selectMarkPickerPageKey(key)) {
+                  keyboardMoveRef.current = false;
+                  return;
+                }
+                break;
+              }
+              if (!openNumber(key)) return;
+            }
           }
           event.preventDefault();
           event.stopPropagation();
@@ -8581,55 +9258,129 @@ window.__ModuleLoader__.load({
         return () => dom.removeEventListener('keydown', onKeyDown, true);
       }, [open]);
 
-      const entries = controller.attentionEntries();
-      if (entries.length === 0 && !open) return null;
-      const filterRow = h('div', { key: 'filters', className: 'smk-attn-filters' }, [
-        h('button', {
-          key: 'running',
-          type: 'button',
-          className: 'smk-attn-filter-pill',
-          'data-filter': 'running',
-          'aria-pressed': controller.includeRunning() ? 'true' : 'false',
-          title: t('filter.running'),
-          onClick: () => controller.setIncludeRunning(!controller.includeRunning()),
-        }, [
-          h('span', { key: 'icon', className: 'smk-attn-filter-ring', 'aria-hidden': 'true' }),
-          h('span', { key: 'label' }, t('filter.runningShort')),
+      const attention = controller.attentionSummary();
+      const { counts, totalCount, hiddenCount } = attention;
+      if (totalCount === 0 && !open) return null;
+
+      if (!open) {
+        windowStartRef.current = 0;
+      }
+
+      const isMac = shortcuts?.platform === 'macos';
+      const modifierKey = isMac ? '⌘' : 'Ctrl';
+      const soloHint = formatText(t, 'filter.soloHint', { key: modifierKey });
+      const lockHintHeight = () => {
+        if (filterHovered || filterFocused) return;
+        const height = smkNaturalHeight(hintRef.current);
+        if (height > 0) setHintMinHeight(Math.ceil(height));
+      };
+      const isAlreadySolo = (filter) => controller.includeMarked() === (filter === 'marked')
+        && controller.includeCompleted() === (filter === 'completed')
+        && controller.includeRunning() === (filter === 'running');
+      const applyFilterAction = (filter, solo) => {
+        if (solo && isAlreadySolo(filter)) return;
+        if (solo) {
+          controller.soloFilter(filter);
+          return;
+        }
+        if (filter === 'marked') controller.setIncludeMarked(!controller.includeMarked());
+        else if (filter === 'completed') controller.setIncludeCompleted(!controller.includeCompleted());
+        else controller.setIncludeRunning(!controller.includeRunning());
+      };
+      const filterPillProps = (filter, titleKey, pressed) => ({
+        key: filter,
+        type: 'button',
+        className: 'smk-attn-filter-pill',
+        'data-filter': filter,
+        'aria-pressed': pressed ? 'true' : 'false',
+        title: `${t(titleKey)} · ${soloHint}`,
+        onPointerDown: (event) => {
+          if (event && typeof event.preventDefault === 'function') event.preventDefault();
+          panelRef.current?.focus?.({ preventScroll: true });
+        },
+        onKeyDown: (event) => {
+          if (!event || event.repeat || event.isComposing || preferences?.isRecording?.()) return;
+          if ((event.key === 'Enter' || event.key === ' ') && isSoloFilterClick(event, isMac)) {
+            event.preventDefault?.();
+            event.stopPropagation?.();
+            applyFilterAction(filter, true);
+          }
+        },
+        onClick: (event) => applyFilterAction(filter, isSoloFilterClick(event, isMac)),
+      });
+      const filterRow = h('div', {
+        key: 'filters',
+        className: 'smk-attn-filters',
+        onMouseEnter: () => {
+          lockHintHeight();
+          setFilterHovered(true);
+        },
+        onMouseLeave: () => {
+          setFilterHovered(false);
+          if (!filterFocused) setHintMinHeight(0);
+        },
+        onFocus: () => {
+          lockHintHeight();
+          setFilterFocused(true);
+        },
+        onBlur: (event) => {
+          if (!event?.currentTarget?.contains?.(event.relatedTarget)) {
+            setFilterFocused(false);
+            if (!filterHovered) setHintMinHeight(0);
+          }
+        },
+      }, [
+        h('button', filterPillProps('marked', 'filter.markedToggle', controller.includeMarked()), [
+          h('span', { key: 'icon', className: 'smk-attn-filter-flag', 'aria-hidden': 'true' }, '⚑'),
+          h('span', { key: 'label' }, t('filter.markedShort')),
         ]),
-        h('button', {
-          key: 'completed',
-          type: 'button',
-          className: 'smk-attn-filter-pill',
-          'data-filter': 'completed',
-          'aria-pressed': controller.includeCompleted() ? 'true' : 'false',
-          title: t('filter.completed'),
-          onClick: () => controller.setIncludeCompleted(!controller.includeCompleted()),
-        }, [
+        h('button', filterPillProps('completed', 'filter.completed', controller.includeCompleted()), [
           completedDot('icon', 10),
           h('span', { key: 'label' }, t('filter.completedShort')),
         ]),
+        h('button', filterPillProps('running', 'filter.running', controller.includeRunning()), [
+          h('span', { key: 'icon', className: 'smk-attn-filter-ring', 'aria-hidden': 'true' }),
+          h('span', { key: 'label' }, t('filter.runningShort')),
+        ]),
       ]);
-      const list = panelItems.length === 0
-        ? h('div', { key: 'empty', className: 'smk-attn-empty' }, t('attn.empty'))
-        : h('div', { key: 'list', className: 'smk-picker-list', role: 'listbox' }, panelItems.map((entry, index) => h('button', {
+
+      const renderRow = (entry, globalIndex, offsetInPage, isActivePage) => {
+        const badgeKey = pickerKeyForOffset(offsetInPage);
+        const pendingLabels = entry.pending ? smkPendingLabels(t, entry.pending) : null;
+        return h('button', {
           key: entry.sessionId,
           type: 'button',
           role: 'option',
-          tabIndex: index === panelIndex ? 0 : -1,
-          'aria-selected': index === panelIndex ? 'true' : 'false',
-          className: `smk-picker-item${index === panelIndex ? ' smk-picker-item-active' : ''}`,
+          'data-item-index': String(globalIndex),
+          tabIndex: globalIndex === panelIndex ? 0 : -1,
+          'aria-selected': globalIndex === panelIndex ? 'true' : 'false',
+          className: `smk-picker-item${globalIndex === panelIndex ? ' smk-picker-item-active' : ''}`,
           onPointerDown: (event) => {
             if (event && typeof event.preventDefault === 'function') event.preventDefault();
           },
-          onClick: () => openRow(index),
+          onClick: () => openRow(globalIndex),
         }, [
-          index < 9 ? h('span', { key: 'badge', className: 'smk-picker-badge' }, String(index + 1)) : null,
-          h('span', { key: 'title', className: 'smk-picker-item-title' }, entry.title || entry.sessionId),
-          entry.marked ? h('span', {
-            key: 'marked',
-            className: 'smk-picker-mark',
-            title: t('picker.marked'),
-          }, '⚑') : null,
+          badgeKey !== ''
+            ? h('span', {
+              key: 'badge',
+              className: `smk-picker-badge${isActivePage ? '' : ' smk-picker-badge-muted'}`,
+              'aria-hidden': isActivePage ? undefined : 'true',
+            }, badgeKey)
+            : null,
+          h('span', {
+            key: 'title',
+            className: 'smk-picker-item-title',
+            title: entry.title || entry.sessionId,
+          }, entry.title || entry.sessionId),
+          entry.pending ? h('span', {
+            key: 'pending',
+            className: 'smk-picker-pending',
+            'data-pending-kind': entry.pending,
+            title: pendingLabels.full,
+          }, [
+            warningDot('dot', 10),
+            h('span', { key: 'label', className: 'smk-picker-pending-label' }, pendingLabels.short),
+          ]) : null,
           entry.completed ? h('span', {
             key: 'done',
             className: 'smk-picker-done',
@@ -8640,14 +9391,169 @@ window.__ModuleLoader__.load({
             className: 'smk-picker-running',
             title: t('picker.running'),
           }, runningSpinner('spinner', 14)) : null,
-        ])));
-      const markedCount = entries.filter((entry) => entry.marked).length;
-      const completedCount = entries.filter((entry) => entry.completed).length;
-      const runningCount = entries.filter((entry) => entry.running).length;
-      const summary = String(t('attn.summary'))
-        .replace('{marked}', String(markedCount))
-        .replace('{running}', String(runningCount))
-        .replace('{completed}', String(completedCount));
+          // The mark is the row's own flag rather than one more status: it sits
+          // last so the live status group (waiting / done / running) stays put.
+          entry.marked ? h('span', {
+            key: 'marked',
+            className: 'smk-picker-mark',
+            title: t('picker.marked'),
+          }, '⚑') : null,
+        ]);
+      };
+
+      const availWidth = Math.max(260, viewportSize.width - left - 16);
+      const availHeight = Math.max(220, viewportSize.height - (anchor === 'bottom' ? bottom : 48) - 16);
+      const maxColumns = Math.max(
+        1,
+        Math.min(
+          SMK_MAX_TILED_COLS,
+          Math.floor((availWidth - SMK_PANEL_PAD + SMK_COL_GAP) / (SMK_COL_MIN_WIDTH + SMK_COL_GAP)),
+        ),
+      );
+      // A list that can page keeps the column layout even when the active filters
+      // fit on one page: the column head is part of that layout's height, so
+      // switching between the plain list and the columns would resize the box.
+      const paged = totalPages > 1;
+      const visibleCols = paged ? Math.min(Math.max(totalPages, 1), maxColumns) : 1;
+      const windowStart = paged
+        ? clampPageWindowStart(windowStartRef.current, activePage, totalPages, visibleCols)
+        : 0;
+      windowStartRef.current = windowStart;
+      const windowEnd = paged ? Math.min(totalPages, windowStart + visibleCols) : totalPages;
+
+      const desiredWidth = visibleCols <= 1
+        ? SMK_SINGLE_WIDTH
+        : (visibleCols * SMK_COL_WIDTH + (visibleCols - 1) * SMK_COL_GAP + SMK_PANEL_PAD);
+      const panelWidth = Math.min(desiredWidth, availWidth);
+
+      // Tiling several pages means the panel is at least two columns wide, so the
+      // pager can ride in the header row instead of claiming a line of its own.
+      const pagerInline = visibleCols > 1;
+      const pager = paged && totalPages > visibleCols
+        ? h('div', {
+          key: 'pager',
+          className: `smk-picker-pager${pagerInline ? ' is-inline' : ''}`,
+        }, [
+          h('button', {
+            key: 'prev',
+            type: 'button',
+            className: 'smk-picker-pager-nav',
+            title: t('picker.pagePrev'),
+            'aria-label': t('picker.pagePrev'),
+            onPointerDown: (event) => {
+              if (event && typeof event.preventDefault === 'function') event.preventDefault();
+            },
+            onClick: () => {
+              controller.moveMarkPickerPage(-1);
+              panelRef.current?.focus?.({ preventScroll: true });
+            },
+          }, '‹'),
+          ...Array.from({ length: totalPages }, (_, pageIdx) => {
+            const isCurrent = pageIdx === activePage;
+            const isVisible = pageIdx >= windowStart && pageIdx < windowEnd;
+            const pageKey = pickerPageKey(pageIdx) || String(pageIdx + 1);
+            return h('button', {
+              key: `p-${pageIdx}`,
+              type: 'button',
+              className: `smk-picker-pager-tab${isCurrent ? ' is-active' : ''}${isVisible ? ' is-visible' : ''}`,
+              'data-pager-page': String(pageIdx),
+              'aria-pressed': isCurrent ? 'true' : 'false',
+              onPointerDown: (event) => {
+                if (event && typeof event.preventDefault === 'function') event.preventDefault();
+              },
+              onClick: () => selectPage(pageIdx),
+            }, pageKey);
+          }),
+          h('button', {
+            key: 'next',
+            type: 'button',
+            className: 'smk-picker-pager-nav',
+            title: t('picker.pageNext'),
+            'aria-label': t('picker.pageNext'),
+            onPointerDown: (event) => {
+              if (event && typeof event.preventDefault === 'function') event.preventDefault();
+            },
+            onClick: () => {
+              controller.moveMarkPickerPage(1);
+              panelRef.current?.focus?.({ preventScroll: true });
+            },
+          }, '›'),
+        ])
+        : null;
+
+      let list;
+      if (panelItems.length === 0) {
+        list = h('div', { key: 'empty', className: 'smk-attn-empty' }, t('attn.empty'));
+      } else if (!paged) {
+        list = h(
+          'div',
+          { key: 'list', className: 'smk-picker-list', role: 'listbox' },
+          panelItems.map((entry, index) => renderRow(entry, index, index, true)),
+        );
+      } else {
+        const columns = [];
+        for (let pageIdx = windowStart; pageIdx < windowEnd; pageIdx += 1) {
+          const { start, end } = pickerPageBounds(panelItems.length, pageIdx, SM_PAGE_SIZE);
+          const pageItems = panelItems.slice(start, end);
+          const isActivePage = pageIdx === activePage;
+          const pageKey = pickerPageKey(pageIdx) || String(pageIdx + 1);
+          const pageLabel = String(t('picker.page')).replace('{key}', pageKey);
+          columns.push(h('div', {
+            key: `col-${pageIdx}`,
+            className: `smk-picker-col${isActivePage ? ' is-active' : ''}`,
+            'data-page': String(pageIdx),
+            'data-page-key': pageKey,
+            'data-active-page': isActivePage ? 'true' : 'false',
+          }, [
+            h('button', {
+              key: 'col-head',
+              type: 'button',
+              className: 'smk-picker-col-head',
+              'data-page-header': String(pageIdx),
+              'aria-pressed': isActivePage ? 'true' : 'false',
+              onPointerDown: (event) => {
+                if (event && typeof event.preventDefault === 'function') event.preventDefault();
+              },
+              onClick: () => selectPage(pageIdx),
+            }, h('span', { className: 'smk-picker-col-title' }, pageLabel)),
+            h(
+              'div',
+              { key: 'col-list', className: 'smk-picker-col-list' },
+              pageItems.map((entry, offset) => renderRow(entry, start + offset, offset, isActivePage)),
+            ),
+          ]));
+        }
+        list = h('div', {
+          key: 'columns',
+          className: 'smk-picker-columns',
+          role: 'listbox',
+          'data-columns': String(visibleCols),
+          'data-pages': String(totalPages),
+        }, columns);
+      }
+
+      const baseHint = panelItems.length === 0
+        ? t('picker.emptyHint')
+        : totalPages > 1
+          ? String(t('picker.hintPaged')).replace('{pages}', pickerPageKeyRange(totalPages))
+          : panelItems.length >= SM_PAGE_SIZE
+            ? t('picker.hintTen')
+            : t('picker.hint');
+      const hintText = filterHovered
+        ? formatText(t, 'filter.soloFooter', { key: modifierKey })
+        : filterFocused
+          ? formatText(t, 'filter.soloKeyFooter', { key: modifierKey })
+          : baseHint;
+
+      const hasVisibleChips = counts.marked > 0 || counts.pending > 0 || counts.completed > 0 || counts.running > 0;
+      const summary = hasVisibleChips
+        ? String(t('attn.summary'))
+          .replace('{marked}', String(counts.marked))
+          .replace('{pending}', String(counts.pending))
+          .replace('{completed}', String(counts.completed))
+          .replace('{running}', String(counts.running))
+        : String(t('attn.summaryHidden')).replace('{hidden}', String(hiddenCount));
+
       const chip = (key, kind, count, label) => (count > 0 ? h('span', {
         key,
         className: `smk-attn-stat smk-attn-stat-${kind}`,
@@ -8656,11 +9562,38 @@ window.__ModuleLoader__.load({
       }, [
         kind === 'running'
           ? runningSpinner('icon', 10)
-          : kind === 'completed'
-            ? completedDot('icon', 10)
-            : h('span', { key: 'glyph', 'aria-hidden': 'true' }, '⚑'),
+          : kind === 'pending'
+            ? warningDot('icon', 10)
+            : kind === 'completed'
+              ? completedDot('icon', 10)
+              : h('span', { key: 'glyph', 'aria-hidden': 'true' }, '⚑'),
         h('span', { key: 'count', className: 'smk-attn-stat-count' }, String(count)),
       ]) : null);
+
+      const head = h('div', { key: 'head', className: 'smk-picker-head' }, [
+        h('span', { key: 'title', className: 'smk-picker-title' }, t('picker.title')),
+        filterRow,
+        // Placed after the pills so a pager appearing or leaving never shifts
+        // them; it takes the remaining header width.
+        pagerInline ? pager : null,
+      ]);
+      const hint = h('div', {
+        key: 'hint',
+        ref: hintRef,
+        id: hintId,
+        className: 'smk-picker-hint',
+        style: hintMinHeight > 0 ? { minHeight: `${hintMinHeight}px` } : undefined,
+      }, hintText);
+      // A bottom-left dock pins the panel's bottom edge and lets it grow upward,
+      // so the title/filter row belongs on that fixed edge: moving it to the top
+      // would drag the pills away from the pointer whenever the list resizes.
+      // The dock at the top-left grows downward, where the header already stands
+      // still, so that layout keeps the reading order (header, list, hint).
+      const pagerRow = pagerInline ? null : pager;
+      const panelChildren = (anchor === 'bottom'
+        ? [hint, list, pagerRow, head]
+        : [head, pagerRow, list, hint]).filter(Boolean);
+
       return h('div', {
         ref: rootRef,
         className: 'smk-attn',
@@ -8673,19 +9606,27 @@ window.__ModuleLoader__.load({
           key: 'toggle',
           ref: toggleRef,
           type: 'button',
-          className: 'smk-attn-toggle',
+          className: `smk-attn-toggle${hasVisibleChips ? '' : ' smk-attn-toggle-muted'}`,
+          'data-muted': hasVisibleChips ? 'false' : 'true',
           title: summary,
           'aria-label': summary,
           onClick: () => controller.openMarkPicker(),
-        }, [
-          chip('marked', 'marked', markedCount, t('filter.marked')),
-          chip('completed', 'completed', completedCount, t('picker.completed')),
-          chip('running', 'running', runningCount, t('picker.running')),
+        }, hasVisibleChips ? [
+          chip('marked', 'marked', counts.marked, t('filter.marked')),
+          chip('completed', 'completed', counts.completed, t('picker.completed')),
+          chip('pending', 'pending', counts.pending, t('picker.pending')),
+          chip('running', 'running', counts.running, t('picker.running')),
+        ] : [
+          mutedFilterIcon('muted'),
         ]),
         open ? h('div', {
           key: 'panel',
           ref: panelRef,
-          className: 'smk-attn-panel',
+          className: `smk-attn-panel${paged ? ' is-paged' : ''}`,
+          style: {
+            width: `${panelWidth}px`,
+            maxHeight: `${availHeight}px`,
+          },
           tabIndex: -1,
           role: 'dialog',
           'aria-label': t('picker.title'),
@@ -8698,15 +9639,7 @@ window.__ModuleLoader__.load({
           },
           'data-shortcut-modal': SM_ATTENTION_ID,
           'data-dsh-nav-history': 'attention-list',
-        }, [
-          h('div', { key: 'head', className: 'smk-picker-head' }, [
-            h('span', { key: 'title', className: 'smk-picker-title' }, t('picker.title')),
-            filterRow,
-          ]),
-          list,
-          h('div', { key: 'hint', id: hintId, className: 'smk-picker-hint' },
-            t(panelItems.length ? 'picker.hint' : 'picker.emptyHint')),
-        ]) : null,
+        }, panelChildren) : null,
       ]);
     };
   }
@@ -9272,6 +10205,9 @@ window.__ModuleLoader__.load({
               attention: () => marks.openMarkPicker(),
               picker: () => marks.getMarkPicker(),
               pickerMove: (delta) => marks.moveMarkPicker(delta),
+              pickerPage: (delta) => marks.moveMarkPickerPage(delta),
+              pickerSelectPage: (page) => marks.selectMarkPickerPage(page),
+              pickerPageKey: (key) => marks.selectMarkPickerPageKey(String(key)),
               pickerMark: () => marks.toggleMarkPickerItem(),
               pickerConfirm: (index) => marks.confirmMarkPicker(index),
               pickerNumber: (key) => marks.confirmMarkPickerNumber(String(key)),

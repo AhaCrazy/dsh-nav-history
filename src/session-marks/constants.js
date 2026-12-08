@@ -7,6 +7,8 @@ export const SM_NS = 'session-marks';
 export const SM_STORE_KEY = 'dsh.nav-history.marks.v1';
 export const SM_VERSION = 1;
 export const SM_MAX_MARKS = 200;
+export const SM_PAGE_SIZE = 10;
+export const SM_PAGE_KEYS = ['Q', 'W', 'E', 'R', 'T', 'Y', 'U', 'I', 'O', 'P'];
 
 export const SM_TOGGLE_ID = 'nav-history.marks.toggle';
 export const SM_ATTENTION_ID = 'nav-history.marks.attention';

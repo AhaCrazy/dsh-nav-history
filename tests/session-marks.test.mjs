@@ -4,26 +4,41 @@ import assert from 'node:assert/strict';
 
 import {
   addMark,
+  clampPageWindowStart,
   clearMarks,
   hasMark,
+  movePickerPageIndex,
   nextMarkedId,
   normalizeMarkState,
   orderMarkedSessions,
+  pickerKeyForOffset,
   pickerNumberIndex,
+  pickerPageBounds,
+  pickerPageCount,
+  pickerPageIndexForKey,
+  pickerPageKey,
+  pickerPageKeyRange,
+  pickerPageOf,
   removeMark,
+  selectPickerPageIndex,
   toggleMark,
 } from '../src/session-marks/engine.js';
 import { domSessionOrder, sessionOrder, workspaceSessionOrder } from '../src/session-navigation.js';
+import { marksEn, marksZh } from '../src/session-marks/locales.js';
+import { SM_CSS } from '../src/session-marks/styles.js';
+import { smkNaturalHeight } from '../src/session-marks/view.js';
 
 test('normalizeMarkState keeps unique non-empty ids and caps the list', () => {
   assert.deepEqual(normalizeMarkState(null).ids, []);
   assert.equal(normalizeMarkState(null).showRowButton, true);
+  assert.equal(normalizeMarkState(null).includeMarked, true);
   assert.equal(normalizeMarkState(null).includeRunning, false);
   assert.equal(normalizeMarkState(null).includeCompleted, true);
   assert.equal(normalizeMarkState(null).anchor, 'bottom');
   assert.equal(normalizeMarkState({ anchor: 'top' }).anchor, 'top');
   assert.equal(normalizeMarkState({ anchor: 'sideways' }).anchor, 'bottom');
   assert.equal(normalizeMarkState({ showRowButton: false }).showRowButton, false);
+  assert.equal(normalizeMarkState({ includeMarked: false }).includeMarked, false);
   assert.equal(normalizeMarkState({ includeRunning: true, includeCompleted: false }).includeRunning, true);
   assert.equal(normalizeMarkState({ includeRunning: true, includeCompleted: false }).includeCompleted, false);
   assert.deepEqual(normalizeMarkState({ ids: ['s1', 's1', '', 's2', 3, null] }).ids, ['s1', 's2']);
@@ -91,13 +106,111 @@ test('workspaceSessionOrder follows groups, pinned rows and Host fallback', () =
   assert.deepEqual(workspaceSessionOrder(ctx), ['c', 'a', 'd', 'b']);
 });
 
-test('pickerNumberIndex maps only 1–9 to list rows', () => {
+test('pickerNumberIndex maps 1–9 and 0 to the ten rows of one page', () => {
   assert.equal(pickerNumberIndex('1'), 0);
   assert.equal(pickerNumberIndex('9'), 8);
-  assert.equal(pickerNumberIndex('0'), null);
+  assert.equal(pickerNumberIndex('0'), 9);
   assert.equal(pickerNumberIndex('10'), null);
   assert.equal(pickerNumberIndex('a'), null);
   assert.equal(pickerNumberIndex(1), null);
+  assert.equal(pickerKeyForOffset(0), '1');
+  assert.equal(pickerKeyForOffset(8), '9');
+  assert.equal(pickerKeyForOffset(9), '0');
+  assert.equal(pickerKeyForOffset(10), '');
+  assert.equal(pickerKeyForOffset(-1), '');
+});
+
+test('page helpers partition items in groups of ten and preserve row offsets across pages', () => {
+  assert.equal(pickerPageCount(0), 0);
+  assert.equal(pickerPageCount(1), 1);
+  assert.equal(pickerPageCount(10), 1);
+  assert.equal(pickerPageCount(11), 2);
+  assert.equal(pickerPageCount(23), 3);
+  assert.equal(pickerPageOf(0), 0);
+  assert.equal(pickerPageOf(9), 0);
+  assert.equal(pickerPageOf(10), 1);
+  assert.deepEqual(pickerPageBounds(23, 0), { start: 0, end: 10 });
+  assert.deepEqual(pickerPageBounds(23, 2), { start: 20, end: 23 });
+
+  // 23 items => 3 pages (0..9, 10..19, 20..22). Row offset 4 moves 4 -> 14 -> 22 -> 2.
+  assert.equal(movePickerPageIndex(23, 4, 1), 14);
+  assert.equal(movePickerPageIndex(23, 14, 1), 22, 'short last page clamps to its final row');
+  assert.equal(movePickerPageIndex(23, 22, 1), 2, 'wraps back to the first page');
+  assert.equal(movePickerPageIndex(23, 4, -1), 22, 'backward from first page wraps to last');
+  assert.equal(movePickerPageIndex(8, 3, 1), 3, 'single page stays put');
+
+  assert.equal(selectPickerPageIndex(23, 4, 1), 14);
+  assert.equal(selectPickerPageIndex(23, 8, 2), 22);
+  assert.equal(selectPickerPageIndex(23, 4, 99), 22);
+
+  assert.equal(pickerPageKey(0), 'Q');
+  assert.equal(pickerPageKey(1), 'W');
+  assert.equal(pickerPageKey(2), 'E');
+  assert.equal(pickerPageKey(9), 'P');
+  assert.equal(pickerPageKey(10), '');
+  assert.equal(pickerPageIndexForKey('q'), 0);
+  assert.equal(pickerPageIndexForKey('W'), 1);
+  assert.equal(pickerPageIndexForKey('p'), 9);
+  assert.equal(pickerPageIndexForKey('s'), null);
+  assert.equal(pickerPageIndexForKey('1'), null);
+  assert.equal(pickerPageKeyRange(1), '');
+  assert.equal(pickerPageKeyRange(2), 'Q/W');
+  assert.equal(pickerPageKeyRange(3), 'Q–E');
+  assert.equal(pickerPageKeyRange(12), 'Q–P');
+});
+
+test('clampPageWindowStart keeps the visible column window sticky until active leaves', () => {
+  assert.equal(clampPageWindowStart(0, 1, 3, 4), 0, 'all pages fit');
+  assert.equal(clampPageWindowStart(0, 0, 5, 3), 0);
+  assert.equal(clampPageWindowStart(0, 2, 5, 3), 0, 'stay still while active is inside [0, 3)');
+  assert.equal(clampPageWindowStart(0, 3, 5, 3), 1, 'slide minimally right when active enters page 3');
+  assert.equal(clampPageWindowStart(1, 4, 5, 3), 2);
+  assert.equal(clampPageWindowStart(2, 2, 5, 3), 2, 'stay still while active stays inside [2, 5)');
+  assert.equal(clampPageWindowStart(2, 1, 5, 3), 1, 'slide minimally left when active leaves');
+});
+
+test('session-marks locale dictionaries stay in sync and reuse native status terms', () => {
+  assert.deepEqual(Object.keys(marksZh).sort(), Object.keys(marksEn).sort());
+  assert.equal(marksZh['picker.completed'], '已完成');
+  assert.equal(marksEn['picker.completed'], 'Completed');
+});
+
+test('the attention panel locks min-height against the box it measures', () => {
+  // Regression: DSH ships no global box-sizing reset. With content-box, the
+  // panel's measured border-box height was re-applied as a content-box
+  // min-height, so every filter click added the 1px border pair and the list
+  // crept taller for as long as the panel stayed open.
+  const start = SM_CSS.indexOf('.smk-attn-panel {');
+  assert.notEqual(start, -1, 'the attention panel rule must exist');
+  const rule = SM_CSS.slice(start, SM_CSS.indexOf('}', start));
+  assert.match(rule, /box-sizing:\s*border-box/);
+});
+
+test('smkNaturalHeight measures with the height lock lifted and restores it', () => {
+  const read = [];
+  const node = {
+    style: { minHeight: '454px', height: '455px' },
+    getBoundingClientRect: () => {
+      read.push({ minHeight: node.style.minHeight, height: node.style.height });
+      return { height: 459.25 };
+    },
+  };
+  assert.equal(smkNaturalHeight(node), 459.25);
+  assert.deepEqual(read, [{ minHeight: '0px', height: 'auto' }], 'the lock must be lifted while measuring');
+  assert.equal(node.style.minHeight, '454px', 'the min-height lock is restored afterwards');
+  assert.equal(node.style.height, '455px', 'the pinned height is restored afterwards');
+  assert.equal(smkNaturalHeight(null), 0);
+  assert.equal(smkNaturalHeight({ style: { minHeight: '1px' } }), 0);
+  assert.equal(
+    smkNaturalHeight({ style: { minHeight: '' }, getBoundingClientRect: () => ({ height: 0 }) }),
+    0,
+    'an unlaid-out box must not lock a height',
+  );
+  assert.equal(
+    smkNaturalHeight({ getBoundingClientRect: () => ({ height: 440 }) }),
+    440,
+    'a host without a style object is measured as-is',
+  );
 });
 
 test('DOM row order overrides the stored workspace order', () => {
