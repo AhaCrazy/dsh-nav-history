@@ -15,6 +15,7 @@ function markEmptyState() {
     includeMarked: true,
     includeRunning: false,
     includeCompleted: true,
+    sidebarLocate: true,
     anchor: 'bottom',
   };
 }
@@ -39,6 +40,7 @@ function normalizeMarkState(raw) {
     includeMarked: raw.includeMarked !== false,
     includeRunning: raw.includeRunning === true,
     includeCompleted: raw.includeCompleted !== false,
+    sidebarLocate: raw.sidebarLocate !== false,
     anchor: raw.anchor === 'top' ? 'top' : 'bottom',
   };
 }

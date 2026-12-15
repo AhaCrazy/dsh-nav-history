@@ -23,12 +23,16 @@ window.__ModuleLoader__.load({
   const DEFAULT_ENTRY_WIDTH = 160;
 
   /** Client services this plugin reads; kept next to the constants for one place to change. */
-  const INJECT = ['slots', 'locale', 'layout', 'uiWorkspace', 'sessions', 'workspaces', 'shortcuts', 'contextMenus', 'uiSession'];
+  const INJECT = ['slots', 'locale', 'layout', 'uiWorkspace', 'sessions', 'workspaces', 'shortcuts', 'contextMenus', 'uiSession', 'uiSession.sessionStatus'];
 
   /**
    * Command ids follow `nav-history.<tool>.<action>`. The settings list sorts by
    * id, so the tool segment keeps every shortcut of one tool adjacent to the
    * others (navigation history first, then model presets).
+   *
+   * The two message commands keep their `history.*` segment even though the
+   * always-on basic tool now owns and edits them: the id is the key for DSH's
+   * stored bindings, so renaming would drop existing rebinds.
    */
   const COMMAND_IDS = {
     back: 'nav-history.history.back',
@@ -78,7 +82,6 @@ window.__ModuleLoader__.load({
     'config.entryWidth': '条目最大宽度',
     'config.widthValue': '{width} px',
     'config.widthHint': '范围为 {min}–{max} 像素，超长标题以省略号显示。',
-    'config.messageHint': '点击按键即可修改。部分浏览器会用 Ctrl+PgUp/PgDn 切换标签页，可在这里为消息定位换键。',
   };
 
   const en = {
@@ -102,7 +105,6 @@ window.__ModuleLoader__.load({
     'config.entryWidth': 'Maximum entry width',
     'config.widthValue': '{width} px',
     'config.widthHint': 'Choose {min}–{max} px. Longer titles end in an ellipsis.',
-    'config.messageHint': 'Select a shortcut to change it. If your browser uses Ctrl+PgUp/PgDn to switch tabs, choose other keys for message navigation here.',
   };
 
   const CSS = `
@@ -405,9 +407,39 @@ window.__ModuleLoader__.load({
   }
 
   /**
+   * Rendered Workspace-browser rows in document order. Group headers let a
+   * caller place a collapsed group's hidden sessions back inside that group
+   * rather than appending them after every rendered row. Returns null when the
+   * browser rows cannot be read.
+   */
+  function domBrowserRows(doc = typeof document === 'undefined' ? null : document) {
+    if (!doc || typeof doc.querySelectorAll !== 'function') return null;
+    let nodes;
+    try {
+      nodes = Array.from(doc.querySelectorAll('[data-row-key]'));
+    } catch (error) {
+      return null;
+    }
+    if (nodes.length === 0) return null;
+    const rows = [];
+    for (const node of nodes) {
+      if (!node || typeof node.getAttribute !== 'function') continue;
+      const key = node.getAttribute('data-row-key');
+      if (typeof key !== 'string') continue;
+      if (key.startsWith('session:') && key.length > 'session:'.length) {
+        rows.push({ kind: 'session', id: key.slice('session:'.length) });
+      } else if (key.startsWith('workspace:') && key.length > 'workspace:'.length) {
+        rows.push({ kind: 'workspace', id: key.slice('workspace:'.length) });
+      }
+    }
+    return rows.length > 0 ? rows : null;
+  }
+
+  /**
    * All workspace sessions in the order the Workspace browser presents them.
-   * Visible rendered rows lead; collapsed/not-yet-rendered members follow from
-   * the service projection (Workspace groups, pinned rows, saved order, Host list).
+   * Rendered rows keep their exact order; each group's not-yet-rendered members
+   * follow the group's last rendered row (or its header when the group is
+   * collapsed), so folding a group never moves its sessions past another group.
    */
   function workspaceSessionOrder(ctx, doc) {
     const list = sessionList(ctx);
@@ -422,13 +454,70 @@ window.__ModuleLoader__.load({
       seen.add(id);
       ordered.push(id);
     };
-    for (const id of domSessionOrder(doc)) add(id);
+
+    const rows = domBrowserRows(doc);
+    const rendered = rows === null
+      ? domSessionOrder(doc)
+      : rows.filter((row) => row.kind === 'session').map((row) => row.id);
+    const grouped = rows !== null && rows.some((row) => row.kind === 'workspace');
+
+    if (!grouped) {
+      // Flat list, search results or an unreadable sidebar: rendered rows lead,
+      // then the service projection supplies groups, pins and stored order.
+      for (const id of rendered) add(id);
+      for (const item of items) {
+        if (!item || !Array.isArray(item.sessionIds)) continue;
+        const members = new Set(item.sessionIds);
+        for (const id of pinned) if (members.has(id)) add(id);
+        for (const id of item.sessionIds) add(id);
+      }
+      for (const id of Array.isArray(list.ids) ? list.ids : []) add(id);
+      return ordered;
+    }
+
+    const itemById = new Map();
+    const groupBySession = new Map();
     for (const item of items) {
       if (!item || !Array.isArray(item.sessionIds)) continue;
+      if (typeof item.workspaceId === 'string') itemById.set(item.workspaceId, item);
+      for (const id of item.sessionIds) {
+        if (typeof id === 'string' && id !== '' && !groupBySession.has(id)) groupBySession.set(id, item);
+      }
+    }
+
+    const renderedCount = new Map();
+    const lastRendered = new Map();
+    for (const row of rows) {
+      if (row.kind !== 'session') continue;
+      const item = groupBySession.get(row.id);
+      if (!item) continue;
+      renderedCount.set(item.workspaceId, (renderedCount.get(item.workspaceId) || 0) + 1);
+      lastRendered.set(item.workspaceId, row.id);
+    }
+
+    const inserted = new Set();
+    const addGroup = (item) => {
+      if (!item || inserted.has(item.workspaceId) || !Array.isArray(item.sessionIds)) return;
+      inserted.add(item.workspaceId);
       const members = new Set(item.sessionIds);
       for (const id of pinned) if (members.has(id)) add(id);
       for (const id of item.sessionIds) add(id);
+    };
+
+    for (const row of rows) {
+      if (row.kind === 'workspace') {
+        const item = itemById.get(row.id);
+        if (item && (renderedCount.get(item.workspaceId) || 0) === 0) addGroup(item);
+        continue;
+      }
+      add(row.id);
+      const item = groupBySession.get(row.id);
+      if (item && lastRendered.get(item.workspaceId) === row.id) addGroup(item);
     }
+    // Groups hidden with an ancestor group, plus any group without a rendered
+    // header, stay reachable in Workspace order after the visible blocks.
+    for (const item of items) addGroup(item);
+    for (const id of rendered) add(id);
     for (const id of Array.isArray(list.ids) ? list.ids : []) add(id);
     return ordered;
   }
@@ -582,9 +671,10 @@ window.__ModuleLoader__.load({
     'tools.status.unavailable': '不可用',
 
     'tool.basic.title': '基础工具集',
-    'tool.basic.summary': '会话切换与输入框聚焦 · 始终开启',
-    'tool.basic.desc': '在当前工作区上下选择会话，或将光标移回会话输入框。此工具始终开启。',
+    'tool.basic.summary': '消息定位、会话切换与输入框聚焦 · 始终开启',
+    'tool.basic.desc': '在会话中跳到上一条 / 下一条用户消息，在当前工作区上下选择会话，或将光标移回会话输入框。此工具始终开启。',
     'keys.hint': '点按键录制，按 Esc 取消。可清除绑定或恢复默认。',
+    'keys.messageHint': '部分浏览器会用 Ctrl+PgUp/PgDn 切换标签页，可为「上一条 / 下一条用户消息」改用其他按键。',
     'keys.record': '录制快捷键',
     'keys.recording': '请按键…',
     'keys.preparing': '正在准备录制…',
@@ -604,7 +694,7 @@ window.__ModuleLoader__.load({
     'keys.issue.modifier-required': '这个组合需要修饰键。',
     'keys.issue.unsupported-key': '当前环境不支持这组按键。',
     'tool.nav.title': '导航历史',
-    'tool.nav.desc': '在底栏访问最近浏览的页面，用快捷键后退、前进或定位用户消息。',
+    'tool.nav.desc': '在底栏访问最近浏览的页面，用快捷键后退或前进。',
     'tool.nav.summary': '显示 {count} 条 · 宽 {width} px',
 
     'tool.presets.title': '常用模型配置',
@@ -634,9 +724,10 @@ window.__ModuleLoader__.load({
     'tools.status.unavailable': 'Unavailable',
 
     'tool.basic.title': 'Basic tools',
-    'tool.basic.summary': 'Session switching and composer focus · Always on',
-    'tool.basic.desc': 'Select an adjacent session in the current workspace or focus the session’s message box. This tool is always on.',
+    'tool.basic.summary': 'Message navigation, session switching and composer focus · Always on',
+    'tool.basic.desc': 'Jump to the previous or next user message in a conversation, select an adjacent session in the current workspace, or focus the session’s message box. This tool is always on.',
     'keys.hint': 'Select a shortcut to record it. Esc cancels recording. Use the adjacent buttons to clear or restore a binding.',
+    'keys.messageHint': 'Some browsers use Ctrl+PgUp/PgDn to switch tabs; you can choose other keys for Previous/Next user message.',
     'keys.record': 'Record shortcut',
     'keys.recording': 'Press keys…',
     'keys.preparing': 'Preparing recorder…',
@@ -656,7 +747,7 @@ window.__ModuleLoader__.load({
     'keys.issue.modifier-required': 'This combination needs a modifier.',
     'keys.issue.unsupported-key': 'These keys are unsupported in this environment.',
     'tool.nav.title': 'Navigation history',
-    'tool.nav.desc': 'Revisit recent pages from the bottom bar. Use shortcuts to go back, go forward, or jump between user messages.',
+    'tool.nav.desc': 'Revisit recent pages from the bottom bar. Use shortcuts to go back or forward.',
     'tool.nav.summary': 'Showing {count} · {width} px wide',
 
     'tool.presets.title': 'Model presets',
@@ -2495,6 +2586,17 @@ window.__ModuleLoader__.load({
   const SCROLLPORT_SELECTOR = '[data-conversation-scroll]';
   const TURN_ROW_SELECTOR = '[data-chat-turn]';
   const ALIGN_OFFSET = 24;
+  /**
+   * DSH's TurnNavigator treats the turn crossing this line as active: 20% of the
+   * viewport, capped at 96px. A short turn can therefore be finished at the top
+   * edge while the rail already highlights the next turn.
+   */
+  const READING_LINE_RATIO = 0.2;
+  const READING_LINE_MAX = 96;
+  /** DSH pins the active turn to the latest one this close to the transcript floor. */
+  const NEAR_BOTTOM_PX = 25;
+  /** Sub-pixel geometry must not hide a turn start that is a hair above the edge. */
+  const START_EPSILON = 2;
 
   /**
    * Host bridge filled by apply(): `loadOlder()` asks the session service for the
@@ -2609,6 +2711,22 @@ window.__ModuleLoader__.load({
     return true;
   }
 
+  /** Click the rail mark DSH already treats as the current turn (native snap-up). */
+  function clickActiveMark(doc) {
+    const rail = findTurnRail(doc);
+    if (rail === null) return false;
+    const active = rail.marks.find((mark) => mark.button.getAttribute(ACTIVE_ATTRIBUTE) === 'true');
+    if (active === undefined || typeof active.button.click !== 'function') return false;
+    active.button.click();
+    return true;
+  }
+
+  /** Align the adjacent loaded turn start without trusting the rail's active mark. */
+  function navigateAdjacentLoaded(surface, direction) {
+    const row = pickTurnRow(surface, direction);
+    return row === null ? false : scrollToTurnRow(surface, row);
+  }
+
   // -------------------------------------------------------------- scroll fallback
 
   /** Turn whose row crosses the viewport's top edge. */
@@ -2692,6 +2810,70 @@ window.__ModuleLoader__.load({
     return turnAtAnchor(rows, anchorY);
   }
 
+  /** The turn row whose range crosses the viewport's top edge. */
+  function currentTurnRow(surface) {
+    const turn = currentTurnOf(surface);
+    if (turn === null) return null;
+    return surface.rows.find((item) => item.turn === turn) ?? null;
+  }
+
+  /**
+   * The turn the native rail treats as active. Reproduces the chat client's
+   * reading line so a short top turn can be distinguished from the rail's mark.
+   */
+  function readingTurnOf(surface) {
+    if (surface === null || surface === undefined || !Array.isArray(surface.rows) || surface.rows.length === 0) {
+      return null;
+    }
+    const portRect = rectOf(surface.scrollport);
+    if (portRect === null) return null;
+    const height = typeof surface.scrollport.clientHeight === 'number'
+      ? surface.scrollport.clientHeight
+      : portRect.height;
+    const line = portRect.top + Math.min(READING_LINE_MAX, height * READING_LINE_RATIO);
+    let reading = surface.rows[0].turn;
+    for (const item of surface.rows) {
+      const rect = rectOf(item.row);
+      if (rect === null) continue;
+      if (rect.top > line) break;
+      reading = item.turn;
+    }
+    return reading;
+  }
+
+  /** Whether the scrollport is close enough to the floor for DSH to pin the latest turn. */
+  function nearBottom(surface, portRect) {
+    const scrollport = surface.scrollport;
+    const scrollTop = typeof scrollport.scrollTop === 'number' ? scrollport.scrollTop : 0;
+    const height = typeof scrollport.clientHeight === 'number' ? scrollport.clientHeight : portRect.height;
+    const scrollHeight = typeof scrollport.scrollHeight === 'number' ? scrollport.scrollHeight : null;
+    if (scrollHeight === null || !Number.isFinite(scrollHeight) || !Number.isFinite(height)) return false;
+    return Math.abs(Math.max(0, scrollHeight - height) - scrollTop) <= NEAR_BOTTOM_PX;
+  }
+
+  /**
+   * The turn DSH highlights in its rail: the latest turn while following the
+   * tail, otherwise the turn on its reading line. Navigation must not assume the
+   * highlighted mark is the turn at the top edge.
+   */
+  function activeTurnOf(surface) {
+    const reading = readingTurnOf(surface);
+    if (reading === null) return null;
+    const portRect = rectOf(surface.scrollport);
+    if (portRect === null) return reading;
+    if (nearBottom(surface, portRect)) return surface.rows[surface.rows.length - 1].turn;
+    return reading;
+  }
+
+  /** Whether the turn's start has already scrolled above the viewport's top edge. */
+  function turnStartAboveTop(surface, row = currentTurnRow(surface)) {
+    if (surface === null || surface === undefined || row === null || row === undefined) return false;
+    const portRect = rectOf(surface.scrollport);
+    const rowRect = rectOf(row.row);
+    if (portRect === null || rowRect === null) return false;
+    return rowRect.top < portRect.top - START_EPSILON;
+  }
+
   /** The row to land on for one direction, or null when the transcript has no such turn. */
   function pickTurnRow(surface, direction) {
     if (surface === null || surface === undefined || !Array.isArray(surface.rows) || surface.rows.length === 0) {
@@ -2704,14 +2886,21 @@ window.__ModuleLoader__.load({
     return surface.rows.find((item) => item.turn === target) ?? null;
   }
 
-  /** Align one turn row below the scrollport's top edge. */
-  function scrollToTurnRow(surface, target) {
-    if (surface === null || surface === undefined || target === null || target === undefined) return false;
+  /** Scroll offset that aligns one turn row below the scrollport's top edge. */
+  function turnStartScrollTop(surface, target) {
+    if (surface === null || surface === undefined || target === null || target === undefined) return null;
     const port = surface.scrollport;
     const portRect = rectOf(port);
     const rowRect = rectOf(target.row);
-    if (portRect === null || rowRect === null) return false;
-    const top = Math.max(0, port.scrollTop + rowRect.top - portRect.top - ALIGN_OFFSET);
+    if (portRect === null || rowRect === null || typeof port.scrollTop !== 'number') return null;
+    return Math.max(0, port.scrollTop + rowRect.top - portRect.top - ALIGN_OFFSET);
+  }
+
+  /** Align one turn row below the scrollport's top edge. */
+  function scrollToTurnRow(surface, target) {
+    const top = turnStartScrollTop(surface, target);
+    if (top === null) return false;
+    const port = surface.scrollport;
     try {
       if (typeof port.scrollTo === 'function') port.scrollTo({ top, behavior: 'smooth' });
       else port.scrollTop = top;
@@ -2801,6 +2990,8 @@ window.__ModuleLoader__.load({
       loadOlder: loadOlder === null ? null : loadOlder.disabled === true ? 'disabled' : 'enabled',
       scrollTop: surface === null ? null : surface.scrollport.scrollTop,
       turns: surface === null ? [] : surface.rows.map((item) => item.turn),
+      atTurn: surface === null ? null : currentTurnOf(surface),
+      readingTurn: surface === null ? null : readingTurnOf(surface),
     };
   }
 
@@ -2911,12 +3102,39 @@ window.__ModuleLoader__.load({
   }
 
   /**
-   * Shortcut action: move to the previous/next user message. Prefers the native
-   * turn-navigator path; falls back to transcript scrolling when the rail is
-   * hidden by a narrow layout (for example with a sidebar open).
+   * Shortcut action: move to the previous/next user message. The viewport's top
+   * edge defines the starting point: Up first reveals the start of the turn
+   * already in progress, then steps to earlier turn starts. The native rail is
+   * preferred for the step itself, but its active mark is only trusted when it
+   * belongs to the same turn; otherwise transcript rows are aligned directly
+   * (also the fallback when the rail is hidden in narrow layouts).
    */
   function navigateUserMessage(direction, doc) {
     const step = direction === 'up' ? 'up' : 'down';
+    const surface = findChatSurface(doc);
+    if (surface !== null) {
+      const currentRow = currentTurnRow(surface);
+      if (currentRow !== null) {
+        const active = activeTurnOf(surface);
+        if (step === 'up' && turnStartAboveTop(surface, currentRow)) {
+          // Reveal the start of the turn the viewport is already inside before
+          // stepping to the previous one. The native mark is only safe when DSH
+          // agrees that this turn is active; otherwise align the row ourselves.
+          // Near the transcript top the start cannot be aligned any higher, so
+          // treat that boundary as already reached and step/load normally.
+          const startTop = turnStartScrollTop(surface, currentRow);
+          const currentTop = surface.scrollport.scrollTop;
+          if (startTop !== null && startTop < currentTop - 0.5) {
+            if (active === currentRow.turn && clickActiveMark(doc)) return true;
+            if (scrollToTurnRow(surface, currentRow)) return true;
+          }
+        } else if (active !== currentRow.turn) {
+          // The highlighted mark is another turn, so its neighbouring mark would
+          // skip or repeat the boundary we want; step through the transcript.
+          if (navigateAdjacentLoaded(surface, step)) return true;
+        }
+      }
+    }
     if (navigateViaRail(step, doc)) return true;
     const handled = navigateViaScroll(step, doc);
     if (!handled) {
@@ -3127,20 +3345,6 @@ window.__ModuleLoader__.load({
         mac: { code: 'BracketRight', modifiers: ['primary'] },
         run: () => controller.forward(),
       },
-      {
-        id: COMMAND_IDS.prevMessage,
-        labelKey: 'prevMessage',
-        aliases: ['previous message', 'prev message', '上一条用户消息', '上一条消息', 'nav history previous message'],
-        defaults: {},
-        run: () => navigateUserMessage('up'),
-      },
-      {
-        id: COMMAND_IDS.nextMessage,
-        labelKey: 'nextMessage',
-        aliases: ['next message', '下一条用户消息', '下一条消息', 'nav history next message'],
-        defaults: {},
-        run: () => navigateUserMessage('down'),
-      },
     ];
     for (const binding of bindings) {
       const defaults = binding.defaults || {
@@ -3169,8 +3373,6 @@ window.__ModuleLoader__.load({
     disposers.push(migrateLegacyCommandIds(shortcuts, [
       [LEGACY_COMMAND_IDS.back, COMMAND_IDS.back],
       [LEGACY_COMMAND_IDS.forward, COMMAND_IDS.forward],
-      [LEGACY_COMMAND_IDS.prevMessage, COMMAND_IDS.prevMessage],
-      [LEGACY_COMMAND_IDS.nextMessage, COMMAND_IDS.nextMessage],
     ]));
     return () => {
       for (const dispose of disposers) {
@@ -3304,6 +3506,7 @@ window.__ModuleLoader__.load({
     return null;
   }
 
+  /** PageUp/PageDown supplement installed by the always-on basic tool registration. */
   function installPageMessageNavigation(preferences) {
     return installLocalShortcutKeys(preferences, {
       [COMMAND_IDS.prevMessage]: () => navigateUserMessage('up'),
@@ -3747,8 +3950,11 @@ window.__ModuleLoader__.load({
     const h = React.createElement;
     return function BasicSettings(props) {
       const editor = useShortcutEditor(React, props.shortcutPreferences, undefined, t);
+      const hint = `${t('keys.hint')} ${t('keys.messageHint')}`;
       return h('div', { className: 'dnt-settings' },
-        settingsSection(h, 'keys', t('config.groupShortcuts'), t('keys.hint'),
+        settingsSection(h, 'keys', t('config.groupShortcuts'), hint,
+          editor.row(COMMAND_IDS.prevMessage, t('prevMessage')),
+          editor.row(COMMAND_IDS.nextMessage, t('nextMessage')),
           editor.row(COMMAND_IDS.prevSession, t('prevSession')),
           editor.row(COMMAND_IDS.nextSession, t('nextSession')),
           editor.row(COMMAND_IDS.focusInput, t('focusInput')),
@@ -3852,11 +4058,9 @@ window.__ModuleLoader__.load({
             }, t('config.reset')),
           ),
         ),
-        settingsSection(h, 'shortcuts', t('config.groupShortcuts'), props?.shortcutDisabledHint || t('config.messageHint'),
+        settingsSection(h, 'shortcuts', t('config.groupShortcuts'), props?.shortcutDisabledHint || t('keys.hint'),
           editor.row(COMMAND_IDS.back, t('back')),
           editor.row(COMMAND_IDS.forward, t('forward')),
-          editor.row(COMMAND_IDS.prevMessage, t('prevMessage')),
-          editor.row(COMMAND_IDS.nextMessage, t('nextMessage')),
         ),
       );
     };
@@ -4234,17 +4438,39 @@ window.__ModuleLoader__.load({
     return { install, focus };
   }
 
-  /** These commands belong to the whole bundle and stay registered across tool toggles. */
+  /**
+   * These commands belong to the whole bundle and stay registered across tool
+   * toggles. Message navigation moved here from the navigation-history tool: the
+   * basic toolset is always on, so the two commands keep working while the
+   * history strip is switched off.
+   *
+   * The `prev-message` / `next-message` ids keep their `history.` segment on
+   * purpose: the id keys DSH's stored bindings, and existing overrides must keep
+   * applying after the move (the same approach the session commands use).
+   */
   function registerBasicShortcuts(ctx, composer, t, preferences) {
     const shortcuts = ctx.shortcuts;
-    if (!shortcuts || typeof shortcuts.register !== 'function') return () => {};
 
     const previous = { code: 'ArrowUp', modifiers: ['control'] };
     const next = { code: 'ArrowDown', modifiers: ['control'] };
     const focus = { code: 'KeyI', modifiers: ['alt'] };
     // Web reserves all three defaults. Linux Desktop also reserves the arrows.
     // An omitted profile stays unbound in DSH and uses the local preference there.
+    // The message commands ship with no registry default at all: PageUp/PageDown
+    // cannot be registered, so their Ctrl+Page chord lives in the local layer.
     const commands = [
+      {
+        key: 'prevMessage',
+        aliases: ['previous message', 'prev message', '上一条用户消息', '上一条消息', 'nav history previous message'],
+        defaults: {},
+        run: () => navigateUserMessage('up'),
+      },
+      {
+        key: 'nextMessage',
+        aliases: ['next message', '下一条用户消息', '下一条消息', 'nav history next message'],
+        defaults: {},
+        run: () => navigateUserMessage('down'),
+      },
       {
         key: 'prevSession',
         aliases: ['previous session', 'prev session', '上一条会话', '上一个会话', '工作区上一个会话'],
@@ -4266,26 +4492,43 @@ window.__ModuleLoader__.load({
     ];
     const actions = {};
     const disposers = [];
+    // Message commands own the dedicated repeat-aware local layer below; adding
+    // them here too would run each press twice.
     for (const command of commands) {
-      const id = COMMAND_IDS[command.key];
-      try {
-        disposers.push(registerPluginShortcut(shortcuts, {
-          id,
-          label: () => `${LABEL_PREFIX}${t(command.key)}`,
-          aliases: command.aliases,
-          defaults: command.defaults,
-          regions: ['page', 'editable'],
-          modals: [],
-          resolve: (context) => shortcutContextAllowsNavigation(preferences, context)
-            ? { status: 'handled', run: command.run }
-            : { status: 'pass' },
-        }));
-        actions[id] = command.run;
-      } catch (error) {
-        console.warn(`[nav-history] basic shortcut ${id} registration failed:`, error);
+      if (command.key !== 'prevMessage' && command.key !== 'nextMessage') {
+        actions[COMMAND_IDS[command.key]] = command.run;
+      }
+    }
+    if (shortcuts && typeof shortcuts.register === 'function') {
+      for (const command of commands) {
+        const id = COMMAND_IDS[command.key];
+        try {
+          disposers.push(registerPluginShortcut(shortcuts, {
+            id,
+            label: () => `${LABEL_PREFIX}${t(command.key)}`,
+            aliases: command.aliases,
+            defaults: command.defaults,
+            regions: ['page', 'editable'],
+            modals: [],
+            resolve: (context) => shortcutContextAllowsNavigation(preferences, context)
+              ? { status: 'handled', run: command.run }
+              : { status: 'pass' },
+          }));
+        } catch (error) {
+          console.warn(`[nav-history] basic shortcut ${id} registration failed:`, error);
+        }
       }
     }
     disposers.push(installLocalShortcutKeys(preferences, actions));
+    // Message navigation supplements the host catalog with PageUp/PageDown and
+    // steps repeatedly while the chord is held.
+    disposers.push(installPageMessageNavigation(preferences));
+    disposers.push(installRepeatNavigation(ctx, preferences));
+    /* One-time copy of overrides saved under the pre-tool-prefix message ids. */
+    disposers.push(migrateLegacyCommandIds(shortcuts, [
+      [LEGACY_COMMAND_IDS.prevMessage, COMMAND_IDS.prevMessage],
+      [LEGACY_COMMAND_IDS.nextMessage, COMMAND_IDS.nextMessage],
+    ]));
     return () => {
       for (const dispose of disposers.splice(0).reverse()) dispose();
     };
@@ -6979,6 +7222,7 @@ window.__ModuleLoader__.load({
       includeMarked: true,
       includeRunning: false,
       includeCompleted: true,
+      sidebarLocate: true,
       anchor: 'bottom',
     };
   }
@@ -7003,6 +7247,7 @@ window.__ModuleLoader__.load({
       includeMarked: raw.includeMarked !== false,
       includeRunning: raw.includeRunning === true,
       includeCompleted: raw.includeCompleted !== false,
+      sidebarLocate: raw.sidebarLocate !== false,
       anchor: raw.anchor === 'top' ? 'top' : 'bottom',
     };
   }
@@ -7193,6 +7438,7 @@ window.__ModuleLoader__.load({
         includeMarked: state.includeMarked !== false,
         includeRunning: state.includeRunning === true,
         includeCompleted: state.includeCompleted !== false,
+        sidebarLocate: state.sidebarLocate !== false,
         anchor: state.anchor === 'top' ? 'top' : 'bottom',
       }));
     } catch (error) {
@@ -7243,6 +7489,10 @@ window.__ModuleLoader__.load({
     'filter.runningShort': '进行中',
     'filter.completedShort': '已完成',
     'filter.marked': '已标记会话',
+    'filter.sidebarLocate': '悬停或选定关注会话时，在左侧工作区展开并定位；移出后短暂保留，未打开则恢复原位置',
+    'filter.sidebarLocateShort': '定位',
+    'filter.sidebarLocateFooter': '点击开关：悬停会话时展开工作区并定位，移出后未打开会恢复',
+    'filter.sidebarLocateKeyFooter': 'Enter 开关侧栏联动定位 · Esc 关闭',
 
     'menu.mark': '标记会话',
     'menu.unmark': '取消标记',
@@ -7311,6 +7561,10 @@ window.__ModuleLoader__.load({
     'filter.runningShort': 'Running',
     'filter.completedShort': 'Completed',
     'filter.marked': 'Marked sessions',
+    'filter.sidebarLocate': 'Expand and highlight the hovered session in the left sidebar, then restore the previous view if it is not opened',
+    'filter.sidebarLocateShort': 'Locate',
+    'filter.sidebarLocateFooter': 'Click to toggle: expand and locate while hovering, restore if the session is not opened',
+    'filter.sidebarLocateKeyFooter': 'Enter toggle sidebar locate · Esc close',
 
     'menu.mark': 'Mark session',
     'menu.unmark': 'Unmark session',
@@ -7506,7 +7760,7 @@ window.__ModuleLoader__.load({
       left: 0;
       bottom: 36px;
       z-index: 2300;
-      width: min(360px, 88vw);
+      width: min(404px, 88vw);
       max-height: min(560px, 82vh);
       display: flex;
       flex-direction: column;
@@ -7586,6 +7840,28 @@ window.__ModuleLoader__.load({
       flex: 0 0 auto;
       border: 1.5px solid var(--dsw-alias-brand-primary);
     }
+    .smk-attn-locate-group {
+      display: inline-flex;
+      align-items: center;
+      padding-left: 8px;
+      border-left: 1px solid var(--dsw-alias-border-l1);
+    }
+    .smk-attn-locate-pill[aria-pressed='false'] {
+      border-style: dashed;
+    }
+    .smk-attn-locate-icon {
+      display: block;
+      flex: none;
+      color: inherit;
+    }
+    .smk-attn-filter-pill[aria-pressed='true'] .smk-attn-locate-icon {
+      color: var(--dsw-alias-brand-primary);
+    }
+    /* One step stronger than the native hover/selected fill, so the located row
+       reads as the locator target even when it is already the native selection. */
+    [data-row-key^="session:"][data-smk-sidebar-locate="true"] {
+      background-color: var(--dsw-alias-interactive-bg-hover-accent, var(--dsw-alias-interactive-bg-hover));
+    }
     .smk-attn-empty {
       flex: 1 1 auto;
       display: flex;
@@ -7601,7 +7877,7 @@ window.__ModuleLoader__.load({
       align-items: center;
       justify-content: flex-start;
       flex-wrap: wrap;
-      gap: 10px;
+      gap: 8px;
       row-gap: 6px;
       min-height: 38px;
       padding: 8px 12px;
@@ -7976,6 +8252,24 @@ window.__ModuleLoader__.load({
       }
     }
 
+    /** Workspace that owns a session, or null when it is ungrouped/unknown. */
+    function workspaceIdOf(sessionId) {
+      if (typeof sessionId !== 'string' || sessionId === '') return null;
+      const workspaces = service('workspaces');
+      if (!workspaces || !workspaces.list || typeof workspaces.list.getSnapshot !== 'function') return null;
+      try {
+        const snapshot = workspaces.list.getSnapshot();
+        const items = snapshot && Array.isArray(snapshot.items) ? snapshot.items : [];
+        for (const item of items) {
+          if (!item || !Array.isArray(item.sessionIds) || !item.sessionIds.includes(sessionId)) continue;
+          return typeof item.workspaceId === 'string' ? item.workspaceId : null;
+        }
+      } catch (error) {
+        return null;
+      }
+      return null;
+    }
+
     function titleOf(sessionId) {
       const summary = summaryOf(sessionId);
       if (!summary) return '';
@@ -8268,9 +8562,23 @@ window.__ModuleLoader__.load({
       return { index, page, pageCount, pageSize: SM_PAGE_SIZE, items };
     }
 
-    /** Open the unified attention detail list; no session opens until Enter. */
+    function currentSessionIndex(items) {
+      const currentId = currentSessionId();
+      if (!currentId || !Array.isArray(items) || items.length === 0) return -1;
+      return items.findIndex((entry) => entry.sessionId === currentId);
+    }
+
+    function syncPickerToCurrent(fallbackToFirst = true) {
+      if (markPicker === null) return;
+      const found = currentSessionIndex(markPickerItems());
+      if (found >= 0) markPicker = { index: found };
+      else if (fallbackToFirst) markPicker = { index: 0 };
+    }
+
+    /** Open the unified attention detail list, auto-locating the active session when listed. */
     function openMarkPicker() {
-      markPicker = { index: 0 };
+      const index = Math.max(0, currentSessionIndex(markPickerItems()));
+      markPicker = { index };
       publish();
       return true;
     }
@@ -8392,6 +8700,7 @@ window.__ModuleLoader__.load({
         includeMarked: state.includeMarked !== false,
         includeRunning: state.includeRunning === true,
         includeCompleted: state.includeCompleted !== false,
+        sidebarLocate: state.sidebarLocate !== false,
         anchor: state.anchor === 'top' ? 'top' : 'bottom',
         entries: entries(),
       };
@@ -8446,6 +8755,7 @@ window.__ModuleLoader__.load({
       const enabled = value !== false;
       if (state.includeMarked === enabled) return false;
       state = { ...state, includeMarked: enabled };
+      syncPickerToCurrent(true);
       persist();
       publish();
       return true;
@@ -8455,6 +8765,7 @@ window.__ModuleLoader__.load({
       const enabled = value === true;
       if (state.includeRunning === enabled) return false;
       state = { ...state, includeRunning: enabled };
+      syncPickerToCurrent(true);
       persist();
       publish();
       return true;
@@ -8464,6 +8775,7 @@ window.__ModuleLoader__.load({
       const enabled = value !== false;
       if (state.includeCompleted === enabled) return false;
       state = { ...state, includeCompleted: enabled };
+      syncPickerToCurrent(true);
       persist();
       publish();
       return true;
@@ -8479,6 +8791,16 @@ window.__ModuleLoader__.load({
         && state.includeCompleted === includeCompleted
         && state.includeRunning === includeRunning) return false;
       state = { ...state, includeMarked, includeCompleted, includeRunning };
+      syncPickerToCurrent(true);
+      persist();
+      publish();
+      return true;
+    }
+
+    function setSidebarLocate(value) {
+      const enabled = value !== false;
+      if (state.sidebarLocate === enabled) return false;
+      state = { ...state, sidebarLocate: enabled };
       persist();
       publish();
       return true;
@@ -8672,6 +8994,7 @@ window.__ModuleLoader__.load({
       attentionEntries,
       attentionSummary,
       currentSessionId,
+      workspaceIdOf,
       isMarked,
       toggle,
       clear,
@@ -8684,6 +9007,8 @@ window.__ModuleLoader__.load({
       setIncludeCompleted,
       includeCompleted: () => state.includeCompleted !== false,
       soloFilter,
+      setSidebarLocate,
+      sidebarLocate: () => state.sidebarLocate !== false,
       setAnchor,
       anchor: () => (state.anchor === 'top' ? 'top' : 'bottom'),
       open,
@@ -8808,12 +9133,105 @@ window.__ModuleLoader__.load({
       : Boolean(event.ctrlKey && !event.metaKey);
   }
 
-  const SMK_SINGLE_WIDTH = 360;
+  const SMK_SINGLE_WIDTH = 404;
   const SMK_COL_WIDTH = 296;
   const SMK_COL_MIN_WIDTH = 264;
   const SMK_COL_GAP = 8;
   const SMK_PANEL_PAD = 16;
   const SMK_MAX_TILED_COLS = 4;
+  const SMK_SIDEBAR_LOCATE_ATTR = 'data-smk-sidebar-locate';
+  /** Grace period so the pointer can travel from the attention panel to the sidebar. */
+  const SMK_LOCATE_RESTORE_MS = 180;
+
+  /** Find a rendered Workspace-browser row by its full `data-row-key` value. */
+  function findSidebarRow(doc, key, scanPrefix) {
+    if (!doc || typeof key !== 'string' || key === '') return null;
+    if (typeof doc.querySelector === 'function') {
+      const escaped = typeof CSS !== 'undefined' && typeof CSS.escape === 'function'
+        ? CSS.escape(key)
+        : key.replace(/["\\]/gu, '\\$&');
+      try {
+        const direct = doc.querySelector(`[data-row-key="${escaped}"]`);
+        if (direct) return direct;
+      } catch (error) {
+        /* fall through to attribute scan */
+      }
+    }
+    if (typeof doc.querySelectorAll !== 'function') return null;
+    try {
+      const rows = doc.querySelectorAll(scanPrefix);
+      for (const row of rows) {
+        if (row && typeof row.getAttribute === 'function' && row.getAttribute('data-row-key') === key) {
+          return row;
+        }
+      }
+    } catch (error) {
+      return null;
+    }
+    return null;
+  }
+
+  /** Locate a rendered session row in DSH's left workspace sidebar by session id. */
+  function findSidebarSessionRow(doc, sessionId) {
+    if (typeof sessionId !== 'string' || sessionId === '') return null;
+    return findSidebarRow(doc, `session:${sessionId}`, '[data-row-key^="session:"]');
+  }
+
+  /** Locate the workspace group header that owns a session's rows. */
+  function findSidebarWorkspaceHeader(doc, workspaceId) {
+    if (typeof workspaceId !== 'string' || workspaceId === '') return null;
+    return findSidebarRow(doc, `workspace:${workspaceId}`, '[data-row-key^="workspace:"]');
+  }
+
+  /** The scrolling sidebar viewport, when the host exposes it. */
+  function findSidebarScrollport(doc) {
+    if (!doc) return null;
+    if (typeof doc.querySelector === 'function') {
+      try {
+        const direct = doc.querySelector('[data-sidebar-scrollport]');
+        if (direct) return direct;
+      } catch (error) {
+        /* fall through to the attribute scan */
+      }
+    }
+    if (typeof doc.querySelectorAll !== 'function') return null;
+    try {
+      return doc.querySelectorAll('[data-sidebar-scrollport]')[0] ?? null;
+    } catch (error) {
+      return null;
+    }
+  }
+
+  /** Reveal a sidebar row only when outside the clear viewport (above the 24px bottom fade). */
+  function revealSidebarRow(row) {
+    if (!row || typeof row.scrollIntoView !== 'function') return;
+    const scrollport = typeof row.closest === 'function' ? row.closest('[data-sidebar-scrollport]') : null;
+    if (scrollport && typeof scrollport.getBoundingClientRect === 'function' && typeof row.getBoundingClientRect === 'function') {
+      const portRect = scrollport.getBoundingClientRect();
+      const rowRect = row.getBoundingClientRect();
+      if (portRect.height > 0 && rowRect.height > 0
+          && rowRect.top >= portRect.top + 4 && rowRect.bottom <= portRect.bottom - 24) {
+        return;
+      }
+      row.scrollIntoView({ block: 'center', inline: 'nearest' });
+      return;
+    }
+    row.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  }
+
+  /** Remove the temporary sidebar-locate marker from one row and any strays. */
+  function clearSidebarLocate(doc, row) {
+    try {
+      row?.removeAttribute?.(SMK_SIDEBAR_LOCATE_ATTR);
+      if (doc && typeof doc.querySelectorAll === 'function') {
+        for (const stray of doc.querySelectorAll(`[${SMK_SIDEBAR_LOCATE_ATTR}]`)) {
+          stray?.removeAttribute?.(SMK_SIDEBAR_LOCATE_ATTR);
+        }
+      }
+    } catch (error) {
+      /* ignore */
+    }
+  }
 
   function smkPendingLabels(t, kind) {
     if (kind === 'approval') {
@@ -9022,6 +9440,25 @@ window.__ModuleLoader__.load({
       strokeWidth: 1.35,
       strokeLinejoin: 'round',
     }));
+    const locateIcon = (key) => h('svg', {
+      key,
+      className: 'smk-attn-locate-icon',
+      viewBox: '0 0 16 16',
+      width: 11,
+      height: 11,
+      fill: 'none',
+      'aria-hidden': 'true',
+    }, [
+      h('circle', { key: 'ring', cx: 8, cy: 8, r: 4.5, stroke: 'currentColor', strokeWidth: 1.5 }),
+      h('circle', { key: 'dot', cx: 8, cy: 8, r: 1.5, fill: 'currentColor' }),
+      h('path', {
+        key: 'ticks',
+        d: 'M8 1.5v2M8 12.5v2M1.5 8h2M12.5 8h2',
+        stroke: 'currentColor',
+        strokeWidth: 1.5,
+        strokeLinecap: 'round',
+      }),
+    ]);
 
     return function SessionAttentionHud() {
       const [, bump] = React.useState(0);
@@ -9030,6 +9467,9 @@ window.__ModuleLoader__.load({
       const [hintMinHeight, setHintMinHeight] = React.useState(0);
       const [filterHovered, setFilterHovered] = React.useState(false);
       const [filterFocused, setFilterFocused] = React.useState(false);
+      const [locateHovered, setLocateHovered] = React.useState(false);
+      const [locateFocused, setLocateFocused] = React.useState(false);
+      const [previewSessionId, setPreviewSessionId] = React.useState(null);
       const [viewportSize, setViewportSize] = React.useState(() => {
         const win = typeof window !== 'undefined' ? window : null;
         const width = win && typeof win.innerWidth === 'number' && win.innerWidth > 0 ? win.innerWidth : 1280;
@@ -9040,6 +9480,15 @@ window.__ModuleLoader__.load({
       const panelRef = React.useRef(null);
       const hintRef = React.useRef(null);
       const toggleRef = React.useRef(null);
+      const locatedRowRef = React.useRef(null);
+      const lastLocatedIdRef = React.useRef(null);
+      const locateRestoreRef = React.useRef(null);
+      const locatePreviewRef = React.useRef(null);
+      const locateFinishTimerRef = React.useRef(null);
+      const locatePointerInSidebarRef = React.useRef(false);
+      const locateCommitRef = React.useRef(false);
+      const lastPointerPosRef = React.useRef({ x: null, y: null });
+      const pointerSuppressedRef = React.useRef(false);
       const previousFocus = React.useRef(null);
       const restoreOnClose = React.useRef(true);
       const keyboardMoveRef = React.useRef(false);
@@ -9049,7 +9498,9 @@ window.__ModuleLoader__.load({
       const picker = controller.getMarkPicker();
       const open = picker !== null;
       const panelItems = picker?.items ?? [];
+      const panelItemIds = panelItems.map((entry) => entry.sessionId).join('\u0000');
       const panelIndex = picker?.index ?? 0;
+      const activeItemId = panelItems[panelIndex]?.sessionId ?? '';
       const totalPages = picker?.pageCount ?? 0;
       const activePage = picker?.page ?? 0;
       const anchor = controller.anchor();
@@ -9080,19 +9531,244 @@ window.__ModuleLoader__.load({
       }, [open]);
 
       useLayoutEffect(() => {
-        if (!open || !keyboardMoveRef.current) return;
-        keyboardMoveRef.current = false;
+        if (!open) return;
         const option = panelRef.current?.querySelector?.(`[role="option"][data-item-index="${panelIndex}"]`);
-        option?.focus?.({ preventScroll: true });
+        if (keyboardMoveRef.current) {
+          keyboardMoveRef.current = false;
+          option?.focus?.({ preventScroll: true });
+        }
         option?.scrollIntoView?.({ block: 'nearest' });
-      }, [open, panelIndex]);
+      }, [open, panelIndex, activeItemId]);
+
+      const sidebarLocateEnabled = controller.sidebarLocate();
+      const visiblePreviewId = open && sidebarLocateEnabled && previewSessionId
+        && panelItems.some((entry) => entry.sessionId === previewSessionId)
+        ? previewSessionId
+        : null;
+
+      /**
+       * Remember where the workspace browser was before hover changed it. The
+       * first preview of one hover sequence owns the snapshot; moving between
+       * preview rows must not overwrite the position to restore afterwards.
+       */
+      const clearLocateFinishTimer = () => {
+        if (locateFinishTimerRef.current !== null) {
+          clearTimeout(locateFinishTimerRef.current);
+          locateFinishTimerRef.current = null;
+        }
+      };
+
+      const beginLocateRestore = (dom) => {
+        if (locateRestoreRef.current) {
+          // Reopening inside the grace keeps the pre-close baseline, but a commit
+          // from the previous open must not leak into this sequence.
+          locateCommitRef.current = false;
+          return locateRestoreRef.current;
+        }
+        const currentRow = findSidebarSessionRow(dom, controller.currentSessionId());
+        let scrollport = null;
+        if (currentRow && typeof currentRow.closest === 'function') {
+          scrollport = currentRow.closest('[data-sidebar-scrollport]');
+        }
+        if (!scrollport) scrollport = findSidebarScrollport(dom);
+        const restore = {
+          scrollport,
+          scrollTop: scrollport && typeof scrollport.scrollTop === 'number' ? scrollport.scrollTop : 0,
+          scrollLeft: scrollport && typeof scrollport.scrollLeft === 'number' ? scrollport.scrollLeft : 0,
+          baselineSessionId: controller.currentSessionId(),
+          expanded: [],
+        };
+        locateRestoreRef.current = restore;
+        locateCommitRef.current = false;
+        clearLocateFinishTimer();
+        return restore;
+      };
+
+      /**
+       * Finish a hover preview after a short grace period. The grace lets the
+       * pointer move from the attention panel into the sidebar (or back into the
+       * list) without the spotlight collapsing under it.
+       */
+      const scheduleLocateRestore = () => {
+        clearLocateFinishTimer();
+        if (!locateRestoreRef.current || locatePreviewRef.current !== null || locatePointerInSidebarRef.current) return;
+        locateFinishTimerRef.current = setTimeout(() => {
+          locateFinishTimerRef.current = null;
+          if (locatePreviewRef.current !== null || locatePointerInSidebarRef.current) return;
+          finishLocateRestore();
+        }, SMK_LOCATE_RESTORE_MS);
+      };
+
+      /** Expand a folded workspace so its hovered session can be highlighted. */
+      const expandWorkspaceFor = (dom, sessionId) => {
+        const workspaceId = controller.workspaceIdOf(sessionId);
+        if (!workspaceId) return false;
+        const header = findSidebarWorkspaceHeader(dom, workspaceId);
+        if (!header || typeof header.getAttribute !== 'function') return false;
+        if (header.getAttribute('aria-expanded') !== 'false') return false;
+        const restore = beginLocateRestore(dom);
+        if (restore.expanded.some((item) => item.workspaceId === workspaceId)) return false;
+        if (typeof header.click !== 'function') return false;
+        restore.expanded.push({ header, workspaceId });
+        try {
+          header.click();
+          return true;
+        } catch (error) {
+          restore.expanded.pop();
+          return false;
+        }
+      };
+
+      /**
+       * Hover previews never select a session. If the user actually opened one of
+       * the previewed sessions (or another session), keep the workspace where it
+       * is; otherwise fold the groups this hover expanded and restore the scroll
+       * offset recorded before the first preview.
+       */
+      const finishLocateRestore = () => {
+        clearLocateFinishTimer();
+        if (locatePreviewRef.current !== null || locatePointerInSidebarRef.current) return;
+        const restore = locateRestoreRef.current;
+        locateRestoreRef.current = null;
+        if (!restore) return;
+        const dom = panelRef.current?.ownerDocument ?? (typeof document !== 'undefined' ? document : null);
+        clearSidebarLocate(dom, locatedRowRef.current);
+        locatedRowRef.current = null;
+        lastLocatedIdRef.current = null;
+        const committed = locateCommitRef.current
+          || (restore.baselineSessionId !== null && controller.currentSessionId() !== restore.baselineSessionId);
+        locateCommitRef.current = false;
+        if (committed) return;
+        for (const item of [...restore.expanded].reverse()) {
+          let header = item.header;
+          if (!header || header.isConnected === false) {
+            header = findSidebarWorkspaceHeader(dom, item.workspaceId);
+          }
+          if (!header || header.isConnected === false) continue;
+          if (header.getAttribute?.('aria-expanded') !== 'true') continue;
+          try {
+            header.click?.();
+          } catch (error) {
+            /* ignore */
+          }
+        }
+        let port = restore.scrollport;
+        if (!port || port.isConnected === false) port = findSidebarScrollport(dom);
+        const applyScroll = () => {
+          if (locateRestoreRef.current !== null) return;
+          let currentPort = port;
+          if (!currentPort || currentPort.isConnected === false) {
+            currentPort = findSidebarScrollport(dom);
+          }
+          if (!currentPort || currentPort.isConnected === false) return;
+          const style = currentPort.style;
+          const previousBehavior = style ? style.scrollBehavior : '';
+          if (style) style.scrollBehavior = 'auto';
+          try {
+            currentPort.scrollTop = restore.scrollTop;
+            currentPort.scrollLeft = restore.scrollLeft;
+          } catch (error) {
+            /* ignore */
+          } finally {
+            if (style) style.scrollBehavior = previousBehavior;
+          }
+        };
+        if (typeof requestAnimationFrame === 'function') {
+          requestAnimationFrame(applyScroll);
+        } else {
+          setTimeout(applyScroll, 0);
+        }
+      };
+
+      useLayoutEffect(() => {
+        locatePreviewRef.current = visiblePreviewId;
+        if (!visiblePreviewId) return undefined;
+        clearLocateFinishTimer();
+        const dom = panelRef.current?.ownerDocument ?? (typeof document !== 'undefined' ? document : null);
+        beginLocateRestore(dom);
+        return () => {
+          locatePreviewRef.current = null;
+          scheduleLocateRestore();
+        };
+      }, [visiblePreviewId]);
+
+      useLayoutEffect(() => {
+        const dom = panelRef.current?.ownerDocument ?? (typeof document !== 'undefined' ? document : null);
+        const clearLocated = () => {
+          clearSidebarLocate(dom, locatedRowRef.current);
+          locatedRowRef.current = null;
+        };
+        if (!visiblePreviewId) {
+          if (!open || !sidebarLocateEnabled) {
+            clearLocated();
+            lastLocatedIdRef.current = null;
+          }
+          return undefined;
+        }
+        if (lastLocatedIdRef.current !== null && lastLocatedIdRef.current !== visiblePreviewId) {
+          clearLocated();
+        }
+        const apply = (attempt = 0) => {
+          if (locatePreviewRef.current !== visiblePreviewId) return;
+          const row = findSidebarSessionRow(dom, visiblePreviewId);
+          if (!row) {
+            // The workspace may be folded; open it and give the browser a few
+            // short attempts to flush the new rows. The preview id ref keeps a
+            // retry alive when an unrelated HUD render re-runs this effect.
+            expandWorkspaceFor(dom, visiblePreviewId);
+            if (attempt < 3) {
+              setTimeout(() => apply(attempt + 1), attempt === 0 ? 0 : 50);
+              return;
+            }
+            // Leave the group tracked; the preview's finish will fold it. The
+            // row may simply be outside the host's current sidebar search.
+            lastLocatedIdRef.current = null;
+            return;
+          }
+          const previous = locatedRowRef.current;
+          const stale = Boolean(previous && (previous !== row || previous.isConnected === false));
+          if (stale) clearLocated();
+          if (locatedRowRef.current !== row || row.getAttribute?.(SMK_SIDEBAR_LOCATE_ATTR) !== 'true') {
+            try {
+              row.setAttribute?.(SMK_SIDEBAR_LOCATE_ATTR, 'true');
+            } catch (error) {
+              /* ignore */
+            }
+            locatedRowRef.current = row;
+          }
+          if (lastLocatedIdRef.current !== visiblePreviewId) {
+            lastLocatedIdRef.current = visiblePreviewId;
+            try {
+              revealSidebarRow(row);
+            } catch (error) {
+              /* ignore */
+            }
+          }
+        };
+        apply(0);
+        return undefined;
+      }, [visiblePreviewId, panelItemIds, open, sidebarLocateEnabled]);
+
+      React.useEffect(() => () => {
+        const dom = panelRef.current?.ownerDocument ?? (typeof document !== 'undefined' ? document : null);
+        clearLocateFinishTimer();
+        locatePreviewRef.current = null;
+        locatePointerInSidebarRef.current = false;
+        if (locateRestoreRef.current) finishLocateRestore();
+        clearSidebarLocate(dom, locatedRowRef.current);
+        locatedRowRef.current = null;
+        lastLocatedIdRef.current = null;
+      }, []);
 
       const openRow = (index) => {
         const current = controller.getMarkPicker();
         const row = index ?? current?.index;
         if (!current?.items[row]) return false;
         restoreOnClose.current = false;
-        return controller.confirmMarkPicker(row);
+        locateCommitRef.current = true;
+        const opened = controller.confirmMarkPicker(row);
+        if (!opened) locateCommitRef.current = false;
+        return opened;
       };
 
       const openNumber = (key) => {
@@ -9104,19 +9780,65 @@ window.__ModuleLoader__.load({
         const target = start + offset;
         if (target >= end) return false;
         restoreOnClose.current = false;
-        return controller.confirmMarkPicker(target);
+        locateCommitRef.current = true;
+        const opened = controller.confirmMarkPicker(target);
+        if (!opened) locateCommitRef.current = false;
+        return opened;
       };
 
-      React.useEffect(() => {
+      const syncPickerPreview = () => {
+        pointerSuppressedRef.current = true;
+        const next = controller.getMarkPicker();
+        setPreviewSessionId(next?.items?.[next.index]?.sessionId ?? null);
+      };
+
+      const handleRowPointer = (sessionId, event) => {
+        const hasCoords = typeof event?.clientX === 'number' && typeof event?.clientY === 'number';
+        if (hasCoords) {
+          const prev = lastPointerPosRef.current;
+          if (pointerSuppressedRef.current && prev.x === event.clientX && prev.y === event.clientY) return;
+          lastPointerPosRef.current = { x: event.clientX, y: event.clientY };
+        }
+        pointerSuppressedRef.current = false;
+        setPreviewSessionId(sessionId);
+      };
+
+      useLayoutEffect(() => {
         if (!open) {
           setHintMinHeight(0);
           setFilterHovered(false);
           setFilterFocused(false);
+          setLocateHovered(false);
+          setLocateFocused(false);
+          setPreviewSessionId(null);
+          pointerSuppressedRef.current = false;
+          locatePointerInSidebarRef.current = false;
+          locatePreviewRef.current = null;
+          clearLocateFinishTimer();
+          const dom = panelRef.current?.ownerDocument ?? (typeof document !== 'undefined' ? document : null);
+          clearSidebarLocate(dom, locatedRowRef.current);
+          locatedRowRef.current = null;
+          lastLocatedIdRef.current = null;
+          if (locateCommitRef.current) {
+            // A committed open keeps the expanded group and current viewport.
+            locateRestoreRef.current = null;
+          } else if (locateRestoreRef.current) {
+            // Keep the grace on close: a sidebar button/menu click also closes
+            // the panel, and folding the row before its click lands loses it.
+            scheduleLocateRestore();
+          }
+          locateCommitRef.current = false;
+          return;
         }
+        // Seed the sidebar preview before paint so the opening frame already
+        // locates the initial highlighted row, exactly like a later hover does.
+        const initial = controller.getMarkPicker();
+        setPreviewSessionId(initial?.items?.[initial.index]?.sessionId ?? null);
       }, [open]);
 
       const selectPage = (pageIndex) => {
         if (!controller.selectMarkPickerPage(pageIndex)) return;
+        syncPickerPreview();
         panelRef.current?.focus?.({ preventScroll: true });
       };
 
@@ -9242,7 +9964,49 @@ window.__ModuleLoader__.load({
       React.useEffect(() => {
         if (!open) return undefined;
         const dom = typeof document !== 'undefined' ? document : null;
+        if (dom === null || !dom.documentElement || typeof dom.addEventListener !== 'function') return undefined;
+        const inSidebar = (target) => Boolean(target && typeof target.closest === 'function'
+          && target.closest('[data-sidebar-scrollport]'));
+        const onPointerOver = (event) => {
+          if (!inSidebar(event.target)) return;
+          locatePointerInSidebarRef.current = true;
+          clearLocateFinishTimer();
+        };
+        const onPointerOut = (event) => {
+          if (!inSidebar(event.target) || inSidebar(event.relatedTarget)) return;
+          locatePointerInSidebarRef.current = false;
+          scheduleLocateRestore();
+        };
+        const onPointerDown = (event) => {
+          const target = event.target;
+          if (!inSidebar(target)) return;
+          if (typeof target.closest === 'function' && target.closest('button, [role="button"], [aria-haspopup]')) return;
+          const row = typeof target.closest === 'function' ? target.closest('[data-row-key^="session:"]') : null;
+          if (!row) return;
+          locateCommitRef.current = true;
+          clearLocateFinishTimer();
+        };
+        dom.addEventListener('pointerover', onPointerOver, true);
+        dom.addEventListener('pointerout', onPointerOut, true);
+        dom.addEventListener('pointerdown', onPointerDown, true);
+        return () => {
+          dom.removeEventListener('pointerover', onPointerOver, true);
+          dom.removeEventListener('pointerout', onPointerOut, true);
+          dom.removeEventListener('pointerdown', onPointerDown, true);
+          if (locatePointerInSidebarRef.current) {
+            locatePointerInSidebarRef.current = false;
+            scheduleLocateRestore();
+          }
+        };
+      }, [open]);
+
+      React.useEffect(() => {
+        if (!open) return undefined;
+        const dom = typeof document !== 'undefined' ? document : null;
         if (dom === null || typeof dom.addEventListener !== 'function') return undefined;
+        const syncKeyboardPreview = () => {
+          syncPickerPreview();
+        };
         const onKeyDown = (event) => {
           const key = fixedPageKey(event);
           const panel = panelRef.current;
@@ -9255,6 +10019,7 @@ window.__ModuleLoader__.load({
                 keyboardMoveRef.current = false;
                 return;
               }
+              syncKeyboardPreview();
               break;
             }
             case 'ArrowLeft':
@@ -9264,6 +10029,7 @@ window.__ModuleLoader__.load({
                 keyboardMoveRef.current = false;
                 return;
               }
+              syncKeyboardPreview();
               break;
             }
             case 'ArrowRight':
@@ -9273,6 +10039,7 @@ window.__ModuleLoader__.load({
                 keyboardMoveRef.current = false;
                 return;
               }
+              syncKeyboardPreview();
               break;
             }
             case 'Enter': {
@@ -9286,6 +10053,7 @@ window.__ModuleLoader__.load({
               break;
             case 's':
               if (!controller.toggleMarkPickerItem()) return;
+              syncKeyboardPreview();
               // Unmarking may remove the focused row while the dialog stays open.
               panel?.focus({ preventScroll: true });
               break;
@@ -9296,6 +10064,7 @@ window.__ModuleLoader__.load({
                   keyboardMoveRef.current = false;
                   return;
                 }
+                syncKeyboardPreview();
                 break;
               }
               if (!openNumber(key)) return;
@@ -9319,8 +10088,9 @@ window.__ModuleLoader__.load({
       const isMac = shortcuts?.platform === 'macos';
       const modifierKey = isMac ? '⌘' : 'Ctrl';
       const soloHint = formatText(t, 'filter.soloHint', { key: modifierKey });
+      const anyTipActive = filterHovered || filterFocused || locateHovered || locateFocused;
       const lockHintHeight = () => {
-        if (filterHovered || filterFocused) return;
+        if (anyTipActive) return;
         const height = smkNaturalHeight(hintRef.current);
         if (height > 0) setHintMinHeight(Math.ceil(height));
       };
@@ -9331,11 +10101,13 @@ window.__ModuleLoader__.load({
         if (solo && isAlreadySolo(filter)) return;
         if (solo) {
           controller.soloFilter(filter);
+          syncPickerPreview();
           return;
         }
         if (filter === 'marked') controller.setIncludeMarked(!controller.includeMarked());
         else if (filter === 'completed') controller.setIncludeCompleted(!controller.includeCompleted());
         else controller.setIncludeRunning(!controller.includeRunning());
+        syncPickerPreview();
       };
       const filterPillProps = (filter, titleKey, pressed) => ({
         key: filter,
@@ -9367,7 +10139,7 @@ window.__ModuleLoader__.load({
         },
         onMouseLeave: () => {
           setFilterHovered(false);
-          if (!filterFocused) setHintMinHeight(0);
+          if (!filterFocused && !locateHovered && !locateFocused) setHintMinHeight(0);
         },
         onFocus: () => {
           lockHintHeight();
@@ -9376,7 +10148,7 @@ window.__ModuleLoader__.load({
         onBlur: (event) => {
           if (!event?.currentTarget?.contains?.(event.relatedTarget)) {
             setFilterFocused(false);
-            if (!filterHovered) setHintMinHeight(0);
+            if (!filterHovered && !locateHovered && !locateFocused) setHintMinHeight(0);
           }
         },
       }, [
@@ -9393,6 +10165,44 @@ window.__ModuleLoader__.load({
           h('span', { key: 'label' }, t('filter.runningShort')),
         ]),
       ]);
+      const locatePill = h('div', { key: 'sidebar-locate-group', className: 'smk-attn-locate-group' },
+        h('button', {
+          key: 'sidebar-locate',
+          type: 'button',
+          className: 'smk-attn-filter-pill smk-attn-locate-pill',
+          'data-toggle': 'sidebar-locate',
+          'aria-pressed': sidebarLocateEnabled ? 'true' : 'false',
+          title: t('filter.sidebarLocate'),
+          onMouseEnter: () => {
+            lockHintHeight();
+            setLocateHovered(true);
+          },
+          onMouseLeave: () => {
+            setLocateHovered(false);
+            if (!locateFocused && !filterHovered && !filterFocused) setHintMinHeight(0);
+          },
+          onFocus: () => {
+            lockHintHeight();
+            setLocateFocused(true);
+          },
+          onBlur: () => {
+            setLocateFocused(false);
+            if (!locateHovered && !filterHovered && !filterFocused) setHintMinHeight(0);
+          },
+          onPointerDown: (event) => {
+            if (event && typeof event.preventDefault === 'function') event.preventDefault();
+            panelRef.current?.focus?.({ preventScroll: true });
+          },
+          onClick: () => {
+            const next = !controller.sidebarLocate();
+            controller.setSidebarLocate(next);
+            if (next) setPreviewSessionId(activeItemId || null);
+          },
+        }, [
+          locateIcon('icon'),
+          h('span', { key: 'label' }, t('filter.sidebarLocateShort')),
+        ]),
+      );
 
       const renderRow = (entry, globalIndex, offsetInPage, isActivePage) => {
         const badgeKey = pickerKeyForOffset(offsetInPage);
@@ -9410,6 +10220,10 @@ window.__ModuleLoader__.load({
           className: `smk-picker-item${globalIndex === panelIndex ? ' smk-picker-item-active' : ''}`,
           onPointerDown: (event) => {
             if (event && typeof event.preventDefault === 'function') event.preventDefault();
+          },
+          onMouseEnter: (event) => handleRowPointer(entry.sessionId, event),
+          onMouseMove: (event) => {
+            if (previewSessionId !== entry.sessionId) handleRowPointer(entry.sessionId, event);
           },
           onClick: () => openRow(globalIndex),
         }, [
@@ -9497,7 +10311,7 @@ window.__ModuleLoader__.load({
               if (event && typeof event.preventDefault === 'function') event.preventDefault();
             },
             onClick: () => {
-              controller.moveMarkPickerPage(-1);
+              if (controller.moveMarkPickerPage(-1)) syncPickerPreview();
               panelRef.current?.focus?.({ preventScroll: true });
             },
           }, '‹'),
@@ -9527,7 +10341,7 @@ window.__ModuleLoader__.load({
               if (event && typeof event.preventDefault === 'function') event.preventDefault();
             },
             onClick: () => {
-              controller.moveMarkPickerPage(1);
+              if (controller.moveMarkPickerPage(1)) syncPickerPreview();
               panelRef.current?.focus?.({ preventScroll: true });
             },
           }, '›'),
@@ -9540,7 +10354,12 @@ window.__ModuleLoader__.load({
       } else if (!paged) {
         list = h(
           'div',
-          { key: 'list', className: 'smk-picker-list', role: 'listbox' },
+          {
+            key: 'list',
+            className: 'smk-picker-list',
+            role: 'listbox',
+            onMouseLeave: () => setPreviewSessionId(null),
+          },
           panelItems.map((entry, index) => renderRow(entry, index, index, true)),
         );
       } else {
@@ -9571,7 +10390,11 @@ window.__ModuleLoader__.load({
             }, h('span', { className: 'smk-picker-col-title' }, pageLabel)),
             h(
               'div',
-              { key: 'col-list', className: 'smk-picker-col-list' },
+              {
+                key: 'col-list',
+                className: 'smk-picker-col-list',
+                onMouseLeave: () => setPreviewSessionId(null),
+              },
               pageItems.map((entry, offset) => renderRow(entry, start + offset, offset, isActivePage)),
             ),
           ]));
@@ -9582,6 +10405,7 @@ window.__ModuleLoader__.load({
           role: 'listbox',
           'data-columns': String(visibleCols),
           'data-pages': String(totalPages),
+          onMouseLeave: () => setPreviewSessionId(null),
         }, columns);
       }
 
@@ -9594,9 +10418,13 @@ window.__ModuleLoader__.load({
             : t('picker.hint');
       const hintText = filterHovered
         ? formatText(t, 'filter.soloFooter', { key: modifierKey })
-        : filterFocused
-          ? formatText(t, 'filter.soloKeyFooter', { key: modifierKey })
-          : baseHint;
+        : locateHovered
+          ? t('filter.sidebarLocateFooter')
+          : filterFocused
+            ? formatText(t, 'filter.soloKeyFooter', { key: modifierKey })
+            : locateFocused
+              ? t('filter.sidebarLocateKeyFooter')
+              : baseHint;
 
       const hasVisibleChips = counts.marked > 0 || counts.pending > 0 || counts.completed > 0 || counts.running > 0;
       const summary = hasVisibleChips
@@ -9626,6 +10454,7 @@ window.__ModuleLoader__.load({
       const head = h('div', { key: 'head', className: 'smk-picker-head' }, [
         h('span', { key: 'title', className: 'smk-picker-title' }, t('picker.title')),
         filterRow,
+        locatePill,
         // Placed after the pills so a pager appearing or leaving never shifts
         // them; it takes the remaining header width.
         pagerInline ? pager : null,
@@ -10123,11 +10952,12 @@ window.__ModuleLoader__.load({
         } catch (error) {
           console.warn('[nav-history] workspace tracking unavailable:', error);
         }
+        // Basic tools own the always-on commands, including message navigation
+        // and its Page-key/repeat layers; the navigation tool only owns the
+        // history strip plus back/forward.
         disposers.push(registerBasicShortcuts(ctx, composer, fallbackT, preferences));
         disposers.push(installGated(navGate, () => installSequence([
           () => installMouseButtons(controller),
-          () => installRepeatNavigation(ctx, preferences),
-          () => installPageMessageNavigation(preferences),
           () => registerShortcuts(ctx, controller, fallbackT, preferences),
         ])));
         disposers.push(installGated(

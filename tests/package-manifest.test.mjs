@@ -52,7 +52,7 @@ test('the icon and declared screenshots are theme-safe and within host limits', 
 });
 
 test('the manifest declares the tested DSH compatibility range', () => {
-  assert.equal(manifest.engines.dsh, '>=0.2.2-rc.5 <0.3.0');
+  assert.equal(manifest.engines.dsh, '>=0.2.2-rc.5 <0.4.0-0');
   assert.equal(typeof manifest.scripts.prepublishOnly, 'string');
   assert.match(manifest.scripts.prepublishOnly, /npm test/u);
 });

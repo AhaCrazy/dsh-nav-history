@@ -167,7 +167,7 @@ const SM_CSS = `
     left: 0;
     bottom: 36px;
     z-index: 2300;
-    width: min(360px, 88vw);
+    width: min(404px, 88vw);
     max-height: min(560px, 82vh);
     display: flex;
     flex-direction: column;
@@ -247,6 +247,28 @@ const SM_CSS = `
     flex: 0 0 auto;
     border: 1.5px solid var(--dsw-alias-brand-primary);
   }
+  .smk-attn-locate-group {
+    display: inline-flex;
+    align-items: center;
+    padding-left: 8px;
+    border-left: 1px solid var(--dsw-alias-border-l1);
+  }
+  .smk-attn-locate-pill[aria-pressed='false'] {
+    border-style: dashed;
+  }
+  .smk-attn-locate-icon {
+    display: block;
+    flex: none;
+    color: inherit;
+  }
+  .smk-attn-filter-pill[aria-pressed='true'] .smk-attn-locate-icon {
+    color: var(--dsw-alias-brand-primary);
+  }
+  /* One step stronger than the native hover/selected fill, so the located row
+     reads as the locator target even when it is already the native selection. */
+  [data-row-key^="session:"][data-smk-sidebar-locate="true"] {
+    background-color: var(--dsw-alias-interactive-bg-hover-accent, var(--dsw-alias-interactive-bg-hover));
+  }
   .smk-attn-empty {
     flex: 1 1 auto;
     display: flex;
@@ -262,7 +284,7 @@ const SM_CSS = `
     align-items: center;
     justify-content: flex-start;
     flex-wrap: wrap;
-    gap: 10px;
+    gap: 8px;
     row-gap: 6px;
     min-height: 38px;
     padding: 8px 12px;

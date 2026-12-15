@@ -2,7 +2,7 @@
   "name": "dsh-nav-history",
   "version": "1.5.1",
   "type": "module",
-  "description": "Browser-style history, message navigation, model presets and session marks for DeepSeek Harness. Basic tools stay on and default to Ctrl+Up/Down for workspace session switching and Alt+I for composer focus. Edit global shortcuts on each tool’s settings page.",
+  "description": "Browser-style history, message navigation, model presets and session marks for DeepSeek Harness. Basic tools stay on and default to Ctrl+PgUp/PgDn for user messages, Ctrl+Up/Down for workspace session switching and Alt+I for composer focus. Edit global shortcuts on each tool’s settings page.",
   "keywords": [
     "dsh",
     "dsh-plugin",
@@ -25,7 +25,7 @@
   "author": "AhaCrazy",
   "icon": "./icon.svg",
   "engines": {
-    "dsh": ">=0.2.2-rc.5 <0.3.0"
+    "dsh": ">=0.2.2-rc.5 <0.4.0-0"
   },
   "repository": {
     "type": "git",
@@ -37,7 +37,7 @@
   },
   "meta": {
     "title": "Nav History",
-    "description": "基础工具集始终开启，默认用 Ctrl+↑/↓ 切换工作区会话、Alt+I 聚焦输入框。另有底栏导航历史与用户消息定位、9 个模型与思考档位槽位，以及可筛选进行中和已完成会话的关注列表。各工具页可录制、清除或恢复全局快捷键，数据保存在本机。"
+    "description": "基础工具集始终开启，默认用 Ctrl+PgUp/PgDn 跳到相邻用户消息、Ctrl+↑/↓ 切换工作区会话、Alt+I 聚焦输入框。另有底栏导航历史、9 个模型与思考档位槽位，以及可筛选进行中和已完成会话的关注列表。各工具页可录制、清除或恢复全局快捷键，数据保存在本机。"
   },
   "main": "index.js",
   "exports": {
@@ -66,6 +66,7 @@
       "platform": "web",
       "inject": [
         "@deepseek-ai/dsh-client-locale",
+        "@deepseek-ai/dsh-client-ui-session-status",
         "@deepseek-ai/dsh-client-ui-slots"
       ]
     }

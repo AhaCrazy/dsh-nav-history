@@ -27,6 +27,17 @@ const ACTIVE_ATTRIBUTE = 'aria-current';
 const SCROLLPORT_SELECTOR = '[data-conversation-scroll]';
 const TURN_ROW_SELECTOR = '[data-chat-turn]';
 const ALIGN_OFFSET = 24;
+/**
+ * DSH's TurnNavigator treats the turn crossing this line as active: 20% of the
+ * viewport, capped at 96px. A short turn can therefore be finished at the top
+ * edge while the rail already highlights the next turn.
+ */
+const READING_LINE_RATIO = 0.2;
+const READING_LINE_MAX = 96;
+/** DSH pins the active turn to the latest one this close to the transcript floor. */
+const NEAR_BOTTOM_PX = 25;
+/** Sub-pixel geometry must not hide a turn start that is a hair above the edge. */
+const START_EPSILON = 2;
 
 /**
  * Host bridge filled by apply(): `loadOlder()` asks the session service for the
@@ -141,6 +152,22 @@ function navigateViaRail(direction, doc) {
   return true;
 }
 
+/** Click the rail mark DSH already treats as the current turn (native snap-up). */
+function clickActiveMark(doc) {
+  const rail = findTurnRail(doc);
+  if (rail === null) return false;
+  const active = rail.marks.find((mark) => mark.button.getAttribute(ACTIVE_ATTRIBUTE) === 'true');
+  if (active === undefined || typeof active.button.click !== 'function') return false;
+  active.button.click();
+  return true;
+}
+
+/** Align the adjacent loaded turn start without trusting the rail's active mark. */
+function navigateAdjacentLoaded(surface, direction) {
+  const row = pickTurnRow(surface, direction);
+  return row === null ? false : scrollToTurnRow(surface, row);
+}
+
 // -------------------------------------------------------------- scroll fallback
 
 /** Turn whose row crosses the viewport's top edge. */
@@ -224,6 +251,70 @@ export function currentTurnOf(surface) {
   return turnAtAnchor(rows, anchorY);
 }
 
+/** The turn row whose range crosses the viewport's top edge. */
+export function currentTurnRow(surface) {
+  const turn = currentTurnOf(surface);
+  if (turn === null) return null;
+  return surface.rows.find((item) => item.turn === turn) ?? null;
+}
+
+/**
+ * The turn the native rail treats as active. Reproduces the chat client's
+ * reading line so a short top turn can be distinguished from the rail's mark.
+ */
+export function readingTurnOf(surface) {
+  if (surface === null || surface === undefined || !Array.isArray(surface.rows) || surface.rows.length === 0) {
+    return null;
+  }
+  const portRect = rectOf(surface.scrollport);
+  if (portRect === null) return null;
+  const height = typeof surface.scrollport.clientHeight === 'number'
+    ? surface.scrollport.clientHeight
+    : portRect.height;
+  const line = portRect.top + Math.min(READING_LINE_MAX, height * READING_LINE_RATIO);
+  let reading = surface.rows[0].turn;
+  for (const item of surface.rows) {
+    const rect = rectOf(item.row);
+    if (rect === null) continue;
+    if (rect.top > line) break;
+    reading = item.turn;
+  }
+  return reading;
+}
+
+/** Whether the scrollport is close enough to the floor for DSH to pin the latest turn. */
+function nearBottom(surface, portRect) {
+  const scrollport = surface.scrollport;
+  const scrollTop = typeof scrollport.scrollTop === 'number' ? scrollport.scrollTop : 0;
+  const height = typeof scrollport.clientHeight === 'number' ? scrollport.clientHeight : portRect.height;
+  const scrollHeight = typeof scrollport.scrollHeight === 'number' ? scrollport.scrollHeight : null;
+  if (scrollHeight === null || !Number.isFinite(scrollHeight) || !Number.isFinite(height)) return false;
+  return Math.abs(Math.max(0, scrollHeight - height) - scrollTop) <= NEAR_BOTTOM_PX;
+}
+
+/**
+ * The turn DSH highlights in its rail: the latest turn while following the
+ * tail, otherwise the turn on its reading line. Navigation must not assume the
+ * highlighted mark is the turn at the top edge.
+ */
+export function activeTurnOf(surface) {
+  const reading = readingTurnOf(surface);
+  if (reading === null) return null;
+  const portRect = rectOf(surface.scrollport);
+  if (portRect === null) return reading;
+  if (nearBottom(surface, portRect)) return surface.rows[surface.rows.length - 1].turn;
+  return reading;
+}
+
+/** Whether the turn's start has already scrolled above the viewport's top edge. */
+export function turnStartAboveTop(surface, row = currentTurnRow(surface)) {
+  if (surface === null || surface === undefined || row === null || row === undefined) return false;
+  const portRect = rectOf(surface.scrollport);
+  const rowRect = rectOf(row.row);
+  if (portRect === null || rowRect === null) return false;
+  return rowRect.top < portRect.top - START_EPSILON;
+}
+
 /** The row to land on for one direction, or null when the transcript has no such turn. */
 export function pickTurnRow(surface, direction) {
   if (surface === null || surface === undefined || !Array.isArray(surface.rows) || surface.rows.length === 0) {
@@ -236,14 +327,21 @@ export function pickTurnRow(surface, direction) {
   return surface.rows.find((item) => item.turn === target) ?? null;
 }
 
-/** Align one turn row below the scrollport's top edge. */
-export function scrollToTurnRow(surface, target) {
-  if (surface === null || surface === undefined || target === null || target === undefined) return false;
+/** Scroll offset that aligns one turn row below the scrollport's top edge. */
+export function turnStartScrollTop(surface, target) {
+  if (surface === null || surface === undefined || target === null || target === undefined) return null;
   const port = surface.scrollport;
   const portRect = rectOf(port);
   const rowRect = rectOf(target.row);
-  if (portRect === null || rowRect === null) return false;
-  const top = Math.max(0, port.scrollTop + rowRect.top - portRect.top - ALIGN_OFFSET);
+  if (portRect === null || rowRect === null || typeof port.scrollTop !== 'number') return null;
+  return Math.max(0, port.scrollTop + rowRect.top - portRect.top - ALIGN_OFFSET);
+}
+
+/** Align one turn row below the scrollport's top edge. */
+export function scrollToTurnRow(surface, target) {
+  const top = turnStartScrollTop(surface, target);
+  if (top === null) return false;
+  const port = surface.scrollport;
   try {
     if (typeof port.scrollTo === 'function') port.scrollTo({ top, behavior: 'smooth' });
     else port.scrollTop = top;
@@ -333,6 +431,8 @@ export function messageNavState(doc = typeof document === 'undefined' ? null : d
     loadOlder: loadOlder === null ? null : loadOlder.disabled === true ? 'disabled' : 'enabled',
     scrollTop: surface === null ? null : surface.scrollport.scrollTop,
     turns: surface === null ? [] : surface.rows.map((item) => item.turn),
+    atTurn: surface === null ? null : currentTurnOf(surface),
+    readingTurn: surface === null ? null : readingTurnOf(surface),
   };
 }
 
@@ -443,12 +543,39 @@ function navigateViaScroll(direction, doc) {
 }
 
 /**
- * Shortcut action: move to the previous/next user message. Prefers the native
- * turn-navigator path; falls back to transcript scrolling when the rail is
- * hidden by a narrow layout (for example with a sidebar open).
+ * Shortcut action: move to the previous/next user message. The viewport's top
+ * edge defines the starting point: Up first reveals the start of the turn
+ * already in progress, then steps to earlier turn starts. The native rail is
+ * preferred for the step itself, but its active mark is only trusted when it
+ * belongs to the same turn; otherwise transcript rows are aligned directly
+ * (also the fallback when the rail is hidden in narrow layouts).
  */
 export function navigateUserMessage(direction, doc) {
   const step = direction === 'up' ? 'up' : 'down';
+  const surface = findChatSurface(doc);
+  if (surface !== null) {
+    const currentRow = currentTurnRow(surface);
+    if (currentRow !== null) {
+      const active = activeTurnOf(surface);
+      if (step === 'up' && turnStartAboveTop(surface, currentRow)) {
+        // Reveal the start of the turn the viewport is already inside before
+        // stepping to the previous one. The native mark is only safe when DSH
+        // agrees that this turn is active; otherwise align the row ourselves.
+        // Near the transcript top the start cannot be aligned any higher, so
+        // treat that boundary as already reached and step/load normally.
+        const startTop = turnStartScrollTop(surface, currentRow);
+        const currentTop = surface.scrollport.scrollTop;
+        if (startTop !== null && startTop < currentTop - 0.5) {
+          if (active === currentRow.turn && clickActiveMark(doc)) return true;
+          if (scrollToTurnRow(surface, currentRow)) return true;
+        }
+      } else if (active !== currentRow.turn) {
+        // The highlighted mark is another turn, so its neighbouring mark would
+        // skip or repeat the boundary we want; step through the transcript.
+        if (navigateAdjacentLoaded(surface, step)) return true;
+      }
+    }
+  }
   if (navigateViaRail(step, doc)) return true;
   const handled = navigateViaScroll(step, doc);
   if (!handled) {

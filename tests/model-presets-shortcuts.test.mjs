@@ -285,14 +285,23 @@ function basicHarness(runtime, platform) {
   return { opened, focuses, overrides, shortcuts, preferences, dispose() { dispose(); preferences.dispose(); } };
 }
 
-test('basic defaults select the exact keys on all six profiles and keep the original session command ids', (t) => {
+test('basic defaults select the exact keys on all six profiles and keep the original command ids', (t) => {
   makeKeyboard(t);
   assert.equal(COMMAND_IDS.prevSession, 'nav-history.session.prev');
   assert.equal(COMMAND_IDS.nextSession, 'nav-history.session.next');
+  // The message commands moved here but keep the ids their stored bindings use.
+  assert.equal(COMMAND_IDS.prevMessage, 'nav-history.history.prev-message');
+  assert.equal(COMMAND_IDS.nextMessage, 'nav-history.history.next-message');
   for (const runtime of ['desktop', 'web']) {
     for (const platform of ['windows', 'macos', 'linux']) {
       const h = basicHarness(runtime, platform);
-      assert.deepEqual(h.shortcuts.ids(), [COMMAND_IDS.prevSession, COMMAND_IDS.nextSession, COMMAND_IDS.focusInput]);
+      assert.deepEqual(h.shortcuts.ids(), [
+        COMMAND_IDS.prevMessage,
+        COMMAND_IDS.nextMessage,
+        COMMAND_IDS.prevSession,
+        COMMAND_IDS.nextSession,
+        COMMAND_IDS.focusInput,
+      ]);
       for (const [id, binding] of [
         [COMMAND_IDS.prevSession, { code: 'ArrowUp', modifiers: ['control'] }],
         [COMMAND_IDS.nextSession, { code: 'ArrowDown', modifiers: ['control'] }],

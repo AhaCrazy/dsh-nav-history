@@ -24,7 +24,7 @@ import {
   resolveSessionLabel,
 } from './utils.js';
 import { loadHistory, loadSettings, saveHistory, saveSettings } from './storage.js';
-import { installMouseButtons, installPageMessageNavigation, installRepeatNavigation, registerShortcuts } from './shortcuts.js';
+import { installMouseButtons, registerShortcuts } from './shortcuts.js';
 import { createBasicSettings, createNavBar, createNavHistorySettings } from './view.js';
 import { createShortcutPreferences } from './toolset/shortcut-preferences.js';
 import { createComposerFocus } from './basic/composer-focus.js';
@@ -493,11 +493,12 @@ export function createClientModule(React) {
       } catch (error) {
         console.warn('[nav-history] workspace tracking unavailable:', error);
       }
+      // Basic tools own the always-on commands, including message navigation
+      // and its Page-key/repeat layers; the navigation tool only owns the
+      // history strip plus back/forward.
       disposers.push(registerBasicShortcuts(ctx, composer, fallbackT, preferences));
       disposers.push(installGated(navGate, () => installSequence([
         () => installMouseButtons(controller),
-        () => installRepeatNavigation(ctx, preferences),
-        () => installPageMessageNavigation(preferences),
         () => registerShortcuts(ctx, controller, fallbackT, preferences),
       ])));
       disposers.push(installGated(

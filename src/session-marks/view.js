@@ -22,12 +22,105 @@ function isSoloFilterClick(event, isMac) {
     : Boolean(event.ctrlKey && !event.metaKey);
 }
 
-const SMK_SINGLE_WIDTH = 360;
+const SMK_SINGLE_WIDTH = 404;
 const SMK_COL_WIDTH = 296;
 const SMK_COL_MIN_WIDTH = 264;
 const SMK_COL_GAP = 8;
 const SMK_PANEL_PAD = 16;
 const SMK_MAX_TILED_COLS = 4;
+const SMK_SIDEBAR_LOCATE_ATTR = 'data-smk-sidebar-locate';
+/** Grace period so the pointer can travel from the attention panel to the sidebar. */
+const SMK_LOCATE_RESTORE_MS = 180;
+
+/** Find a rendered Workspace-browser row by its full `data-row-key` value. */
+function findSidebarRow(doc, key, scanPrefix) {
+  if (!doc || typeof key !== 'string' || key === '') return null;
+  if (typeof doc.querySelector === 'function') {
+    const escaped = typeof CSS !== 'undefined' && typeof CSS.escape === 'function'
+      ? CSS.escape(key)
+      : key.replace(/["\\]/gu, '\\$&');
+    try {
+      const direct = doc.querySelector(`[data-row-key="${escaped}"]`);
+      if (direct) return direct;
+    } catch (error) {
+      /* fall through to attribute scan */
+    }
+  }
+  if (typeof doc.querySelectorAll !== 'function') return null;
+  try {
+    const rows = doc.querySelectorAll(scanPrefix);
+    for (const row of rows) {
+      if (row && typeof row.getAttribute === 'function' && row.getAttribute('data-row-key') === key) {
+        return row;
+      }
+    }
+  } catch (error) {
+    return null;
+  }
+  return null;
+}
+
+/** Locate a rendered session row in DSH's left workspace sidebar by session id. */
+function findSidebarSessionRow(doc, sessionId) {
+  if (typeof sessionId !== 'string' || sessionId === '') return null;
+  return findSidebarRow(doc, `session:${sessionId}`, '[data-row-key^="session:"]');
+}
+
+/** Locate the workspace group header that owns a session's rows. */
+function findSidebarWorkspaceHeader(doc, workspaceId) {
+  if (typeof workspaceId !== 'string' || workspaceId === '') return null;
+  return findSidebarRow(doc, `workspace:${workspaceId}`, '[data-row-key^="workspace:"]');
+}
+
+/** The scrolling sidebar viewport, when the host exposes it. */
+function findSidebarScrollport(doc) {
+  if (!doc) return null;
+  if (typeof doc.querySelector === 'function') {
+    try {
+      const direct = doc.querySelector('[data-sidebar-scrollport]');
+      if (direct) return direct;
+    } catch (error) {
+      /* fall through to the attribute scan */
+    }
+  }
+  if (typeof doc.querySelectorAll !== 'function') return null;
+  try {
+    return doc.querySelectorAll('[data-sidebar-scrollport]')[0] ?? null;
+  } catch (error) {
+    return null;
+  }
+}
+
+/** Reveal a sidebar row only when outside the clear viewport (above the 24px bottom fade). */
+function revealSidebarRow(row) {
+  if (!row || typeof row.scrollIntoView !== 'function') return;
+  const scrollport = typeof row.closest === 'function' ? row.closest('[data-sidebar-scrollport]') : null;
+  if (scrollport && typeof scrollport.getBoundingClientRect === 'function' && typeof row.getBoundingClientRect === 'function') {
+    const portRect = scrollport.getBoundingClientRect();
+    const rowRect = row.getBoundingClientRect();
+    if (portRect.height > 0 && rowRect.height > 0
+        && rowRect.top >= portRect.top + 4 && rowRect.bottom <= portRect.bottom - 24) {
+      return;
+    }
+    row.scrollIntoView({ block: 'center', inline: 'nearest' });
+    return;
+  }
+  row.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+}
+
+/** Remove the temporary sidebar-locate marker from one row and any strays. */
+function clearSidebarLocate(doc, row) {
+  try {
+    row?.removeAttribute?.(SMK_SIDEBAR_LOCATE_ATTR);
+    if (doc && typeof doc.querySelectorAll === 'function') {
+      for (const stray of doc.querySelectorAll(`[${SMK_SIDEBAR_LOCATE_ATTR}]`)) {
+        stray?.removeAttribute?.(SMK_SIDEBAR_LOCATE_ATTR);
+      }
+    }
+  } catch (error) {
+    /* ignore */
+  }
+}
 
 function smkPendingLabels(t, kind) {
   if (kind === 'approval') {
@@ -236,6 +329,25 @@ function createSessionAttentionHud(React, controller, t, preferences, shortcuts)
     strokeWidth: 1.35,
     strokeLinejoin: 'round',
   }));
+  const locateIcon = (key) => h('svg', {
+    key,
+    className: 'smk-attn-locate-icon',
+    viewBox: '0 0 16 16',
+    width: 11,
+    height: 11,
+    fill: 'none',
+    'aria-hidden': 'true',
+  }, [
+    h('circle', { key: 'ring', cx: 8, cy: 8, r: 4.5, stroke: 'currentColor', strokeWidth: 1.5 }),
+    h('circle', { key: 'dot', cx: 8, cy: 8, r: 1.5, fill: 'currentColor' }),
+    h('path', {
+      key: 'ticks',
+      d: 'M8 1.5v2M8 12.5v2M1.5 8h2M12.5 8h2',
+      stroke: 'currentColor',
+      strokeWidth: 1.5,
+      strokeLinecap: 'round',
+    }),
+  ]);
 
   return function SessionAttentionHud() {
     const [, bump] = React.useState(0);
@@ -244,6 +356,9 @@ function createSessionAttentionHud(React, controller, t, preferences, shortcuts)
     const [hintMinHeight, setHintMinHeight] = React.useState(0);
     const [filterHovered, setFilterHovered] = React.useState(false);
     const [filterFocused, setFilterFocused] = React.useState(false);
+    const [locateHovered, setLocateHovered] = React.useState(false);
+    const [locateFocused, setLocateFocused] = React.useState(false);
+    const [previewSessionId, setPreviewSessionId] = React.useState(null);
     const [viewportSize, setViewportSize] = React.useState(() => {
       const win = typeof window !== 'undefined' ? window : null;
       const width = win && typeof win.innerWidth === 'number' && win.innerWidth > 0 ? win.innerWidth : 1280;
@@ -254,6 +369,15 @@ function createSessionAttentionHud(React, controller, t, preferences, shortcuts)
     const panelRef = React.useRef(null);
     const hintRef = React.useRef(null);
     const toggleRef = React.useRef(null);
+    const locatedRowRef = React.useRef(null);
+    const lastLocatedIdRef = React.useRef(null);
+    const locateRestoreRef = React.useRef(null);
+    const locatePreviewRef = React.useRef(null);
+    const locateFinishTimerRef = React.useRef(null);
+    const locatePointerInSidebarRef = React.useRef(false);
+    const locateCommitRef = React.useRef(false);
+    const lastPointerPosRef = React.useRef({ x: null, y: null });
+    const pointerSuppressedRef = React.useRef(false);
     const previousFocus = React.useRef(null);
     const restoreOnClose = React.useRef(true);
     const keyboardMoveRef = React.useRef(false);
@@ -263,7 +387,9 @@ function createSessionAttentionHud(React, controller, t, preferences, shortcuts)
     const picker = controller.getMarkPicker();
     const open = picker !== null;
     const panelItems = picker?.items ?? [];
+    const panelItemIds = panelItems.map((entry) => entry.sessionId).join('\u0000');
     const panelIndex = picker?.index ?? 0;
+    const activeItemId = panelItems[panelIndex]?.sessionId ?? '';
     const totalPages = picker?.pageCount ?? 0;
     const activePage = picker?.page ?? 0;
     const anchor = controller.anchor();
@@ -294,19 +420,244 @@ function createSessionAttentionHud(React, controller, t, preferences, shortcuts)
     }, [open]);
 
     useLayoutEffect(() => {
-      if (!open || !keyboardMoveRef.current) return;
-      keyboardMoveRef.current = false;
+      if (!open) return;
       const option = panelRef.current?.querySelector?.(`[role="option"][data-item-index="${panelIndex}"]`);
-      option?.focus?.({ preventScroll: true });
+      if (keyboardMoveRef.current) {
+        keyboardMoveRef.current = false;
+        option?.focus?.({ preventScroll: true });
+      }
       option?.scrollIntoView?.({ block: 'nearest' });
-    }, [open, panelIndex]);
+    }, [open, panelIndex, activeItemId]);
+
+    const sidebarLocateEnabled = controller.sidebarLocate();
+    const visiblePreviewId = open && sidebarLocateEnabled && previewSessionId
+      && panelItems.some((entry) => entry.sessionId === previewSessionId)
+      ? previewSessionId
+      : null;
+
+    /**
+     * Remember where the workspace browser was before hover changed it. The
+     * first preview of one hover sequence owns the snapshot; moving between
+     * preview rows must not overwrite the position to restore afterwards.
+     */
+    const clearLocateFinishTimer = () => {
+      if (locateFinishTimerRef.current !== null) {
+        clearTimeout(locateFinishTimerRef.current);
+        locateFinishTimerRef.current = null;
+      }
+    };
+
+    const beginLocateRestore = (dom) => {
+      if (locateRestoreRef.current) {
+        // Reopening inside the grace keeps the pre-close baseline, but a commit
+        // from the previous open must not leak into this sequence.
+        locateCommitRef.current = false;
+        return locateRestoreRef.current;
+      }
+      const currentRow = findSidebarSessionRow(dom, controller.currentSessionId());
+      let scrollport = null;
+      if (currentRow && typeof currentRow.closest === 'function') {
+        scrollport = currentRow.closest('[data-sidebar-scrollport]');
+      }
+      if (!scrollport) scrollport = findSidebarScrollport(dom);
+      const restore = {
+        scrollport,
+        scrollTop: scrollport && typeof scrollport.scrollTop === 'number' ? scrollport.scrollTop : 0,
+        scrollLeft: scrollport && typeof scrollport.scrollLeft === 'number' ? scrollport.scrollLeft : 0,
+        baselineSessionId: controller.currentSessionId(),
+        expanded: [],
+      };
+      locateRestoreRef.current = restore;
+      locateCommitRef.current = false;
+      clearLocateFinishTimer();
+      return restore;
+    };
+
+    /**
+     * Finish a hover preview after a short grace period. The grace lets the
+     * pointer move from the attention panel into the sidebar (or back into the
+     * list) without the spotlight collapsing under it.
+     */
+    const scheduleLocateRestore = () => {
+      clearLocateFinishTimer();
+      if (!locateRestoreRef.current || locatePreviewRef.current !== null || locatePointerInSidebarRef.current) return;
+      locateFinishTimerRef.current = setTimeout(() => {
+        locateFinishTimerRef.current = null;
+        if (locatePreviewRef.current !== null || locatePointerInSidebarRef.current) return;
+        finishLocateRestore();
+      }, SMK_LOCATE_RESTORE_MS);
+    };
+
+    /** Expand a folded workspace so its hovered session can be highlighted. */
+    const expandWorkspaceFor = (dom, sessionId) => {
+      const workspaceId = controller.workspaceIdOf(sessionId);
+      if (!workspaceId) return false;
+      const header = findSidebarWorkspaceHeader(dom, workspaceId);
+      if (!header || typeof header.getAttribute !== 'function') return false;
+      if (header.getAttribute('aria-expanded') !== 'false') return false;
+      const restore = beginLocateRestore(dom);
+      if (restore.expanded.some((item) => item.workspaceId === workspaceId)) return false;
+      if (typeof header.click !== 'function') return false;
+      restore.expanded.push({ header, workspaceId });
+      try {
+        header.click();
+        return true;
+      } catch (error) {
+        restore.expanded.pop();
+        return false;
+      }
+    };
+
+    /**
+     * Hover previews never select a session. If the user actually opened one of
+     * the previewed sessions (or another session), keep the workspace where it
+     * is; otherwise fold the groups this hover expanded and restore the scroll
+     * offset recorded before the first preview.
+     */
+    const finishLocateRestore = () => {
+      clearLocateFinishTimer();
+      if (locatePreviewRef.current !== null || locatePointerInSidebarRef.current) return;
+      const restore = locateRestoreRef.current;
+      locateRestoreRef.current = null;
+      if (!restore) return;
+      const dom = panelRef.current?.ownerDocument ?? (typeof document !== 'undefined' ? document : null);
+      clearSidebarLocate(dom, locatedRowRef.current);
+      locatedRowRef.current = null;
+      lastLocatedIdRef.current = null;
+      const committed = locateCommitRef.current
+        || (restore.baselineSessionId !== null && controller.currentSessionId() !== restore.baselineSessionId);
+      locateCommitRef.current = false;
+      if (committed) return;
+      for (const item of [...restore.expanded].reverse()) {
+        let header = item.header;
+        if (!header || header.isConnected === false) {
+          header = findSidebarWorkspaceHeader(dom, item.workspaceId);
+        }
+        if (!header || header.isConnected === false) continue;
+        if (header.getAttribute?.('aria-expanded') !== 'true') continue;
+        try {
+          header.click?.();
+        } catch (error) {
+          /* ignore */
+        }
+      }
+      let port = restore.scrollport;
+      if (!port || port.isConnected === false) port = findSidebarScrollport(dom);
+      const applyScroll = () => {
+        if (locateRestoreRef.current !== null) return;
+        let currentPort = port;
+        if (!currentPort || currentPort.isConnected === false) {
+          currentPort = findSidebarScrollport(dom);
+        }
+        if (!currentPort || currentPort.isConnected === false) return;
+        const style = currentPort.style;
+        const previousBehavior = style ? style.scrollBehavior : '';
+        if (style) style.scrollBehavior = 'auto';
+        try {
+          currentPort.scrollTop = restore.scrollTop;
+          currentPort.scrollLeft = restore.scrollLeft;
+        } catch (error) {
+          /* ignore */
+        } finally {
+          if (style) style.scrollBehavior = previousBehavior;
+        }
+      };
+      if (typeof requestAnimationFrame === 'function') {
+        requestAnimationFrame(applyScroll);
+      } else {
+        setTimeout(applyScroll, 0);
+      }
+    };
+
+    useLayoutEffect(() => {
+      locatePreviewRef.current = visiblePreviewId;
+      if (!visiblePreviewId) return undefined;
+      clearLocateFinishTimer();
+      const dom = panelRef.current?.ownerDocument ?? (typeof document !== 'undefined' ? document : null);
+      beginLocateRestore(dom);
+      return () => {
+        locatePreviewRef.current = null;
+        scheduleLocateRestore();
+      };
+    }, [visiblePreviewId]);
+
+    useLayoutEffect(() => {
+      const dom = panelRef.current?.ownerDocument ?? (typeof document !== 'undefined' ? document : null);
+      const clearLocated = () => {
+        clearSidebarLocate(dom, locatedRowRef.current);
+        locatedRowRef.current = null;
+      };
+      if (!visiblePreviewId) {
+        if (!open || !sidebarLocateEnabled) {
+          clearLocated();
+          lastLocatedIdRef.current = null;
+        }
+        return undefined;
+      }
+      if (lastLocatedIdRef.current !== null && lastLocatedIdRef.current !== visiblePreviewId) {
+        clearLocated();
+      }
+      const apply = (attempt = 0) => {
+        if (locatePreviewRef.current !== visiblePreviewId) return;
+        const row = findSidebarSessionRow(dom, visiblePreviewId);
+        if (!row) {
+          // The workspace may be folded; open it and give the browser a few
+          // short attempts to flush the new rows. The preview id ref keeps a
+          // retry alive when an unrelated HUD render re-runs this effect.
+          expandWorkspaceFor(dom, visiblePreviewId);
+          if (attempt < 3) {
+            setTimeout(() => apply(attempt + 1), attempt === 0 ? 0 : 50);
+            return;
+          }
+          // Leave the group tracked; the preview's finish will fold it. The
+          // row may simply be outside the host's current sidebar search.
+          lastLocatedIdRef.current = null;
+          return;
+        }
+        const previous = locatedRowRef.current;
+        const stale = Boolean(previous && (previous !== row || previous.isConnected === false));
+        if (stale) clearLocated();
+        if (locatedRowRef.current !== row || row.getAttribute?.(SMK_SIDEBAR_LOCATE_ATTR) !== 'true') {
+          try {
+            row.setAttribute?.(SMK_SIDEBAR_LOCATE_ATTR, 'true');
+          } catch (error) {
+            /* ignore */
+          }
+          locatedRowRef.current = row;
+        }
+        if (lastLocatedIdRef.current !== visiblePreviewId) {
+          lastLocatedIdRef.current = visiblePreviewId;
+          try {
+            revealSidebarRow(row);
+          } catch (error) {
+            /* ignore */
+          }
+        }
+      };
+      apply(0);
+      return undefined;
+    }, [visiblePreviewId, panelItemIds, open, sidebarLocateEnabled]);
+
+    React.useEffect(() => () => {
+      const dom = panelRef.current?.ownerDocument ?? (typeof document !== 'undefined' ? document : null);
+      clearLocateFinishTimer();
+      locatePreviewRef.current = null;
+      locatePointerInSidebarRef.current = false;
+      if (locateRestoreRef.current) finishLocateRestore();
+      clearSidebarLocate(dom, locatedRowRef.current);
+      locatedRowRef.current = null;
+      lastLocatedIdRef.current = null;
+    }, []);
 
     const openRow = (index) => {
       const current = controller.getMarkPicker();
       const row = index ?? current?.index;
       if (!current?.items[row]) return false;
       restoreOnClose.current = false;
-      return controller.confirmMarkPicker(row);
+      locateCommitRef.current = true;
+      const opened = controller.confirmMarkPicker(row);
+      if (!opened) locateCommitRef.current = false;
+      return opened;
     };
 
     const openNumber = (key) => {
@@ -318,19 +669,65 @@ function createSessionAttentionHud(React, controller, t, preferences, shortcuts)
       const target = start + offset;
       if (target >= end) return false;
       restoreOnClose.current = false;
-      return controller.confirmMarkPicker(target);
+      locateCommitRef.current = true;
+      const opened = controller.confirmMarkPicker(target);
+      if (!opened) locateCommitRef.current = false;
+      return opened;
     };
 
-    React.useEffect(() => {
+    const syncPickerPreview = () => {
+      pointerSuppressedRef.current = true;
+      const next = controller.getMarkPicker();
+      setPreviewSessionId(next?.items?.[next.index]?.sessionId ?? null);
+    };
+
+    const handleRowPointer = (sessionId, event) => {
+      const hasCoords = typeof event?.clientX === 'number' && typeof event?.clientY === 'number';
+      if (hasCoords) {
+        const prev = lastPointerPosRef.current;
+        if (pointerSuppressedRef.current && prev.x === event.clientX && prev.y === event.clientY) return;
+        lastPointerPosRef.current = { x: event.clientX, y: event.clientY };
+      }
+      pointerSuppressedRef.current = false;
+      setPreviewSessionId(sessionId);
+    };
+
+    useLayoutEffect(() => {
       if (!open) {
         setHintMinHeight(0);
         setFilterHovered(false);
         setFilterFocused(false);
+        setLocateHovered(false);
+        setLocateFocused(false);
+        setPreviewSessionId(null);
+        pointerSuppressedRef.current = false;
+        locatePointerInSidebarRef.current = false;
+        locatePreviewRef.current = null;
+        clearLocateFinishTimer();
+        const dom = panelRef.current?.ownerDocument ?? (typeof document !== 'undefined' ? document : null);
+        clearSidebarLocate(dom, locatedRowRef.current);
+        locatedRowRef.current = null;
+        lastLocatedIdRef.current = null;
+        if (locateCommitRef.current) {
+          // A committed open keeps the expanded group and current viewport.
+          locateRestoreRef.current = null;
+        } else if (locateRestoreRef.current) {
+          // Keep the grace on close: a sidebar button/menu click also closes
+          // the panel, and folding the row before its click lands loses it.
+          scheduleLocateRestore();
+        }
+        locateCommitRef.current = false;
+        return;
       }
+      // Seed the sidebar preview before paint so the opening frame already
+      // locates the initial highlighted row, exactly like a later hover does.
+      const initial = controller.getMarkPicker();
+      setPreviewSessionId(initial?.items?.[initial.index]?.sessionId ?? null);
     }, [open]);
 
     const selectPage = (pageIndex) => {
       if (!controller.selectMarkPickerPage(pageIndex)) return;
+      syncPickerPreview();
       panelRef.current?.focus?.({ preventScroll: true });
     };
 
@@ -456,7 +853,49 @@ function createSessionAttentionHud(React, controller, t, preferences, shortcuts)
     React.useEffect(() => {
       if (!open) return undefined;
       const dom = typeof document !== 'undefined' ? document : null;
+      if (dom === null || !dom.documentElement || typeof dom.addEventListener !== 'function') return undefined;
+      const inSidebar = (target) => Boolean(target && typeof target.closest === 'function'
+        && target.closest('[data-sidebar-scrollport]'));
+      const onPointerOver = (event) => {
+        if (!inSidebar(event.target)) return;
+        locatePointerInSidebarRef.current = true;
+        clearLocateFinishTimer();
+      };
+      const onPointerOut = (event) => {
+        if (!inSidebar(event.target) || inSidebar(event.relatedTarget)) return;
+        locatePointerInSidebarRef.current = false;
+        scheduleLocateRestore();
+      };
+      const onPointerDown = (event) => {
+        const target = event.target;
+        if (!inSidebar(target)) return;
+        if (typeof target.closest === 'function' && target.closest('button, [role="button"], [aria-haspopup]')) return;
+        const row = typeof target.closest === 'function' ? target.closest('[data-row-key^="session:"]') : null;
+        if (!row) return;
+        locateCommitRef.current = true;
+        clearLocateFinishTimer();
+      };
+      dom.addEventListener('pointerover', onPointerOver, true);
+      dom.addEventListener('pointerout', onPointerOut, true);
+      dom.addEventListener('pointerdown', onPointerDown, true);
+      return () => {
+        dom.removeEventListener('pointerover', onPointerOver, true);
+        dom.removeEventListener('pointerout', onPointerOut, true);
+        dom.removeEventListener('pointerdown', onPointerDown, true);
+        if (locatePointerInSidebarRef.current) {
+          locatePointerInSidebarRef.current = false;
+          scheduleLocateRestore();
+        }
+      };
+    }, [open]);
+
+    React.useEffect(() => {
+      if (!open) return undefined;
+      const dom = typeof document !== 'undefined' ? document : null;
       if (dom === null || typeof dom.addEventListener !== 'function') return undefined;
+      const syncKeyboardPreview = () => {
+        syncPickerPreview();
+      };
       const onKeyDown = (event) => {
         const key = fixedPageKey(event);
         const panel = panelRef.current;
@@ -469,6 +908,7 @@ function createSessionAttentionHud(React, controller, t, preferences, shortcuts)
               keyboardMoveRef.current = false;
               return;
             }
+            syncKeyboardPreview();
             break;
           }
           case 'ArrowLeft':
@@ -478,6 +918,7 @@ function createSessionAttentionHud(React, controller, t, preferences, shortcuts)
               keyboardMoveRef.current = false;
               return;
             }
+            syncKeyboardPreview();
             break;
           }
           case 'ArrowRight':
@@ -487,6 +928,7 @@ function createSessionAttentionHud(React, controller, t, preferences, shortcuts)
               keyboardMoveRef.current = false;
               return;
             }
+            syncKeyboardPreview();
             break;
           }
           case 'Enter': {
@@ -500,6 +942,7 @@ function createSessionAttentionHud(React, controller, t, preferences, shortcuts)
             break;
           case 's':
             if (!controller.toggleMarkPickerItem()) return;
+            syncKeyboardPreview();
             // Unmarking may remove the focused row while the dialog stays open.
             panel?.focus({ preventScroll: true });
             break;
@@ -510,6 +953,7 @@ function createSessionAttentionHud(React, controller, t, preferences, shortcuts)
                 keyboardMoveRef.current = false;
                 return;
               }
+              syncKeyboardPreview();
               break;
             }
             if (!openNumber(key)) return;
@@ -533,8 +977,9 @@ function createSessionAttentionHud(React, controller, t, preferences, shortcuts)
     const isMac = shortcuts?.platform === 'macos';
     const modifierKey = isMac ? '⌘' : 'Ctrl';
     const soloHint = formatText(t, 'filter.soloHint', { key: modifierKey });
+    const anyTipActive = filterHovered || filterFocused || locateHovered || locateFocused;
     const lockHintHeight = () => {
-      if (filterHovered || filterFocused) return;
+      if (anyTipActive) return;
       const height = smkNaturalHeight(hintRef.current);
       if (height > 0) setHintMinHeight(Math.ceil(height));
     };
@@ -545,11 +990,13 @@ function createSessionAttentionHud(React, controller, t, preferences, shortcuts)
       if (solo && isAlreadySolo(filter)) return;
       if (solo) {
         controller.soloFilter(filter);
+        syncPickerPreview();
         return;
       }
       if (filter === 'marked') controller.setIncludeMarked(!controller.includeMarked());
       else if (filter === 'completed') controller.setIncludeCompleted(!controller.includeCompleted());
       else controller.setIncludeRunning(!controller.includeRunning());
+      syncPickerPreview();
     };
     const filterPillProps = (filter, titleKey, pressed) => ({
       key: filter,
@@ -581,7 +1028,7 @@ function createSessionAttentionHud(React, controller, t, preferences, shortcuts)
       },
       onMouseLeave: () => {
         setFilterHovered(false);
-        if (!filterFocused) setHintMinHeight(0);
+        if (!filterFocused && !locateHovered && !locateFocused) setHintMinHeight(0);
       },
       onFocus: () => {
         lockHintHeight();
@@ -590,7 +1037,7 @@ function createSessionAttentionHud(React, controller, t, preferences, shortcuts)
       onBlur: (event) => {
         if (!event?.currentTarget?.contains?.(event.relatedTarget)) {
           setFilterFocused(false);
-          if (!filterHovered) setHintMinHeight(0);
+          if (!filterHovered && !locateHovered && !locateFocused) setHintMinHeight(0);
         }
       },
     }, [
@@ -607,6 +1054,44 @@ function createSessionAttentionHud(React, controller, t, preferences, shortcuts)
         h('span', { key: 'label' }, t('filter.runningShort')),
       ]),
     ]);
+    const locatePill = h('div', { key: 'sidebar-locate-group', className: 'smk-attn-locate-group' },
+      h('button', {
+        key: 'sidebar-locate',
+        type: 'button',
+        className: 'smk-attn-filter-pill smk-attn-locate-pill',
+        'data-toggle': 'sidebar-locate',
+        'aria-pressed': sidebarLocateEnabled ? 'true' : 'false',
+        title: t('filter.sidebarLocate'),
+        onMouseEnter: () => {
+          lockHintHeight();
+          setLocateHovered(true);
+        },
+        onMouseLeave: () => {
+          setLocateHovered(false);
+          if (!locateFocused && !filterHovered && !filterFocused) setHintMinHeight(0);
+        },
+        onFocus: () => {
+          lockHintHeight();
+          setLocateFocused(true);
+        },
+        onBlur: () => {
+          setLocateFocused(false);
+          if (!locateHovered && !filterHovered && !filterFocused) setHintMinHeight(0);
+        },
+        onPointerDown: (event) => {
+          if (event && typeof event.preventDefault === 'function') event.preventDefault();
+          panelRef.current?.focus?.({ preventScroll: true });
+        },
+        onClick: () => {
+          const next = !controller.sidebarLocate();
+          controller.setSidebarLocate(next);
+          if (next) setPreviewSessionId(activeItemId || null);
+        },
+      }, [
+        locateIcon('icon'),
+        h('span', { key: 'label' }, t('filter.sidebarLocateShort')),
+      ]),
+    );
 
     const renderRow = (entry, globalIndex, offsetInPage, isActivePage) => {
       const badgeKey = pickerKeyForOffset(offsetInPage);
@@ -624,6 +1109,10 @@ function createSessionAttentionHud(React, controller, t, preferences, shortcuts)
         className: `smk-picker-item${globalIndex === panelIndex ? ' smk-picker-item-active' : ''}`,
         onPointerDown: (event) => {
           if (event && typeof event.preventDefault === 'function') event.preventDefault();
+        },
+        onMouseEnter: (event) => handleRowPointer(entry.sessionId, event),
+        onMouseMove: (event) => {
+          if (previewSessionId !== entry.sessionId) handleRowPointer(entry.sessionId, event);
         },
         onClick: () => openRow(globalIndex),
       }, [
@@ -711,7 +1200,7 @@ function createSessionAttentionHud(React, controller, t, preferences, shortcuts)
             if (event && typeof event.preventDefault === 'function') event.preventDefault();
           },
           onClick: () => {
-            controller.moveMarkPickerPage(-1);
+            if (controller.moveMarkPickerPage(-1)) syncPickerPreview();
             panelRef.current?.focus?.({ preventScroll: true });
           },
         }, '‹'),
@@ -741,7 +1230,7 @@ function createSessionAttentionHud(React, controller, t, preferences, shortcuts)
             if (event && typeof event.preventDefault === 'function') event.preventDefault();
           },
           onClick: () => {
-            controller.moveMarkPickerPage(1);
+            if (controller.moveMarkPickerPage(1)) syncPickerPreview();
             panelRef.current?.focus?.({ preventScroll: true });
           },
         }, '›'),
@@ -754,7 +1243,12 @@ function createSessionAttentionHud(React, controller, t, preferences, shortcuts)
     } else if (!paged) {
       list = h(
         'div',
-        { key: 'list', className: 'smk-picker-list', role: 'listbox' },
+        {
+          key: 'list',
+          className: 'smk-picker-list',
+          role: 'listbox',
+          onMouseLeave: () => setPreviewSessionId(null),
+        },
         panelItems.map((entry, index) => renderRow(entry, index, index, true)),
       );
     } else {
@@ -785,7 +1279,11 @@ function createSessionAttentionHud(React, controller, t, preferences, shortcuts)
           }, h('span', { className: 'smk-picker-col-title' }, pageLabel)),
           h(
             'div',
-            { key: 'col-list', className: 'smk-picker-col-list' },
+            {
+              key: 'col-list',
+              className: 'smk-picker-col-list',
+              onMouseLeave: () => setPreviewSessionId(null),
+            },
             pageItems.map((entry, offset) => renderRow(entry, start + offset, offset, isActivePage)),
           ),
         ]));
@@ -796,6 +1294,7 @@ function createSessionAttentionHud(React, controller, t, preferences, shortcuts)
         role: 'listbox',
         'data-columns': String(visibleCols),
         'data-pages': String(totalPages),
+        onMouseLeave: () => setPreviewSessionId(null),
       }, columns);
     }
 
@@ -808,9 +1307,13 @@ function createSessionAttentionHud(React, controller, t, preferences, shortcuts)
           : t('picker.hint');
     const hintText = filterHovered
       ? formatText(t, 'filter.soloFooter', { key: modifierKey })
-      : filterFocused
-        ? formatText(t, 'filter.soloKeyFooter', { key: modifierKey })
-        : baseHint;
+      : locateHovered
+        ? t('filter.sidebarLocateFooter')
+        : filterFocused
+          ? formatText(t, 'filter.soloKeyFooter', { key: modifierKey })
+          : locateFocused
+            ? t('filter.sidebarLocateKeyFooter')
+            : baseHint;
 
     const hasVisibleChips = counts.marked > 0 || counts.pending > 0 || counts.completed > 0 || counts.running > 0;
     const summary = hasVisibleChips
@@ -840,6 +1343,7 @@ function createSessionAttentionHud(React, controller, t, preferences, shortcuts)
     const head = h('div', { key: 'head', className: 'smk-picker-head' }, [
       h('span', { key: 'title', className: 'smk-picker-title' }, t('picker.title')),
       filterRow,
+      locatePill,
       // Placed after the pills so a pager appearing or leaving never shifts
       // them; it takes the remaining header width.
       pagerInline ? pager : null,

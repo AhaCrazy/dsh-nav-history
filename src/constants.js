@@ -18,12 +18,16 @@ export const WIDTH_STEP = 8;
 export const DEFAULT_ENTRY_WIDTH = 160;
 
 /** Client services this plugin reads; kept next to the constants for one place to change. */
-export const INJECT = ['slots', 'locale', 'layout', 'uiWorkspace', 'sessions', 'workspaces', 'shortcuts', 'contextMenus', 'uiSession'];
+export const INJECT = ['slots', 'locale', 'layout', 'uiWorkspace', 'sessions', 'workspaces', 'shortcuts', 'contextMenus', 'uiSession', 'uiSession.sessionStatus'];
 
 /**
  * Command ids follow `nav-history.<tool>.<action>`. The settings list sorts by
  * id, so the tool segment keeps every shortcut of one tool adjacent to the
  * others (navigation history first, then model presets).
+ *
+ * The two message commands keep their `history.*` segment even though the
+ * always-on basic tool now owns and edits them: the id is the key for DSH's
+ * stored bindings, so renaming would drop existing rebinds.
  */
 export const COMMAND_IDS = {
   back: 'nav-history.history.back',

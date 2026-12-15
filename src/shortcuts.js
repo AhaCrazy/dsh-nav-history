@@ -74,20 +74,6 @@ function registerShortcuts(ctx, controller, t, preferences) {
       mac: { code: 'BracketRight', modifiers: ['primary'] },
       run: () => controller.forward(),
     },
-    {
-      id: COMMAND_IDS.prevMessage,
-      labelKey: 'prevMessage',
-      aliases: ['previous message', 'prev message', '上一条用户消息', '上一条消息', 'nav history previous message'],
-      defaults: {},
-      run: () => navigateUserMessage('up'),
-    },
-    {
-      id: COMMAND_IDS.nextMessage,
-      labelKey: 'nextMessage',
-      aliases: ['next message', '下一条用户消息', '下一条消息', 'nav history next message'],
-      defaults: {},
-      run: () => navigateUserMessage('down'),
-    },
   ];
   for (const binding of bindings) {
     const defaults = binding.defaults || {
@@ -116,8 +102,6 @@ function registerShortcuts(ctx, controller, t, preferences) {
   disposers.push(migrateLegacyCommandIds(shortcuts, [
     [LEGACY_COMMAND_IDS.back, COMMAND_IDS.back],
     [LEGACY_COMMAND_IDS.forward, COMMAND_IDS.forward],
-    [LEGACY_COMMAND_IDS.prevMessage, COMMAND_IDS.prevMessage],
-    [LEGACY_COMMAND_IDS.nextMessage, COMMAND_IDS.nextMessage],
   ]));
   return () => {
     for (const dispose of disposers) {
@@ -251,6 +235,7 @@ function messagePageDirection(event) {
   return null;
 }
 
+/** PageUp/PageDown supplement installed by the always-on basic tool registration. */
 function installPageMessageNavigation(preferences) {
   return installLocalShortcutKeys(preferences, {
     [COMMAND_IDS.prevMessage]: () => navigateUserMessage('up'),

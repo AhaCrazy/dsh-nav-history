@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Nav History",
-    "description": "Basic tools are always on. By default, use Ctrl+Up or Ctrl+Down to switch workspace sessions and Alt+I to return to your draft. Navigation history records visited sessions and full-page panels in the bottom bar. Use Ctrl+PgUp or Ctrl+PgDn to move between user messages. Save up to nine model and reasoning-effort combinations in Model presets. Use Session marks to see flagged sessions in sidebar order, with filters for running sessions and unread completions. Open Tools in the plugin details to record, clear, or restore global shortcuts. The model menu and attention list show their own fixed keys. Each of the three optional tools has its own switch. Data stays on this device."
+    "description": "Basic tools are always on. By default, use Ctrl+PgUp or Ctrl+PgDn to move between user messages, Ctrl+Up or Ctrl+Down to switch workspace sessions, and Alt+I to return to your draft. Navigation history records visited sessions and full-page panels in the bottom bar. Save up to nine model and reasoning-effort combinations in Model presets. Use Session marks to see flagged sessions in sidebar order, with filters for running sessions and unread completions. Open Tools in the plugin details to record, clear, or restore global shortcuts. The model menu and attention list show their own fixed keys. Each of the three optional tools has its own switch. Data stays on this device."
   }
 }

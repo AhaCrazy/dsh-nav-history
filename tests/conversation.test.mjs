@@ -1,19 +1,24 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
+  activeTurnOf,
   adjacentTurn,
   currentTurnOf,
+  currentTurnRow,
   findChatSurface,
   findLoadOlderButton,
   findTurnRail,
   navigateUserMessage,
   pickAdjacentMark,
   pickTurnRow,
+  readingTurnOf,
   scrollToTurnRow,
   setMessageNavigationHost,
   turnAtAnchor,
+  turnStartAboveTop,
 } from '../src/conversation.js';
 import { COMMAND_IDS } from '../src/constants.js';
+import { registerBasicShortcuts } from '../src/basic/shortcuts.js';
 import {
   installLocalShortcutKeys,
   installPageMessageNavigation,
@@ -64,6 +69,8 @@ function fakeRow(turn, top, bottom = top + 100) {
 function fakeScrollport(rows, options = {}) {
   return {
     scrollTop: options.scrollTop ?? 0,
+    clientHeight: options.clientHeight ?? 600,
+    scrollHeight: options.scrollHeight ?? 2000,
     lastScroll: null,
     getBoundingClientRect: () => rect(0, 600),
     querySelectorAll: (selector) => {
@@ -149,6 +156,121 @@ test('a hidden rail (narrow layout) falls back to transcript scrolling', () => {
   assert.equal(navigateUserMessage('down', doc), true);
   assert.deepEqual(scrollport.lastScroll, { top: 126, behavior: 'smooth' });
   assert.equal(navigateUserMessage('up', doc), false);
+});
+
+test('the reading line, the top edge and the highlighted turn can disagree', () => {
+  const scrollport = fakeScrollport([
+    fakeRow(1, -2000, -1500),
+    fakeRow(2, -100, 40),
+    fakeRow(3, 40, 400),
+  ], { scrollTop: 1200 });
+  const surface = findChatSurface(fakeDoc({ ports: [scrollport] }));
+  assert.equal(currentTurnRow(surface).turn, 2);
+  assert.equal(readingTurnOf(surface), 3);
+  assert.equal(activeTurnOf(surface), 3);
+  assert.equal(turnStartAboveTop(surface), true);
+
+  // At the tail DSH pins the latest turn even when the reading line is higher.
+  const bottomRows = [
+    fakeRow(1, -2000, -1500),
+    fakeRow(2, -300, 300),
+    fakeRow(3, 300, 600),
+  ];
+  const atBottom = findChatSurface(fakeDoc({
+    ports: [fakeScrollport(bottomRows, { scrollTop: 1000, scrollHeight: 1600 })],
+  }));
+  assert.equal(readingTurnOf(atBottom), 2);
+  assert.equal(activeTurnOf(atBottom), 3);
+
+  const aligned = fakeScrollport([
+    fakeRow(1, -2000, -1500),
+    fakeRow(2, -1500, -600),
+    fakeRow(3, 24, 500),
+  ], { scrollTop: 1200 });
+  assert.equal(turnStartAboveTop(findChatSurface(fakeDoc({ ports: [aligned] }))), false);
+});
+
+test('Up first returns to the start of the turn already in progress', () => {
+  const first = fakeMark(1);
+  const second = fakeMark(2);
+  const active = fakeMark(3, true);
+  const scrollport = fakeScrollport([
+    fakeRow(1, -2000, -1500),
+    fakeRow(2, -1500, -600),
+    fakeRow(3, -600, 300),
+  ], { scrollTop: 1200 });
+  const doc = fakeDoc({ navs: [fakeNav([first, second, active])], ports: [scrollport] });
+
+  assert.equal(navigateUserMessage('up', doc), true);
+  assert.equal(active.clicked, 1, 'the active mark snaps to its own start');
+  assert.equal(first.clicked + second.clicked, 0);
+});
+
+test('without a rail, Up aligns the current turn start before stepping back', () => {
+  const scrollport = fakeScrollport([
+    fakeRow(1, -2000, -1500),
+    fakeRow(2, -1500, -600),
+    fakeRow(3, -600, 300),
+  ], { scrollTop: 1200 });
+  const doc = fakeDoc({ ports: [scrollport] });
+
+  assert.equal(navigateUserMessage('up', doc), true);
+  assert.deepEqual(scrollport.lastScroll, { top: 576, behavior: 'smooth' });
+});
+
+test('a short top turn is revealed instead of jumping to the next turn', () => {
+  const active = fakeMark(3, true);
+  const scrollport = fakeScrollport([
+    fakeRow(1, -2000, -1500),
+    fakeRow(2, -100, 40),
+    fakeRow(3, 40, 400),
+  ], { scrollTop: 1200 });
+  const doc = fakeDoc({ navs: [fakeNav([fakeMark(1), fakeMark(2), active])], ports: [scrollport] });
+
+  assert.equal(navigateUserMessage('up', doc), true);
+  assert.deepEqual(scrollport.lastScroll, { top: 1076, behavior: 'smooth' });
+  assert.equal(active.clicked, 0, 'the active mark belongs to the next turn');
+});
+
+test('a short last turn does not make Up scroll down to the highlighted turn', () => {
+  const active = fakeMark(3, true);
+  const scrollport = fakeScrollport([
+    fakeRow(1, -2000, -1500),
+    fakeRow(2, -300, 300),
+    fakeRow(3, 300, 600),
+  ], { scrollTop: 1000, scrollHeight: 1600 });
+  const doc = fakeDoc({ navs: [fakeNav([fakeMark(1), fakeMark(2), active])], ports: [scrollport] });
+
+  assert.equal(navigateUserMessage('up', doc), true);
+  assert.deepEqual(scrollport.lastScroll, { top: 676, behavior: 'smooth' });
+  assert.equal(active.clicked, 0, 'the highlighted latest turn is below the viewport');
+});
+
+test('Up steps to the previous turn once the current start is aligned', () => {
+  const previous = fakeMark(2);
+  const active = fakeMark(3, true);
+  const scrollport = fakeScrollport([
+    fakeRow(1, -2000, -1500),
+    fakeRow(2, -1500, -600),
+    fakeRow(3, 24, 500),
+  ], { scrollTop: 1200 });
+  const doc = fakeDoc({ navs: [fakeNav([fakeMark(1), previous, active])], ports: [scrollport] });
+
+  assert.equal(navigateUserMessage('up', doc), true);
+  assert.equal(previous.clicked, 1);
+  assert.equal(active.clicked, 0);
+});
+
+test('Down from a short top turn lands on the next turn start', () => {
+  const scrollport = fakeScrollport([
+    fakeRow(1, -2000, -1500),
+    fakeRow(2, -100, 40),
+    fakeRow(3, 40, 400),
+  ], { scrollTop: 1200 });
+  const doc = fakeDoc({ ports: [scrollport] });
+
+  assert.equal(navigateUserMessage('down', doc), true);
+  assert.deepEqual(scrollport.lastScroll, { top: 1216, behavior: 'smooth' });
 });
 
 test('turnAtAnchor and adjacentTurn pick the visible and neighbouring turns', () => {
@@ -289,14 +411,13 @@ function shortcutPage(t) {
 
 test('message dispatch follows rebind, clear and reset without retaining the old Page shortcut', (t) => {
   const { preferences, bind, press, previous, next } = shortcutPage(t);
-  const dispose = installPageMessageNavigation(preferences);
+  // The basic tool owns the message commands and their Page-key layer.
+  const registered = new Map();
+  const shortcuts = { register(command) { registered.set(command.id, command); return () => registered.delete(command.id); } };
+  const dispose = registerBasicShortcuts({ shortcuts }, { focus() {} }, (key) => key, preferences);
   t.after(dispose);
   assert.equal(press('PageUp', { ctrlKey: true }), true);
   assert.equal(previous.clicked, 1);
-
-  const registered = new Map();
-  const shortcuts = { register(command) { registered.set(command.id, command); return () => registered.delete(command.id); } };
-  t.after(registerShortcuts({ shortcuts }, {}, (key) => key, preferences));
   bind(COMMAND_IDS.prevMessage, { code: 'KeyK', modifiers: ['control', 'alt'] }, false);
   assert.equal(press('PageUp', { ctrlKey: true }), false);
   assert.equal(press('KeyK', { ctrlKey: true, altKey: true }), false);
@@ -327,7 +448,7 @@ test('registered navigation and local keys respect recording, composition, termi
   const commands = new Map();
   const shortcuts = { register(command) { commands.set(command.id, command); return () => commands.delete(command.id); } };
   t.after(registerShortcuts({ shortcuts }, {}, (key) => key, preferences));
-  assert.deepEqual([...commands.keys()], [COMMAND_IDS.back, COMMAND_IDS.forward, COMMAND_IDS.prevMessage, COMMAND_IDS.nextMessage]);
+  assert.deepEqual([...commands.keys()], [COMMAND_IDS.back, COMMAND_IDS.forward]);
   const back = commands.get(COMMAND_IDS.back);
   const checkBlocked = () => {
     assert.equal(press('PageUp', { ctrlKey: true }), false);

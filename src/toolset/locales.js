@@ -20,9 +20,10 @@ const toolZh = {
   'tools.status.unavailable': '不可用',
 
   'tool.basic.title': '基础工具集',
-  'tool.basic.summary': '会话切换与输入框聚焦 · 始终开启',
-  'tool.basic.desc': '在当前工作区上下选择会话，或将光标移回会话输入框。此工具始终开启。',
+  'tool.basic.summary': '消息定位、会话切换与输入框聚焦 · 始终开启',
+  'tool.basic.desc': '在会话中跳到上一条 / 下一条用户消息，在当前工作区上下选择会话，或将光标移回会话输入框。此工具始终开启。',
   'keys.hint': '点按键录制，按 Esc 取消。可清除绑定或恢复默认。',
+  'keys.messageHint': '部分浏览器会用 Ctrl+PgUp/PgDn 切换标签页，可为「上一条 / 下一条用户消息」改用其他按键。',
   'keys.record': '录制快捷键',
   'keys.recording': '请按键…',
   'keys.preparing': '正在准备录制…',
@@ -42,7 +43,7 @@ const toolZh = {
   'keys.issue.modifier-required': '这个组合需要修饰键。',
   'keys.issue.unsupported-key': '当前环境不支持这组按键。',
   'tool.nav.title': '导航历史',
-  'tool.nav.desc': '在底栏访问最近浏览的页面，用快捷键后退、前进或定位用户消息。',
+  'tool.nav.desc': '在底栏访问最近浏览的页面，用快捷键后退或前进。',
   'tool.nav.summary': '显示 {count} 条 · 宽 {width} px',
 
   'tool.presets.title': '常用模型配置',
@@ -72,9 +73,10 @@ const toolEn = {
   'tools.status.unavailable': 'Unavailable',
 
   'tool.basic.title': 'Basic tools',
-  'tool.basic.summary': 'Session switching and composer focus · Always on',
-  'tool.basic.desc': 'Select an adjacent session in the current workspace or focus the session’s message box. This tool is always on.',
+  'tool.basic.summary': 'Message navigation, session switching and composer focus · Always on',
+  'tool.basic.desc': 'Jump to the previous or next user message in a conversation, select an adjacent session in the current workspace, or focus the session’s message box. This tool is always on.',
   'keys.hint': 'Select a shortcut to record it. Esc cancels recording. Use the adjacent buttons to clear or restore a binding.',
+  'keys.messageHint': 'Some browsers use Ctrl+PgUp/PgDn to switch tabs; you can choose other keys for Previous/Next user message.',
   'keys.record': 'Record shortcut',
   'keys.recording': 'Press keys…',
   'keys.preparing': 'Preparing recorder…',
@@ -94,7 +96,7 @@ const toolEn = {
   'keys.issue.modifier-required': 'This combination needs a modifier.',
   'keys.issue.unsupported-key': 'These keys are unsupported in this environment.',
   'tool.nav.title': 'Navigation history',
-  'tool.nav.desc': 'Revisit recent pages from the bottom bar. Use shortcuts to go back, go forward, or jump between user messages.',
+  'tool.nav.desc': 'Revisit recent pages from the bottom bar. Use shortcuts to go back or forward.',
   'tool.nav.summary': 'Showing {count} · {width} px wide',
 
   'tool.presets.title': 'Model presets',

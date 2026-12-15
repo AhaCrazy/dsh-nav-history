@@ -19,7 +19,8 @@ import { toolEn, toolZh } from '../src/toolset/locales.js';
 import { zh, en } from '../src/locales.js';
 import { mpEn, mpZh } from '../src/model-presets/locales.js';
 import { marksEn, marksZh } from '../src/session-marks/locales.js';
-import { createNavBar, createNavHistorySettings } from '../src/view.js';
+import { COMMAND_IDS } from '../src/constants.js';
+import { createBasicSettings, createNavBar, createNavHistorySettings } from '../src/view.js';
 import { createToolGate, createToolsetCard } from '../src/toolset/view.js';
 import { createHookRuntime } from './hook-harness.mjs';
 import { ReactStub, findAll, resetStorage, storage, windowStub } from './support.mjs';
@@ -123,6 +124,34 @@ test('the navigation settings page renders real copy, never raw i18n keys', () =
   );
   assert.ok(rendered.includes('显示'), 'group heading is translated');
   assert.ok(rendered.includes('恢复默认'), 'reset control is translated');
+});
+
+test('the basic settings page owns the message shortcuts and their hint', () => {
+  const dictionary = { ...toolZh, ...zh };
+  const t = (key) => (Object.prototype.hasOwnProperty.call(dictionary, key) ? dictionary[key] : key);
+  const entries = new Map([
+    [COMMAND_IDS.prevMessage, { binding: { code: 'PageUp', modifiers: ['control'] }, keys: ['Ctrl', '+', 'PgUp'] }],
+    [COMMAND_IDS.nextMessage, { binding: { code: 'PageDown', modifiers: ['control'] }, keys: ['Ctrl', '+', 'PgDn'] }],
+    [COMMAND_IDS.prevSession, { binding: { code: 'ArrowUp', modifiers: ['control'] }, keys: ['Ctrl', '+', '↑'] }],
+    [COMMAND_IDS.nextSession, { binding: { code: 'ArrowDown', modifiers: ['control'] }, keys: ['Ctrl', '+', '↓'] }],
+    [COMMAND_IDS.focusInput, { binding: { code: 'KeyI', modifiers: ['alt'] }, keys: ['Alt', '+', 'I'] }],
+  ]);
+  const preferences = { entry: (id) => entries.get(id), subscribe: () => () => {} };
+  const Settings = createBasicSettings(ReactStub, t);
+  const rendered = Settings({ shortcutPreferences: preferences });
+  const ids = findAll(rendered, (node) => node[1]?.['data-shortcut-id'])
+    .map((node) => node[1]['data-shortcut-id']);
+  assert.deepEqual(ids, [
+    COMMAND_IDS.prevMessage,
+    COMMAND_IDS.nextMessage,
+    COMMAND_IDS.prevSession,
+    COMMAND_IDS.nextSession,
+    COMMAND_IDS.focusInput,
+  ]);
+  const copy = texts(rendered);
+  assert.ok(copy.includes('上一条用户消息'), 'the moved row keeps its label');
+  assert.ok(copy.includes('Ctrl+PgUp'), 'the Page-key chord renders as one key label');
+  assert.ok(copy.some((line) => line.includes('切换标签页')), 'the browser-conflict hint follows the rows');
 });
 
 test('the tool store defaults to enabled and persists a toggle', () => {

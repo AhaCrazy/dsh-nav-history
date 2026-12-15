@@ -23,6 +23,7 @@ function saveMarkState(state) {
       includeMarked: state.includeMarked !== false,
       includeRunning: state.includeRunning === true,
       includeCompleted: state.includeCompleted !== false,
+      sidebarLocate: state.sidebarLocate !== false,
       anchor: state.anchor === 'top' ? 'top' : 'bottom',
     }));
   } catch (error) {

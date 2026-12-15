@@ -27,7 +27,6 @@ const zh = {
   'config.entryWidth': '条目最大宽度',
   'config.widthValue': '{width} px',
   'config.widthHint': '范围为 {min}–{max} 像素，超长标题以省略号显示。',
-  'config.messageHint': '点击按键即可修改。部分浏览器会用 Ctrl+PgUp/PgDn 切换标签页，可在这里为消息定位换键。',
 };
 
 const en = {
@@ -51,7 +50,6 @@ const en = {
   'config.entryWidth': 'Maximum entry width',
   'config.widthValue': '{width} px',
   'config.widthHint': 'Choose {min}–{max} px. Longer titles end in an ellipsis.',
-  'config.messageHint': 'Select a shortcut to change it. If your browser uses Ctrl+PgUp/PgDn to switch tabs, choose other keys for message navigation here.',
 };
 
 export { zh, en };

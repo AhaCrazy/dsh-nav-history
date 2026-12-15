@@ -490,11 +490,11 @@ test('add a preset from the settings picker using the keyboard', () => {
   }
 });
 
-test('a navigation shortcut can be recorded, cleared and restored on its own settings page', async () => {
+test('a message shortcut can be recorded, cleared and restored on the basic settings page', async () => {
   resetStorage();
   const runtime = createHookRuntime();
   const harness = applyBundle(undefined, runtime.React);
-  mountToolSettings(runtime, harness, 'nav-history');
+  mountToolSettings(runtime, harness, 'basic');
   const control = () => findAll(runtime.tree, (node) => node[1]?.['data-shortcut-id'] === 'nav-history.history.prev-message')[0];
   const action = (name) => findAll(control(), (node) => node[1]?.['data-shortcut-action'] === name)[0];
   const gesture = () => ({ code: 'PageDown', key: 'PageDown', ctrlKey: true, shiftKey: true, preventDefault() {}, stopPropagation() {} });
@@ -524,6 +524,11 @@ test('record Back and Forward directly on the tool page and show the new keys on
   const runtime = createHookRuntime();
   const harness = applyBundle(undefined, runtime.React);
   mountToolSettings(runtime, harness, 'nav-history');
+  assert.equal(
+    findAll(runtime.tree, (node) => node[1]?.['data-shortcut-id'] === 'nav-history.history.prev-message').length,
+    0,
+    'message shortcuts moved to the basic tool page',
+  );
   const commands = [['back', 'KeyJ'], ['forward', 'KeyK']];
   try {
     for (const [action, code] of commands) {
@@ -1279,6 +1284,386 @@ test('Ctrl+click on an attention filter pill enables only that pill', () => {
   }
 });
 
+test('opening an already mounted attention list locates its initial sidebar selection', async () => {
+  resetStorage();
+  const runtime = createHookRuntime();
+  const harness = applyBundle(undefined, runtime.React);
+  const sidebarRows = new Map();
+  const makeSidebarRow = (id) => {
+    const attrs = new Map([['data-row-key', `session:${id}`]]);
+    return {
+      id,
+      attrs,
+      getAttribute: (name) => (attrs.has(name) ? attrs.get(name) : null),
+      setAttribute: (name, value) => attrs.set(name, String(value)),
+      removeAttribute: (name) => attrs.delete(name),
+      isConnected: true,
+      scrollIntoView: () => {},
+    };
+  };
+  for (const id of ['s1', 's2', 's3']) sidebarRows.set(id, makeSidebarRow(id));
+  const originalQuerySelector = globalThis.document.querySelector;
+  const originalQuerySelectorAll = globalThis.document.querySelectorAll;
+  globalThis.document.querySelector = (selector) => {
+    const match = /^\[data-row-key="session:([^"]+)"\]$/u.exec(selector);
+    if (match) return sidebarRows.get(match[1].replace(/\\/gu, '')) || null;
+    return typeof originalQuerySelector === 'function' ? originalQuerySelector(selector) : null;
+  };
+  globalThis.document.querySelectorAll = (selector) => {
+    if (selector === '[data-smk-sidebar-locate]') {
+      return [...sidebarRows.values()].filter((row) => row.attrs.get('data-smk-sidebar-locate') === 'true');
+    }
+    if (selector === '[data-row-key^="session:"]') return [...sidebarRows.values()];
+    return typeof originalQuerySelectorAll === 'function' ? originalQuerySelectorAll(selector) : [];
+  };
+  const contribution = harness.contextMenuContributions.find((item) => item.id === 'nav-history.session-mark');
+  for (const id of ['s2', 's3']) contribution.resolve({ sessionId: id })[0].run();
+  harness.selectionState.sessionId = 's2';
+  const locatedIds = () => [...sidebarRows.values()]
+    .filter((row) => row.attrs.get('data-smk-sidebar-locate') === 'true')
+    .map((row) => row.id);
+
+  const attention = shortcut(harness, 'nav-history.marks.attention');
+  const hudSlot = harness.registeredSlots.find((item) => item.options.id === 'nav-history.session-marks.attention');
+  try {
+    // The HUD is already mounted and showing its dock before the list opens.
+    const gateTree = runtime.mount(hudSlot.component, {});
+    runtime.unmount();
+    runtime.mount(gateTree[0], gateTree[1]);
+    assert.equal(harness.bundleWindow.__dshNavHistory.marks.picker(), null, 'list starts closed');
+    attention.resolve({ region: 'page' }).run();
+    await tick();
+    assert.equal(harness.bundleWindow.__dshNavHistory.marks.picker().items[harness.bundleWindow.__dshNavHistory.marks.picker().index].sessionId, 's2');
+    assert.deepEqual(locatedIds(), ['s2'], 'the initial highlighted row also highlights its sidebar session');
+  } finally {
+    runtime.unmount();
+    if (originalQuerySelector === undefined) delete globalThis.document.querySelector;
+    else globalThis.document.querySelector = originalQuerySelector;
+    if (originalQuerySelectorAll === undefined) delete globalThis.document.querySelectorAll;
+    else globalThis.document.querySelectorAll = originalQuerySelectorAll;
+  }
+});
+
+test('opening the attention list locates the current session by default, and the locate pill hover-syncs the sidebar', () => {
+  resetStorage();
+  const runtime = createHookRuntime();
+  const extraIds = Array.from({ length: 14 }, (_, index) => `m${index + 1}`);
+  const harness = applyBundle(undefined, runtime.React);
+  const originalList = harness.ctx.sessions.list.getSnapshot;
+  harness.ctx.sessions.list.getSnapshot = () => {
+    const base = originalList();
+    const byId = { ...base.byId };
+    for (const id of extraIds) byId[id] = { displayTitle: `Session ${id}`, cwd: 'C:/many' };
+    return { ...base, ids: [...base.ids, ...extraIds], byId };
+  };
+  const originalWorkspaces = harness.ctx.workspaces.list.getSnapshot;
+  harness.ctx.workspaces.list.getSnapshot = () => {
+    const base = originalWorkspaces();
+    return {
+      ...base,
+      items: [{ workspaceId: 'w1', sessionIds: ['s1', 's2', 's3', ...extraIds] }],
+    };
+  };
+
+  // Fake sidebar DOM rows recording hover-locate attribute and scrollIntoView calls.
+  const sidebarRows = new Map();
+  const makeSidebarRow = (id) => {
+    const attrs = new Map([['data-row-key', `session:${id}`]]);
+    return {
+      id,
+      attrs,
+      scrolls: 0,
+      getAttribute: (name) => (attrs.has(name) ? attrs.get(name) : null),
+      setAttribute: (name, value) => attrs.set(name, String(value)),
+      removeAttribute: (name) => attrs.delete(name),
+      scrollIntoView: () => { sidebarRows.get(id).scrolls += 1; },
+    };
+  };
+  for (const id of ['s1', 's2', 's3', ...extraIds]) sidebarRows.set(id, makeSidebarRow(id));
+  const originalQuerySelector = globalThis.document.querySelector;
+  globalThis.document.querySelector = (selector) => {
+    const match = /^\[data-row-key="session:([^"]+)"\]$/u.exec(selector);
+    if (match) return sidebarRows.get(match[1].replace(/\\/gu, '')) || null;
+    return typeof originalQuerySelector === 'function' ? originalQuerySelector(selector) : null;
+  };
+
+  const contribution = harness.contextMenuContributions.find((item) => item.id === 'nav-history.session-mark');
+  for (const id of ['s2', 's3', ...extraIds]) contribution.resolve({ sessionId: id })[0].run();
+  harness.setStatuses(new Map([['s1', { running: true }]]));
+  // Current session sits on page 1 (index 12: s2=0, s3=1, m1=2 .. m11=12).
+  harness.selectionState.sessionId = 'm11';
+
+  const attention = shortcut(harness, 'nav-history.marks.attention');
+  attention.resolve({ region: 'page' }).run();
+  const hudSlot = harness.registeredSlots.find((item) => item.options.id === 'nav-history.session-marks.attention');
+  const gateTree = runtime.mount(hudSlot.component, {});
+  runtime.unmount();
+  runtime.mount(gateTree[0], gateTree[1]);
+  const locatePill = () => findAll(runtime.tree, (node) => Array.isArray(node) && node[1]?.['data-toggle'] === 'sidebar-locate')[0];
+  const filterPill = (name) => findAll(runtime.tree, (node) => Array.isArray(node) && node[1]?.['data-filter'] === name)[0];
+  const hint = () => findAll(runtime.tree, (node) => Array.isArray(node) && node[1]?.className === 'smk-picker-hint')[0][2];
+  const rowNode = (index) => findAll(runtime.tree, (node) => Array.isArray(node) && node[1]?.['data-item-index'] === String(index))[0];
+  const listBox = () => findAll(runtime.tree, (node) => Array.isArray(node) && node[1]?.role === 'listbox')[0];
+  const locatedIds = () => [...sidebarRows.values()]
+    .filter((row) => row.attrs.get('data-smk-sidebar-locate') === 'true')
+    .map((row) => row.id);
+  const marks = harness.bundleWindow.__dshNavHistory.marks;
+
+  try {
+    // Baseline logic: opening automatically locates m11 on page 1, and sidebar locate pill is on by default.
+    assert.equal(locatePill()[1]['aria-pressed'], 'true');
+    assert.equal(marks.picker().items[marks.picker().index].sessionId, 'm11');
+    assert.equal(marks.picker().index, 12);
+    assert.equal(marks.picker().page, 1);
+    assert.deepEqual(locatedIds(), ['m11'], 'opening highlights the initial matched session in the sidebar');
+    assert.equal(sidebarRows.get('m11').scrolls, 1);
+    assert.deepEqual(harness.openedSessions, [], 'hover-locating never switches the active session');
+
+    // Hovering different rows moves the sidebar hover highlight without opening sessions.
+    rowNode(0)[1].onMouseEnter({ clientX: 420, clientY: 200 });
+    assert.deepEqual(locatedIds(), ['s2']);
+    assert.equal(sidebarRows.get('s2').scrolls, 1);
+    assert.deepEqual(harness.openedSessions, []);
+
+    rowNode(13)[1].onMouseEnter({ clientX: 720, clientY: 260 });
+    assert.deepEqual(locatedIds(), ['m12']);
+    assert.equal(sidebarRows.get('m12').scrolls, 1);
+
+    // Leaving a column list (onto a header, gap, or empty space) keeps the last
+    // highlight through the short grace window instead of dropping it instantly.
+    const colLists = findAll(runtime.tree, (node) => Array.isArray(node) && node[1]?.className === 'smk-picker-col-list');
+    assert.ok(colLists.length > 0);
+    colLists[0][1].onMouseLeave();
+    assert.deepEqual(locatedIds(), ['m12']);
+
+    // Keyboard navigation updates the sidebar preview and ignores synthetic mouse events at the same coordinates.
+    documentStub.dispatch('keydown', { code: 'ArrowDown', key: 'ArrowDown', preventDefault() {}, stopPropagation() {} });
+    assert.equal(marks.picker().items[marks.picker().index].sessionId, 'm12');
+    assert.deepEqual(locatedIds(), ['m12']);
+    rowNode(1)[1].onMouseEnter({ clientX: 720, clientY: 260 });
+    assert.deepEqual(locatedIds(), ['m12'], 'stationary pointer cannot hijack keyboard sidebar preview');
+
+    // A real pointer move (different coordinates) reclaims sidebar preview immediately.
+    rowNode(1)[1].onMouseMove({ clientX: 724, clientY: 262 });
+    assert.deepEqual(locatedIds(), ['s3']);
+
+    // Clicking a column header updates both the active page and the sidebar preview.
+    const firstColHead = findAll(runtime.tree, (node) => Array.isArray(node) && node[1]?.['data-page-header'] === '0')[0];
+    firstColHead[1].onClick();
+    assert.equal(marks.picker().page, 0);
+    assert.deepEqual(locatedIds(), [marks.picker().items[marks.picker().index].sessionId]);
+
+    // Hovering and focusing the locate pill surface its own pointer/keyboard hints.
+    locatePill()[1].onMouseEnter();
+    assert.equal(hint(), 'filter.sidebarLocateFooter');
+    locatePill()[1].onMouseLeave();
+    assert.equal(hint(), 'picker.hintPaged');
+    locatePill()[1].onFocus();
+    assert.equal(hint(), 'filter.sidebarLocateKeyFooter');
+    locatePill()[1].onBlur();
+    assert.equal(hint(), 'picker.hintPaged');
+
+    // Pointer-down keeps focus in the panel so Enter opens the highlighted row.
+    let prevented = false;
+    locatePill()[1].onPointerDown({ preventDefault() { prevented = true; } });
+    assert.equal(prevented, true);
+
+    // Filter changes keep baseline auto-locate on m11 and sync sidebar preview; Ctrl+click solo never disables locate.
+    filterPill('running')[1].onClick();
+    assert.equal(marks.picker().items[marks.picker().index].sessionId, 'm11');
+    assert.equal(marks.picker().index, 13);
+    assert.deepEqual(locatedIds(), ['m11']);
+    filterPill('marked')[1].onClick({ ctrlKey: true });
+    assert.equal(locatePill()[1]['aria-pressed'], 'true');
+    assert.equal(marks.picker().items[marks.picker().index].sessionId, 'm11');
+    assert.equal(marks.picker().index, 12);
+    assert.deepEqual(locatedIds(), ['m11']);
+
+    // Pressing S to unmark the highlighted row moves both the panel highlight and sidebar preview to the next row.
+    documentStub.dispatch('keydown', { code: 'KeyS', key: 's', preventDefault() {}, stopPropagation() {} });
+    assert.equal(marks.picker().items[marks.picker().index].sessionId, 'm12');
+    assert.deepEqual(locatedIds(), ['m12']);
+    // Re-mark m11 so the remaining filter assertions keep exercising m11.
+    contribution.resolve({ sessionId: 'm11' })[0].run();
+
+    // Switching to a filter that excludes m11 resets cleanly to index 0 and updates sidebar preview to s1.
+    filterPill('running')[1].onClick({ ctrlKey: true });
+    assert.equal(marks.picker().index, 0);
+    assert.equal(marks.picker().items[0].sessionId, 's1');
+    assert.deepEqual(locatedIds(), ['s1']);
+    filterPill('marked')[1].onClick({ ctrlKey: true });
+    assert.equal(marks.picker().items[marks.picker().index].sessionId, 'm11');
+    assert.deepEqual(locatedIds(), ['m11']);
+
+    // Turning sidebar locate off persists, clears the sidebar highlight immediately, and ignores hover.
+    rowNode(0)[1].onMouseEnter();
+    assert.deepEqual(locatedIds(), ['s2']);
+    locatePill()[1].onClick();
+    assert.equal(locatePill()[1]['aria-pressed'], 'false');
+    assert.equal(JSON.parse(storage.get('dsh.nav-history.marks.v1')).sidebarLocate, false);
+    assert.deepEqual(locatedIds(), []);
+    rowNode(1)[1].onMouseEnter();
+    assert.deepEqual(locatedIds(), [], 'hovering does not highlight the sidebar while locate is off');
+
+    // Turning sidebar locate back on immediately highlights the active row again; closing clears it.
+    locatePill()[1].onClick();
+    assert.equal(locatePill()[1]['aria-pressed'], 'true');
+    assert.deepEqual(locatedIds(), ['m11']);
+    marks.pickerCancel();
+    assert.deepEqual(locatedIds(), [], 'closing the attention list clears any sidebar hover highlight');
+
+    // Reopening while on an unlisted session still falls back to index 0.
+    harness.selectionState.sessionId = 's1';
+    attention.resolve({ region: 'page' }).run();
+    assert.equal(marks.picker().index, 0);
+    marks.pickerCancel();
+    assert.deepEqual(locatedIds(), []);
+  } finally {
+    runtime.unmount();
+    if (originalQuerySelector === undefined) delete globalThis.document.querySelector;
+    else globalThis.document.querySelector = originalQuerySelector;
+  }
+});
+
+test('hovering a session in a folded workspace reveals it and restores the workspace after hover', async () => {
+  resetStorage();
+  const runtime = createHookRuntime();
+  const harness = applyBundle(undefined, runtime.React);
+  harness.setSessions(['s1', 's2', 's3']);
+  harness.selectionState.sessionId = 's2';
+  const contribution = harness.contextMenuContributions.find((item) => item.id === 'nav-history.session-mark');
+  contribution.resolve({ sessionId: 's2' })[0].run();
+
+  const scrollport = {
+    scrollTop: 40,
+    scrollLeft: 0,
+    isConnected: true,
+    getBoundingClientRect: () => ({ top: 0, bottom: 400, height: 400 }),
+  };
+  const rowAttrs = new Map([['data-row-key', 'session:s2']]);
+  const row = {
+    isConnected: false,
+    getAttribute: (name) => (rowAttrs.has(name) ? rowAttrs.get(name) : null),
+    setAttribute: (name, value) => rowAttrs.set(name, String(value)),
+    removeAttribute: (name) => rowAttrs.delete(name),
+    closest: (selector) => (selector === '[data-sidebar-scrollport]' ? scrollport : null),
+    getBoundingClientRect: () => ({ top: 500, bottom: 522, height: 22 }),
+    scrollIntoView: () => { scrollport.scrollTop = 100; },
+  };
+  const headerAttrs = new Map([['data-row-key', 'workspace:w1'], ['aria-expanded', 'false']]);
+  const header = {
+    isConnected: true,
+    getAttribute: (name) => (headerAttrs.has(name) ? headerAttrs.get(name) : null),
+    click: () => {
+      const expanded = headerAttrs.get('aria-expanded') === 'true';
+      headerAttrs.set('aria-expanded', expanded ? 'false' : 'true');
+      row.isConnected = !expanded;
+    },
+  };
+  const originalQuery = documentStub.querySelector;
+  const originalQueryAll = documentStub.querySelectorAll;
+  const originalDocumentElement = documentStub.documentElement;
+  documentStub.documentElement = {};
+  documentStub.querySelector = (selector) => {
+    if (selector === '[data-row-key="workspace:w1"]') return header;
+    if (selector === '[data-row-key="session:s2"]') return row.isConnected ? row : null;
+    if (selector === '[data-sidebar-scrollport]') return scrollport;
+    return typeof originalQuery === 'function' ? originalQuery(selector) : null;
+  };
+  documentStub.querySelectorAll = (selector) => {
+    if (selector === '[data-sidebar-scrollport]') return [scrollport];
+    if (selector === '[data-smk-sidebar-locate]') {
+      return rowAttrs.get('data-smk-sidebar-locate') === 'true' ? [row] : [];
+    }
+    if (selector === '[data-row-key^="workspace:"]') return [header];
+    if (selector === '[data-row-key^="session:"]') return row.isConnected ? [row] : [];
+    return typeof originalQueryAll === 'function' ? originalQueryAll(selector) : [];
+  };
+
+  const attention = shortcut(harness, 'nav-history.marks.attention');
+  const marks = harness.bundleWindow.__dshNavHistory.marks;
+  const option = () => findAll(runtime.tree, (node) => Array.isArray(node)
+    && node[1]?.role === 'option' && node[1]?.['data-item-index'] === '0')[0];
+
+  try {
+    attention.resolve({ region: 'page' }).run();
+    const hudSlot = harness.registeredSlots.find((item) => item.options.id === 'nav-history.session-marks.attention');
+    const gateTree = runtime.mount(hudSlot.component, {});
+    runtime.unmount();
+    runtime.mount(gateTree[0], gateTree[1]);
+    await tick();
+
+    assert.equal(headerAttrs.get('aria-expanded'), 'true', 'the folded workspace opens for the preview');
+    assert.equal(rowAttrs.get('data-smk-sidebar-locate'), 'true', 'the hovered row is highlighted');
+    assert.equal(scrollport.scrollTop, 100, 'the row is scrolled into view');
+    assert.deepEqual(harness.openedSessions, [], 'hovering does not open the session');
+
+    const listBox = findAll(runtime.tree, (node) => Array.isArray(node)
+      && node[1]?.role === 'listbox' && typeof node[1]?.onMouseLeave === 'function')[0];
+    listBox[1].onMouseLeave();
+    await tick();
+    assert.equal(rowAttrs.get('data-smk-sidebar-locate'), 'true', 'the highlight stays through the grace window');
+
+    // The fold and scroll restore wait out a short grace period for the pointer.
+    await new Promise((resolve) => setTimeout(resolve, 240));
+    assert.equal(rowAttrs.get('data-smk-sidebar-locate'), undefined, 'the temporary highlight is cleared on restore');
+    assert.equal(headerAttrs.get('aria-expanded'), 'false', 'leaving hover folds the workspace again');
+    assert.equal(scrollport.scrollTop, 40, 'the sidebar returns to its previous scroll position');
+
+    // Moving into the sidebar before the grace ends keeps the spotlight alive;
+    // leaving the sidebar without selecting still restores it.
+    option()[1].onMouseEnter();
+    await tick();
+    listBox[1].onMouseLeave();
+    assert.equal(documentStub.listenerCount('pointerover'), 1, 'pointer listeners installed');
+    const sidebarTarget = {
+      closest: (selector) => (selector === '[data-sidebar-scrollport]' ? scrollport : null),
+    };
+    documentStub.dispatch('pointerover', { target: sidebarTarget, relatedTarget: null });
+    await new Promise((resolve) => setTimeout(resolve, 240));
+    assert.equal(headerAttrs.get('aria-expanded'), 'true', 'pointer inside the sidebar keeps the preview open');
+    assert.equal(scrollport.scrollTop, 100);
+    assert.equal(rowAttrs.get('data-smk-sidebar-locate'), 'true');
+    documentStub.dispatch('pointerout', { target: sidebarTarget, relatedTarget: null });
+    await new Promise((resolve) => setTimeout(resolve, 240));
+    assert.equal(headerAttrs.get('aria-expanded'), 'false', 'leaving the sidebar restores the folded state');
+    assert.equal(scrollport.scrollTop, 40);
+    assert.equal(rowAttrs.get('data-smk-sidebar-locate'), undefined);
+
+    // Hovering again and changing the real session during the grace window
+    // commits the workspace just like clicking the previewed row does.
+    option()[1].onMouseEnter();
+    await tick();
+    assert.equal(headerAttrs.get('aria-expanded'), 'true');
+    harness.selectionState.sessionId = 's1';
+    marks.pickerCancel();
+    await new Promise((resolve) => setTimeout(resolve, 240));
+    assert.equal(headerAttrs.get('aria-expanded'), 'true', 'a real session change keeps the workspace open');
+    assert.equal(scrollport.scrollTop, 100, 'a real session change keeps the preview viewport');
+    assert.equal(rowAttrs.get('data-smk-sidebar-locate'), undefined, 'closing clears the preview highlight');
+
+    // Reopen and open the previewed row explicitly; that path also commits.
+    attention.resolve({ region: 'page' }).run();
+    await tick();
+    option()[1].onMouseEnter();
+    await tick();
+    option()[1].onClick();
+    await new Promise((resolve) => setTimeout(resolve, 240));
+    assert.deepEqual(harness.openedSessions, ['s2']);
+    assert.equal(headerAttrs.get('aria-expanded'), 'true', 'opening the session keeps the workspace open');
+    assert.equal(scrollport.scrollTop, 100, 'opening the session does not restore the old viewport');
+    assert.equal(rowAttrs.get('data-smk-sidebar-locate'), undefined, 'opening clears the preview highlight');
+    assert.equal(marks.picker(), null);
+  } finally {
+    runtime.unmount();
+    if (originalQuery === undefined) delete documentStub.querySelector;
+    else documentStub.querySelector = originalQuery;
+    documentStub.querySelectorAll = originalQueryAll;
+    if (originalDocumentElement === undefined) delete documentStub.documentElement;
+    else documentStub.documentElement = originalDocumentElement;
+  }
+});
+
 test('active goal, plan and subagent sessions never show the completed marker', () => {
   resetStorage();
   const harness = applyBundle();
@@ -1598,6 +1983,51 @@ test('attention list follows the rendered sidebar row order', () => {
     );
   } finally {
     documentStub.setSessionRows([]);
+  }
+});
+
+test('attention list keeps a collapsed workspace session at its group position', () => {
+  resetStorage();
+  const harness = applyBundle();
+  const groups = ['s1', 's2', 's3', 's4', 's5'].map((id) => ({
+    workspaceId: `w-${id}`,
+    sessionIds: [id],
+  }));
+  harness.setSessions(groups.map((group) => group.sessionIds[0]));
+  harness.ctx.workspaces.list.getSnapshot = () => ({
+    items: groups,
+    pinnedSessionIds: [],
+    archivedSessionIds: [],
+  });
+  harness.setStatuses(new Map(groups.map((group) => [group.sessionIds[0], { completionUnread: true }])));
+  const originalQuery = documentStub.querySelectorAll;
+  let rows = groups.map((group) => group.sessionIds[0]);
+  const row = (key) => ({ getAttribute: () => key });
+  documentStub.querySelectorAll = (selector) => {
+    if (selector === '[data-row-key]') {
+      const keys = [];
+      for (const group of groups) {
+        keys.push(`workspace:${group.workspaceId}`);
+        if (rows.includes(group.sessionIds[0])) keys.push(`session:${group.sessionIds[0]}`);
+      }
+      return keys.map(row);
+    }
+    if (selector === '[data-row-key^="session:"]') return rows.map((id) => row(`session:${id}`));
+    return originalQuery(selector);
+  };
+  try {
+    shortcut(harness, 'nav-history.marks.attention').resolve({ region: 'page' }).run();
+    const pickerIds = () => harness.bundleWindow.__dshNavHistory.marks.picker().items.map((item) => item.sessionId);
+    assert.deepEqual(pickerIds(), ['s1', 's2', 's3', 's4', 's5']);
+
+    rows = ['s1', 's2', 's3', 's5']; // fold the w-s4 group
+    assert.deepEqual(
+      pickerIds(),
+      ['s1', 's2', 's3', 's4', 's5'],
+      'folding the group keeps s4 between s3 and s5',
+    );
+  } finally {
+    documentStub.querySelectorAll = originalQuery;
   }
 });
 

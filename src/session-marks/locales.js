@@ -41,6 +41,10 @@ const marksZh = {
   'filter.runningShort': '进行中',
   'filter.completedShort': '已完成',
   'filter.marked': '已标记会话',
+  'filter.sidebarLocate': '悬停或选定关注会话时，在左侧工作区展开并定位；移出后短暂保留，未打开则恢复原位置',
+  'filter.sidebarLocateShort': '定位',
+  'filter.sidebarLocateFooter': '点击开关：悬停会话时展开工作区并定位，移出后未打开会恢复',
+  'filter.sidebarLocateKeyFooter': 'Enter 开关侧栏联动定位 · Esc 关闭',
 
   'menu.mark': '标记会话',
   'menu.unmark': '取消标记',
@@ -109,6 +113,10 @@ const marksEn = {
   'filter.runningShort': 'Running',
   'filter.completedShort': 'Completed',
   'filter.marked': 'Marked sessions',
+  'filter.sidebarLocate': 'Expand and highlight the hovered session in the left sidebar, then restore the previous view if it is not opened',
+  'filter.sidebarLocateShort': 'Locate',
+  'filter.sidebarLocateFooter': 'Click to toggle: expand and locate while hovering, restore if the session is not opened',
+  'filter.sidebarLocateKeyFooter': 'Enter toggle sidebar locate · Esc close',
 
   'menu.mark': 'Mark session',
   'menu.unmark': 'Unmark session',

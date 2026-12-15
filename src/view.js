@@ -17,8 +17,11 @@ export function createBasicSettings(React, t) {
   const h = React.createElement;
   return function BasicSettings(props) {
     const editor = useShortcutEditor(React, props.shortcutPreferences, undefined, t);
+    const hint = `${t('keys.hint')} ${t('keys.messageHint')}`;
     return h('div', { className: 'dnt-settings' },
-      settingsSection(h, 'keys', t('config.groupShortcuts'), t('keys.hint'),
+      settingsSection(h, 'keys', t('config.groupShortcuts'), hint,
+        editor.row(COMMAND_IDS.prevMessage, t('prevMessage')),
+        editor.row(COMMAND_IDS.nextMessage, t('nextMessage')),
         editor.row(COMMAND_IDS.prevSession, t('prevSession')),
         editor.row(COMMAND_IDS.nextSession, t('nextSession')),
         editor.row(COMMAND_IDS.focusInput, t('focusInput')),
@@ -122,11 +125,9 @@ function createNavHistorySettings(React, controller, fallbackT) {
           }, t('config.reset')),
         ),
       ),
-      settingsSection(h, 'shortcuts', t('config.groupShortcuts'), props?.shortcutDisabledHint || t('config.messageHint'),
+      settingsSection(h, 'shortcuts', t('config.groupShortcuts'), props?.shortcutDisabledHint || t('keys.hint'),
         editor.row(COMMAND_IDS.back, t('back')),
         editor.row(COMMAND_IDS.forward, t('forward')),
-        editor.row(COMMAND_IDS.prevMessage, t('prevMessage')),
-        editor.row(COMMAND_IDS.nextMessage, t('nextMessage')),
       ),
     );
   };

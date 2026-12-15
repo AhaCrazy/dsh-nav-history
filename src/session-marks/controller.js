@@ -94,6 +94,24 @@ function createSessionMarks(options) {
     }
   }
 
+  /** Workspace that owns a session, or null when it is ungrouped/unknown. */
+  function workspaceIdOf(sessionId) {
+    if (typeof sessionId !== 'string' || sessionId === '') return null;
+    const workspaces = service('workspaces');
+    if (!workspaces || !workspaces.list || typeof workspaces.list.getSnapshot !== 'function') return null;
+    try {
+      const snapshot = workspaces.list.getSnapshot();
+      const items = snapshot && Array.isArray(snapshot.items) ? snapshot.items : [];
+      for (const item of items) {
+        if (!item || !Array.isArray(item.sessionIds) || !item.sessionIds.includes(sessionId)) continue;
+        return typeof item.workspaceId === 'string' ? item.workspaceId : null;
+      }
+    } catch (error) {
+      return null;
+    }
+    return null;
+  }
+
   function titleOf(sessionId) {
     const summary = summaryOf(sessionId);
     if (!summary) return '';
@@ -386,9 +404,23 @@ function createSessionMarks(options) {
     return { index, page, pageCount, pageSize: SM_PAGE_SIZE, items };
   }
 
-  /** Open the unified attention detail list; no session opens until Enter. */
+  function currentSessionIndex(items) {
+    const currentId = currentSessionId();
+    if (!currentId || !Array.isArray(items) || items.length === 0) return -1;
+    return items.findIndex((entry) => entry.sessionId === currentId);
+  }
+
+  function syncPickerToCurrent(fallbackToFirst = true) {
+    if (markPicker === null) return;
+    const found = currentSessionIndex(markPickerItems());
+    if (found >= 0) markPicker = { index: found };
+    else if (fallbackToFirst) markPicker = { index: 0 };
+  }
+
+  /** Open the unified attention detail list, auto-locating the active session when listed. */
   function openMarkPicker() {
-    markPicker = { index: 0 };
+    const index = Math.max(0, currentSessionIndex(markPickerItems()));
+    markPicker = { index };
     publish();
     return true;
   }
@@ -510,6 +542,7 @@ function createSessionMarks(options) {
       includeMarked: state.includeMarked !== false,
       includeRunning: state.includeRunning === true,
       includeCompleted: state.includeCompleted !== false,
+      sidebarLocate: state.sidebarLocate !== false,
       anchor: state.anchor === 'top' ? 'top' : 'bottom',
       entries: entries(),
     };
@@ -564,6 +597,7 @@ function createSessionMarks(options) {
     const enabled = value !== false;
     if (state.includeMarked === enabled) return false;
     state = { ...state, includeMarked: enabled };
+    syncPickerToCurrent(true);
     persist();
     publish();
     return true;
@@ -573,6 +607,7 @@ function createSessionMarks(options) {
     const enabled = value === true;
     if (state.includeRunning === enabled) return false;
     state = { ...state, includeRunning: enabled };
+    syncPickerToCurrent(true);
     persist();
     publish();
     return true;
@@ -582,6 +617,7 @@ function createSessionMarks(options) {
     const enabled = value !== false;
     if (state.includeCompleted === enabled) return false;
     state = { ...state, includeCompleted: enabled };
+    syncPickerToCurrent(true);
     persist();
     publish();
     return true;
@@ -597,6 +633,16 @@ function createSessionMarks(options) {
       && state.includeCompleted === includeCompleted
       && state.includeRunning === includeRunning) return false;
     state = { ...state, includeMarked, includeCompleted, includeRunning };
+    syncPickerToCurrent(true);
+    persist();
+    publish();
+    return true;
+  }
+
+  function setSidebarLocate(value) {
+    const enabled = value !== false;
+    if (state.sidebarLocate === enabled) return false;
+    state = { ...state, sidebarLocate: enabled };
     persist();
     publish();
     return true;
@@ -790,6 +836,7 @@ function createSessionMarks(options) {
     attentionEntries,
     attentionSummary,
     currentSessionId,
+    workspaceIdOf,
     isMarked,
     toggle,
     clear,
@@ -802,6 +849,8 @@ function createSessionMarks(options) {
     setIncludeCompleted,
     includeCompleted: () => state.includeCompleted !== false,
     soloFilter,
+    setSidebarLocate,
+    sidebarLocate: () => state.sidebarLocate !== false,
     setAnchor,
     anchor: () => (state.anchor === 'top' ? 'top' : 'bottom'),
     open,

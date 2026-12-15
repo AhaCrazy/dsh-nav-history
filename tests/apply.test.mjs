@@ -19,7 +19,7 @@ test('apply registers the bottom bar, shortcuts and tracking subscriptions', () 
   }));
   const plugin = createClientModule(ReactStub);
   assert.equal(plugin.name, 'dsh-nav-history');
-  assert.deepEqual(plugin.inject, ['slots', 'locale', 'layout', 'uiWorkspace', 'sessions', 'workspaces', 'shortcuts', 'contextMenus', 'uiSession']);
+  assert.deepEqual(plugin.inject, ['slots', 'locale', 'layout', 'uiWorkspace', 'sessions', 'workspaces', 'shortcuts', 'contextMenus', 'uiSession', 'uiSession.sessionStatus']);
 
   const state = { panelId: null, sessionId: 's1' };
   const panelSubs = new Set();
@@ -354,10 +354,16 @@ test('apply registers the bottom bar, shortcuts and tracking subscriptions', () 
   };
   const settings = navPage();
   const shortcutIds = (page) => findAll(page, (node) => node[1]?.['data-shortcut-id']).map((node) => node[1]['data-shortcut-id']);
-  assert.deepEqual(shortcutIds(settings), ['nav-history.history.back', 'nav-history.history.forward', 'nav-history.history.prev-message', 'nav-history.history.next-message']);
+  assert.deepEqual(shortcutIds(settings), ['nav-history.history.back', 'nav-history.history.forward']);
   const basicPage = configSlot.component({ initialView: { kind: 'tool', id: 'basic' } });
   const basicSettings = findAll(basicPage, (node) => node[1]?.toolId === 'basic')[0];
-  assert.deepEqual(shortcutIds(renderNode(basicSettings)), ['nav-history.session.prev', 'nav-history.session.next', 'nav-history.basic.focus-input']);
+  assert.deepEqual(shortcutIds(renderNode(basicSettings)), [
+    'nav-history.history.prev-message',
+    'nav-history.history.next-message',
+    'nav-history.session.prev',
+    'nav-history.session.next',
+    'nav-history.basic.focus-input',
+  ]);
   const radios = findAll(settings, (node) => node[1] && node[1].role === 'radio');
   assert.equal(radios.length, 7);
   const choiceFive = radios.find((node) => node[2] === '5');
@@ -397,7 +403,10 @@ test('apply registers the bottom bar, shortcuts and tracking subscriptions', () 
   assert.equal(shortcutRegistry.has('nav-history.session.next'), true);
   assert.equal(shortcutRegistry.has('nav-history.basic.focus-input'), true);
   assert.equal(shortcutRegistry.has('nav-history.history.forward'), false);
-  assert.equal(shortcutRegistry.has('nav-history.history.prev-message'), false);
+  // Message navigation belongs to the always-on basic tool, so hiding the
+  // history strip must not take its commands (or their page keys) away.
+  assert.equal(shortcutRegistry.has('nav-history.history.prev-message'), true);
+  assert.equal(shortcutRegistry.has('nav-history.history.next-message'), true);
   assert.equal(barSlot.component({ t: (key) => key }), null);
   switches[0][1].onChange(true);
   assert.equal(shortcutRegistry.has('nav-history.history.back'), true);

@@ -34,6 +34,8 @@ test('normalizeMarkState keeps unique non-empty ids and caps the list', () => {
   assert.equal(normalizeMarkState(null).includeMarked, true);
   assert.equal(normalizeMarkState(null).includeRunning, false);
   assert.equal(normalizeMarkState(null).includeCompleted, true);
+  assert.equal(normalizeMarkState(null).sidebarLocate, true);
+  assert.equal(normalizeMarkState({ sidebarLocate: false }).sidebarLocate, false);
   assert.equal(normalizeMarkState(null).anchor, 'bottom');
   assert.equal(normalizeMarkState({ anchor: 'top' }).anchor, 'top');
   assert.equal(normalizeMarkState({ anchor: 'sideways' }).anchor, 'bottom');
@@ -78,6 +80,102 @@ test('nextMarkedId wraps and starts at the first/last mark from an unmarked sess
   assert.equal(nextMarkedId(order, 'other', 1), 's1');
   assert.equal(nextMarkedId(order, 'other', -1), 's3');
   assert.equal(nextMarkedId([], 's1', 1), null);
+});
+
+/** A document double exposing the rendered Workspace-browser rows in order. */
+function browserDoc(keys) {
+  const nodes = keys.map((key) => ({ getAttribute: () => key }));
+  return {
+    querySelectorAll: (selector) => {
+      if (selector === '[data-row-key]') return nodes;
+      if (selector === '[data-row-key^="session:"]') {
+        return nodes.filter((node) => node.getAttribute().startsWith('session:'));
+      }
+      return [];
+    },
+  };
+}
+
+function workspaceContext(groups) {
+  return {
+    get: (name) => {
+      if (name === 'sessions') {
+        return {
+          list: {
+            getSnapshot: () => ({
+              ids: groups.flatMap((group) => group.sessionIds),
+              byId: Object.fromEntries(groups.flatMap((group) => group.sessionIds
+                .map((id) => [id, { id, blank: false }]))),
+            }),
+          },
+        };
+      }
+      if (name === 'workspaces') {
+        return {
+          list: {
+            getSnapshot: () => ({
+              items: groups,
+              pinnedSessionIds: [],
+              archivedSessionIds: [],
+            }),
+          },
+        };
+      }
+      return undefined;
+    },
+  };
+}
+
+test('collapsing a workspace group does not move its sessions past later groups', () => {
+  const groups = ['w1', 'w2', 'w3', 'w4', 'w5'].map((workspaceId, index) => ({
+    workspaceId,
+    sessionIds: [`s${index + 1}`],
+  }));
+  const ctx = workspaceContext(groups);
+  const expanded = groups.flatMap((group) => [`workspace:${group.workspaceId}`, `session:${group.sessionIds[0]}`]);
+  const collapsed = groups.flatMap((group) => group.workspaceId === 'w4'
+    ? [`workspace:${group.workspaceId}`]
+    : [`workspace:${group.workspaceId}`, `session:${group.sessionIds[0]}`]);
+
+  assert.deepEqual(workspaceSessionOrder(ctx, browserDoc(expanded)), ['s1', 's2', 's3', 's4', 's5']);
+  assert.deepEqual(
+    workspaceSessionOrder(ctx, browserDoc(collapsed)),
+    ['s1', 's2', 's3', 's4', 's5'],
+    'the folded group keeps its place instead of being appended after s5',
+  );
+});
+
+test('unrendered members stay inside their group instead of jumping after later groups', () => {
+  const groups = [
+    { workspaceId: 'w1', sessionIds: ['a', 'b', 'c'] },
+    { workspaceId: 'w2', sessionIds: ['d'] },
+  ];
+  const ctx = workspaceContext(groups);
+  const doc = browserDoc([
+    'workspace:w1',
+    'session:a', // b and c sit behind the row watermark
+    'workspace:w2',
+    'session:d',
+  ]);
+  assert.deepEqual(workspaceSessionOrder(ctx, doc), ['a', 'b', 'c', 'd']);
+});
+
+test('expanded nested-tree row order is preserved, not regrouped by workspace order', () => {
+  const groups = [
+    { workspaceId: 'w1', sessionIds: ['s1'] },
+    { workspaceId: 'w2', sessionIds: ['s2'] },
+    { workspaceId: 'w3', sessionIds: ['s3'] },
+  ];
+  const ctx = workspaceContext(groups);
+  const doc = browserDoc([
+    'workspace:w1',
+    'workspace:w2',
+    'session:s2',
+    'session:s1', // a child group's session block leads its parent's rows
+    'workspace:w3',
+    'session:s3',
+  ]);
+  assert.deepEqual(workspaceSessionOrder(ctx, doc), ['s2', 's1', 's3']);
 });
 
 test('workspaceSessionOrder follows groups, pinned rows and Host fallback', () => {
@@ -173,6 +271,16 @@ test('session-marks locale dictionaries stay in sync and reuse native status ter
   assert.deepEqual(Object.keys(marksZh).sort(), Object.keys(marksEn).sort());
   assert.equal(marksZh['picker.completed'], '已完成');
   assert.equal(marksEn['picker.completed'], 'Completed');
+});
+
+test('the sidebar locate preview outranks the native hover/selected tint', () => {
+  const start = SM_CSS.indexOf('[data-row-key^="session:"][data-smk-sidebar-locate="true"]');
+  assert.notEqual(start, -1, 'the sidebar locate rule must exist');
+  const rule = SM_CSS.slice(start, SM_CSS.indexOf('}', start));
+  assert.match(rule, /--dsw-alias-interactive-bg-hover-accent/,
+    'the located row needs a stronger fill than the native selection so the initial selection is visible');
+  assert.doesNotMatch(rule, /background-color:\s*var\(--dsw-alias-interactive-bg-hover\)/,
+    'the plain hover token would be indistinguishable from the native selected fill');
 });
 
 test('the attention panel locks min-height against the box it measures', () => {

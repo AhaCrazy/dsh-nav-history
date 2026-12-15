@@ -28,10 +28,10 @@ src/
   storage.js    localStorage 读写
   history.js    与 UI 无关的历史栈控制器（可单测）
   conversation.js  会话内「上一条 / 下一条用户消息」定位（激活原生 TurnNavigator 相邻 mark）
-  shortcuts.js  快捷键注册、鼠标侧键、Ctrl+PgUp/PgDn 消息定位（DSH 注册表不接受 PageUp/PageDown 物理键，故用本地键盘层）
+  shortcuts.js  通用快捷键组件：注册包装、鼠标侧键、本地键盘层与重复按键适配（DSH 注册表不接受 PageUp/PageDown 物理键，消息定位的 Ctrl+PgUp/PgDn 由这里提供）
   session-navigation.js  当前工作区内的上/下一个会话选择
-  view.js       底栏与「导航历史」工具设置页的 React 组件工厂
-  basic/        基础工具集：composer-focus（共享的输入框焦点服务）/ shortcuts（工作区会话与聚焦命令）
+  view.js       底栏、基础工具集与「导航历史」工具设置页的 React 组件工厂
+  basic/        基础工具集：composer-focus（共享的输入框焦点服务）/ shortcuts（消息定位、工作区会话与聚焦命令）
   model-presets/    常用模型配置：constants / locales / styles / utils / engine（纯逻辑）/ storage / controller / shortcuts / view
   session-marks/    会话标记：constants / locales / styles / engine（纯逻辑）/ storage / controller / shortcuts / view
   toolset/      工具集：constants / locales / styles / storage / store（开关状态）/ routing（纯逻辑）/ settings（共用控件）/ context-keys（页面内固定按键与临时原生保护）/ shortcut-preferences（全局改键状态）/ shortcut-editor（共用录制界面）/ view（列表与工具页）
