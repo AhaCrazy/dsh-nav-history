@@ -5,7 +5,7 @@ window.__ModuleLoader__.load({
     const React = require('react');
   const NS = 'nav-history';
   const PKG = 'dsh-nav-history';
-  const VERSION = '1.5.1';
+  const VERSION = '1.5.2';
   /** Prefix every shortcut title so the commands are easy to find in the shortcut list. */
   const LABEL_PREFIX = 'Nav History: ';
   const LIMIT = 100;
@@ -22,8 +22,11 @@ window.__ModuleLoader__.load({
   const WIDTH_STEP = 8;
   const DEFAULT_ENTRY_WIDTH = 160;
 
-  /** Client services this plugin reads; kept next to the constants for one place to change. */
-  const INJECT = ['slots', 'locale', 'layout', 'uiWorkspace', 'sessions', 'workspaces', 'shortcuts', 'contextMenus', 'uiSession', 'uiSession.sessionStatus'];
+  // DSH 0.4 changed associated service keys; older hosts may omit the boot release.
+  const SESSION_STATUS_KEY = typeof window !== 'undefined' && window.__DSH_BOOT__?.release?.version?.startsWith('0.4.')
+    ? 'uiSession:sessionStatus'
+    : 'uiSession.sessionStatus';
+  const INJECT = ['slots', 'locale', 'layout', 'uiWorkspace', 'sessions', 'workspaces', 'shortcuts', 'contextMenus', 'uiSession', SESSION_STATUS_KEY];
 
   /**
    * Command ids follow `nav-history.<tool>.<action>`. The settings list sorts by

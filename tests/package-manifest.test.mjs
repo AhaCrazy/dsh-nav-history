@@ -10,9 +10,9 @@ const root = new URL('..', import.meta.url);
 const read = (relative) => readFileSync(new URL(relative, root), 'utf8');
 const manifest = JSON.parse(read('package.json'));
 
-test('the release stays on the 1.5.1 line until it is published', () => {
-  assert.equal(manifest.version, '1.5.1');
-  assert.match(read('src/constants.js'), /VERSION = '1\.5\.1';/);
+test('the release stays on the 1.5.2 line until it is published', () => {
+  assert.equal(manifest.version, '1.5.2');
+  assert.match(read('src/constants.js'), /VERSION = '1\.5\.2';/);
 });
 
 test('the manifest exports and packages the display resources DSH reads', () => {
@@ -52,7 +52,7 @@ test('the icon and declared screenshots are theme-safe and within host limits', 
 });
 
 test('the manifest declares the tested DSH compatibility range', () => {
-  assert.equal(manifest.engines.dsh, '>=0.2.2-rc.5 <0.4.0-0');
+  assert.equal(manifest.engines.dsh, '>=0.2.2-rc.5 <0.4.0-0 || ^0.4.0-rc.1');
   assert.equal(typeof manifest.scripts.prepublishOnly, 'string');
   assert.match(manifest.scripts.prepublishOnly, /npm test/u);
 });

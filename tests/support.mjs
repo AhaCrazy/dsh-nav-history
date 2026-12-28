@@ -115,11 +115,12 @@ export function renderNode(node) {
 }
 
 /** Evaluate the generated browser bundle and return its registration + module. */
-export function loadBundle(React = ReactStub) {
+export function loadBundle(React = ReactStub, boot) {
   const source = readFileSync(new URL('../client.js', import.meta.url), 'utf8');
   let registration = null;
   const win = {
     ...windowStub,
+    __DSH_BOOT__: boot,
     __ModuleLoader__: {
       load(definition) {
         registration = definition;

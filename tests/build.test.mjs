@@ -14,6 +14,17 @@ test('client.js is generated from src/ and up to date', () => {
   assert.match(output, /up to date/);
 });
 
+test('session status uses the Cordis key for the host release', () => {
+  for (const [version, key] of [
+    ['0.3.0-rc.4', 'uiSession.sessionStatus'],
+    ['0.4.0-rc.1', 'uiSession:sessionStatus'],
+    ['0.4.0', 'uiSession:sessionStatus'],
+  ]) {
+    const { plugin } = loadBundle(undefined, { release: { version } });
+    assert.deepEqual(plugin.inject.filter((name) => name.startsWith('uiSession')), ['uiSession', key], version);
+  }
+});
+
 test('the generated bundle registers the client module without ESM syntax', () => {
   const { registration, plugin, source } = loadBundle();
   assert.equal(registration.id, 'dsh-nav-history');

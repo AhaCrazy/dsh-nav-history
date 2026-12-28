@@ -1,6 +1,6 @@
 export const NS = 'nav-history';
 export const PKG = 'dsh-nav-history';
-export const VERSION = '1.5.1';
+export const VERSION = '1.5.2';
 /** Prefix every shortcut title so the commands are easy to find in the shortcut list. */
 export const LABEL_PREFIX = 'Nav History: ';
 export const LIMIT = 100;
@@ -17,8 +17,11 @@ export const MAX_ENTRY_WIDTH = 320;
 export const WIDTH_STEP = 8;
 export const DEFAULT_ENTRY_WIDTH = 160;
 
-/** Client services this plugin reads; kept next to the constants for one place to change. */
-export const INJECT = ['slots', 'locale', 'layout', 'uiWorkspace', 'sessions', 'workspaces', 'shortcuts', 'contextMenus', 'uiSession', 'uiSession.sessionStatus'];
+// DSH 0.4 changed associated service keys; older hosts may omit the boot release.
+const SESSION_STATUS_KEY = typeof window !== 'undefined' && window.__DSH_BOOT__?.release?.version?.startsWith('0.4.')
+  ? 'uiSession:sessionStatus'
+  : 'uiSession.sessionStatus';
+export const INJECT = ['slots', 'locale', 'layout', 'uiWorkspace', 'sessions', 'workspaces', 'shortcuts', 'contextMenus', 'uiSession', SESSION_STATUS_KEY];
 
 /**
  * Command ids follow `nav-history.<tool>.<action>`. The settings list sorts by
